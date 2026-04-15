@@ -17,7 +17,7 @@ export function Sidebar() {
       <div className="h-14 flex items-center px-4 border-b border-border">
         <div className="flex items-center gap-2 text-primary">
           <LineChart className="w-6 h-6" />
-          <span className="font-bold text-lg tracking-tight">QUANT.AGENT</span>
+          <span className="font-bold text-lg tracking-tight">MIA</span>
         </div>
       </div>
       
