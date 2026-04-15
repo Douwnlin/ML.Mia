@@ -17,4 +17,6 @@ export interface UpdateAgentConfigBody {
   takeProfitPercent?: number;
   rebalanceInterval?: UpdateAgentConfigBodyRebalanceInterval;
   enabled?: boolean;
+  /** URL of your external ML model endpoint */
+  externalModelUrl?: string | null;
 }

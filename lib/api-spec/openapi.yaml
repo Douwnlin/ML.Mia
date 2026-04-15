@@ -314,6 +314,10 @@ components:
           enum: [1m, 5m, 15m, 1h, 1d]
         enabled:
           type: boolean
+        externalModelUrl:
+          type: string
+          nullable: true
+          description: URL of your external ML model endpoint (POST). When set, the agent calls this instead of the built-in strategy.
       required: [strategy, riskTolerance, maxPositionSize, stopLossPercent, takeProfitPercent, rebalanceInterval, enabled]
 
     UpdateAgentConfigBody:
@@ -336,6 +340,10 @@ components:
           enum: [1m, 5m, 15m, 1h, 1d]
         enabled:
           type: boolean
+        externalModelUrl:
+          type: string
+          nullable: true
+          description: URL of your external ML model endpoint
 
     Trade:
       type: object

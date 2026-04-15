@@ -11,6 +11,7 @@ export const agentConfigTable = pgTable("agent_config", {
   takeProfitPercent: real("take_profit_percent").notNull().default(15),
   rebalanceInterval: text("rebalance_interval").notNull().default("1h"),
   enabled: boolean("enabled").notNull().default(true),
+  externalModelUrl: text("external_model_url"),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
 

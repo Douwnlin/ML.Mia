@@ -17,6 +17,34 @@ import {
 
 const router = Router();
 
+async function callExternalModel(
+  url: string,
+  symbol: string,
+  price: number,
+  indicators: ReturnType<typeof getLatestIndicators>
+): Promise<{ signal: "BUY" | "SELL" | "HOLD"; confidence: number; reasoning: string[] } | null> {
+  try {
+    const response = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ symbol, price, indicators }),
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!response.ok) return null;
+    const data = await response.json() as { signal?: string; confidence?: number; reasoning?: string | string[] };
+    const signal = (["BUY", "SELL", "HOLD"].includes(data.signal ?? "") ? data.signal : "HOLD") as "BUY" | "SELL" | "HOLD";
+    const confidence = typeof data.confidence === "number" ? Math.min(Math.max(data.confidence, 0), 1) : 0.5;
+    const reasoning = Array.isArray(data.reasoning)
+      ? data.reasoning
+      : typeof data.reasoning === "string"
+      ? [data.reasoning]
+      : [`External model returned signal: ${signal}`];
+    return { signal, confidence, reasoning };
+  } catch {
+    return null;
+  }
+}
+
 // GET /api/trading/signal
 router.get("/signal", async (req, res) => {
   const { symbol } = req.query as { symbol: string };
@@ -24,10 +52,29 @@ router.get("/signal", async (req, res) => {
 
   const config = await db.select().from(agentConfigTable).limit(1);
   const strategy = config[0]?.strategy || "momentum";
+  const externalModelUrl = config[0]?.externalModelUrl;
 
   const indicators = getLatestIndicators(symbol);
   const price = getCurrentPrice(symbol);
-  const { signal, confidence, reasoning } = generateTradingSignal(symbol, strategy, indicators, price);
+
+  let signal: "BUY" | "SELL" | "HOLD";
+  let confidence: number;
+  let reasoning: string[];
+
+  if (externalModelUrl) {
+    const result = await callExternalModel(externalModelUrl, symbol, price, indicators);
+    if (result) {
+      ({ signal, confidence, reasoning } = result);
+      reasoning = [`[External Model] ${reasoning[0]}`, ...reasoning.slice(1)];
+    } else {
+      const fallback = generateTradingSignal(symbol, strategy, indicators, price);
+      signal = fallback.signal;
+      confidence = fallback.confidence;
+      reasoning = ["[External Model unavailable — using built-in fallback]", ...fallback.reasoning];
+    }
+  } else {
+    ({ signal, confidence, reasoning } = generateTradingSignal(symbol, strategy, indicators, price));
+  }
 
   return res.json({
     symbol,
@@ -48,10 +95,28 @@ router.post("/run", async (req, res) => {
   const configs = await db.select().from(agentConfigTable).limit(1);
   const config = configs[0];
   const strategy = config?.strategy || "momentum";
+  const externalModelUrl = config?.externalModelUrl;
 
   const indicators = getLatestIndicators(symbol);
   const price = getCurrentPrice(symbol);
-  const { signal, confidence, reasoning } = generateTradingSignal(symbol, strategy, indicators, price);
+
+  let signal: "BUY" | "SELL" | "HOLD";
+  let confidence: number;
+  let reasoning: string[];
+
+  if (externalModelUrl) {
+    const result = await callExternalModel(externalModelUrl, symbol, price, indicators);
+    if (result) {
+      ({ signal, confidence, reasoning } = result);
+      reasoning = [`[External Model] ${reasoning[0]}`, ...reasoning.slice(1)];
+    } else {
+      const fallback = generateTradingSignal(symbol, strategy, indicators, price);
+      signal = fallback.signal; confidence = fallback.confidence;
+      reasoning = ["[External Model unavailable — using built-in fallback]", ...fallback.reasoning];
+    }
+  } else {
+    ({ signal, confidence, reasoning } = generateTradingSignal(symbol, strategy, indicators, price));
+  }
 
   const maxPos = config?.maxPositionSize || 10000;
   const quantity = reqQty ?? Math.max(1, Math.floor((maxPos * confidence) / price));
@@ -113,6 +178,7 @@ router.get("/config", async (req, res) => {
       takeProfitPercent: config.takeProfitPercent,
       rebalanceInterval: config.rebalanceInterval,
       enabled: config.enabled,
+      externalModelUrl: config.externalModelUrl ?? null,
     });
   }
   const c = configs[0];
@@ -124,6 +190,7 @@ router.get("/config", async (req, res) => {
     takeProfitPercent: c.takeProfitPercent,
     rebalanceInterval: c.rebalanceInterval,
     enabled: c.enabled,
+    externalModelUrl: c.externalModelUrl ?? null,
   });
 });
 
@@ -131,14 +198,14 @@ router.get("/config", async (req, res) => {
 router.put("/config", async (req, res) => {
   const configs = await db.select().from(agentConfigTable).limit(1);
   const updates: Partial<typeof req.body> = {};
-  const allowed = ["strategy", "riskTolerance", "maxPositionSize", "stopLossPercent", "takeProfitPercent", "rebalanceInterval", "enabled"];
+  const allowed = ["strategy", "riskTolerance", "maxPositionSize", "stopLossPercent", "takeProfitPercent", "rebalanceInterval", "enabled", "externalModelUrl"];
   for (const key of allowed) {
     if (req.body[key] !== undefined) updates[key] = req.body[key];
   }
 
   if (configs.length === 0) {
     const [c] = await db.insert(agentConfigTable).values({ ...updates }).returning();
-    return res.json(c);
+    return res.json({ ...c, externalModelUrl: c.externalModelUrl ?? null });
   }
 
   const dbUpdates: Record<string, unknown> = {};
@@ -149,6 +216,7 @@ router.put("/config", async (req, res) => {
   if (updates.takeProfitPercent !== undefined) dbUpdates.takeProfitPercent = updates.takeProfitPercent;
   if (updates.rebalanceInterval) dbUpdates.rebalanceInterval = updates.rebalanceInterval;
   if (updates.enabled !== undefined) dbUpdates.enabled = updates.enabled;
+  if ("externalModelUrl" in updates) dbUpdates.externalModelUrl = updates.externalModelUrl || null;
   dbUpdates.updatedAt = new Date();
 
   const [c] = await db.update(agentConfigTable).set(dbUpdates).where(eq(agentConfigTable.id, configs[0].id)).returning();
@@ -160,6 +228,7 @@ router.put("/config", async (req, res) => {
     takeProfitPercent: c.takeProfitPercent,
     rebalanceInterval: c.rebalanceInterval,
     enabled: c.enabled,
+    externalModelUrl: c.externalModelUrl ?? null,
   });
 });
 

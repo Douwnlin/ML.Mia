@@ -5,9 +5,10 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Label } from "@/components/ui/label";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
+import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Save } from "lucide-react";
+import { Save, ExternalLink, AlertCircle, CheckCircle2 } from "lucide-react";
 import { useState, useEffect } from "react";
 
 export default function Config() {
@@ -172,6 +173,51 @@ export default function Config() {
             >
               {updateConfig.isPending ? <div className="w-4 h-4 mr-2 border-2 border-t-transparent border-white rounded-full animate-spin" /> : <Save className="w-4 h-4 mr-2" />}
               Save Configuration
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card className="border-cyan-500/30">
+        <CardHeader>
+          <div className="flex items-center gap-2">
+            <ExternalLink className="w-4 h-4 text-cyan-400" />
+            <CardTitle>External ML Model</CardTitle>
+          </div>
+          <CardDescription>
+            Connect your own model via HTTP. When set, this overrides the built-in strategy for all signal and trade decisions.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="space-y-2">
+            <Label>Model Endpoint URL</Label>
+            <Input
+              placeholder="http://localhost:8000/predict"
+              value={formData.externalModelUrl ?? ""}
+              onChange={(e) => setFormData({ ...formData, externalModelUrl: e.target.value || null })}
+              className="font-mono text-sm"
+            />
+            <p className="text-xs text-muted-foreground">
+              Your server will receive a POST request with <code className="text-cyan-400">{"{ symbol, price, indicators }"}</code> and must return <code className="text-cyan-400">{"{ signal: \"BUY\"|\"SELL\"|\"HOLD\", confidence: 0-1, reasoning: string[] }"}</code>
+            </p>
+          </div>
+
+          {formData.externalModelUrl ? (
+            <div className="flex items-center gap-2 text-sm text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 rounded-md px-3 py-2">
+              <CheckCircle2 className="w-4 h-4" />
+              External model active — built-in strategy is overridden
+            </div>
+          ) : (
+            <div className="flex items-center gap-2 text-sm text-muted-foreground bg-muted/30 border border-border rounded-md px-3 py-2">
+              <AlertCircle className="w-4 h-4" />
+              No external model configured — using built-in strategy
+            </div>
+          )}
+
+          <div className="pt-2 flex justify-end">
+            <Button onClick={handleSave} disabled={updateConfig.isPending} variant="outline">
+              {updateConfig.isPending ? <div className="w-4 h-4 mr-2 border-2 border-t-transparent rounded-full animate-spin" /> : <Save className="w-4 h-4 mr-2" />}
+              Save
             </Button>
           </div>
         </CardContent>

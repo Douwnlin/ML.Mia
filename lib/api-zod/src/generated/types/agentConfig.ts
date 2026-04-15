@@ -17,4 +17,6 @@ export interface AgentConfig {
   takeProfitPercent: number;
   rebalanceInterval: AgentConfigRebalanceInterval;
   enabled: boolean;
+  /** URL of your external ML model endpoint (POST). When set, the agent calls this instead of the built-in strategy. */
+  externalModelUrl?: string | null;
 }

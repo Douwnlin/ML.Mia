@@ -82,6 +82,12 @@ export const GetAgentConfigResponse = zod.object({
   takeProfitPercent: zod.number(),
   rebalanceInterval: zod.enum(["1m", "5m", "15m", "1h", "1d"]),
   enabled: zod.boolean(),
+  externalModelUrl: zod
+    .string()
+    .nullish()
+    .describe(
+      "URL of your external ML model endpoint (POST). When set, the agent calls this instead of the built-in strategy.",
+    ),
 });
 
 /**
@@ -97,6 +103,10 @@ export const UpdateAgentConfigBody = zod.object({
   takeProfitPercent: zod.number().optional(),
   rebalanceInterval: zod.enum(["1m", "5m", "15m", "1h", "1d"]).optional(),
   enabled: zod.boolean().optional(),
+  externalModelUrl: zod
+    .string()
+    .nullish()
+    .describe("URL of your external ML model endpoint"),
 });
 
 export const UpdateAgentConfigResponse = zod.object({
@@ -112,6 +122,12 @@ export const UpdateAgentConfigResponse = zod.object({
   takeProfitPercent: zod.number(),
   rebalanceInterval: zod.enum(["1m", "5m", "15m", "1h", "1d"]),
   enabled: zod.boolean(),
+  externalModelUrl: zod
+    .string()
+    .nullish()
+    .describe(
+      "URL of your external ML model endpoint (POST). When set, the agent calls this instead of the built-in strategy.",
+    ),
 });
 
 /**
