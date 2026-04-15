@@ -1,4 +1,4 @@
-import { useGetAgentConfig, useUpdateAgentConfig } from "@workspace/api-client-react";
+import { useGetAgentConfig, useUpdateAgentConfig, useGetSystemHealth } from "@workspace/api-client-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -8,14 +8,39 @@ import { Switch } from "@/components/ui/switch";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Save, ExternalLink, AlertCircle, CheckCircle2 } from "lucide-react";
+import { Save, ExternalLink, AlertCircle, CheckCircle2, RefreshCw, Activity, Wifi, WifiOff, AlertTriangle } from "lucide-react";
 import { useState, useEffect } from "react";
+
+type StatusLevel = "online" | "offline" | "degraded" | "unknown";
+
+function StatusIcon({ status }: { status: StatusLevel }) {
+  if (status === "online") return <Wifi className="w-4 h-4 text-emerald-400" />;
+  if (status === "offline") return <WifiOff className="w-4 h-4 text-red-400" />;
+  if (status === "degraded") return <AlertTriangle className="w-4 h-4 text-amber-400" />;
+  return <Activity className="w-4 h-4 text-slate-400" />;
+}
+
+function StatusBadge({ status }: { status: StatusLevel }) {
+  const styles: Record<StatusLevel, string> = {
+    online: "bg-emerald-500/10 text-emerald-400 border-emerald-500/20",
+    offline: "bg-red-500/10 text-red-400 border-red-500/20",
+    degraded: "bg-amber-500/10 text-amber-400 border-amber-500/20",
+    unknown: "bg-slate-500/10 text-slate-400 border-slate-500/20",
+  };
+  return (
+    <span className={`text-xs font-mono font-semibold px-2 py-0.5 rounded border uppercase tracking-wider ${styles[status]}`}>
+      {status}
+    </span>
+  );
+}
 
 export default function Config() {
   const { toast } = useToast();
   const { data: config, isLoading } = useGetAgentConfig();
   const updateConfig = useUpdateAgentConfig();
-  
+  const { data: systemHealth, isLoading: healthLoading, refetch: refetchHealth, isFetching: healthFetching } =
+    useGetSystemHealth({ query: { refetchInterval: 30000 } });
+
   const [formData, setFormData] = useState<any>(null);
 
   useEffect(() => {
@@ -220,6 +245,91 @@ export default function Config() {
               Save
             </Button>
           </div>
+        </CardContent>
+      </Card>
+
+      {/* System Health */}
+      <Card>
+        <CardHeader>
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Activity className="w-4 h-4 text-primary" />
+              <CardTitle>System Health</CardTitle>
+              {systemHealth && (
+                <span className={`text-xs font-mono font-bold px-2 py-0.5 rounded border uppercase tracking-wider ${
+                  systemHealth.overall === "healthy"
+                    ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/20"
+                    : systemHealth.overall === "degraded"
+                    ? "bg-amber-500/10 text-amber-400 border-amber-500/20"
+                    : "bg-red-500/10 text-red-400 border-red-500/20"
+                }`}>
+                  {systemHealth.overall}
+                </span>
+              )}
+            </div>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => refetchHealth()}
+              disabled={healthFetching}
+              className="h-7 px-2 text-muted-foreground hover:text-foreground"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${healthFetching ? "animate-spin" : ""}`} />
+            </Button>
+          </div>
+          <CardDescription>
+            Live status of all ML brain functions — auto-refreshes every 30 seconds
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {healthLoading ? (
+            <div className="space-y-3">
+              {Array.from({ length: 7 }).map((_, i) => (
+                <Skeleton key={i} className="h-14 w-full" />
+              ))}
+            </div>
+          ) : systemHealth ? (
+            <div className="space-y-2">
+              {systemHealth.components.map((component) => (
+                <div
+                  key={component.name}
+                  className={`flex items-start gap-3 px-4 py-3 rounded-lg border transition-colors ${
+                    component.status === "online"
+                      ? "border-emerald-500/15 bg-emerald-500/5"
+                      : component.status === "offline"
+                      ? "border-red-500/15 bg-red-500/5"
+                      : component.status === "degraded"
+                      ? "border-amber-500/15 bg-amber-500/5"
+                      : "border-border bg-muted/20"
+                  }`}
+                >
+                  <div className="mt-0.5 shrink-0">
+                    <StatusIcon status={component.status as StatusLevel} />
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-sm font-semibold text-foreground">{component.name}</span>
+                      <StatusBadge status={component.status as StatusLevel} />
+                      {component.latencyMs !== null && component.latencyMs !== undefined && (
+                        <span className="text-xs text-muted-foreground font-mono">{component.latencyMs}ms</span>
+                      )}
+                    </div>
+                    {component.detail && (
+                      <p className="text-xs text-muted-foreground mt-0.5 leading-relaxed">{component.detail}</p>
+                    )}
+                  </div>
+                </div>
+              ))}
+              <p className="text-xs text-muted-foreground text-right pt-1">
+                Last checked {new Date(systemHealth.checkedAt).toLocaleTimeString()}
+              </p>
+            </div>
+          ) : (
+            <div className="flex items-center gap-2 text-sm text-muted-foreground py-4 justify-center">
+              <AlertCircle className="w-4 h-4" />
+              Could not load system health — check API server
+            </div>
+          )}
         </CardContent>
       </Card>
     </div>

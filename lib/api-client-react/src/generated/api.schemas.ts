@@ -248,6 +248,39 @@ export interface SymbolInfo {
   signal: SymbolInfoSignal;
 }
 
+export type SystemHealthComponentStatus =
+  (typeof SystemHealthComponentStatus)[keyof typeof SystemHealthComponentStatus];
+
+export const SystemHealthComponentStatus = {
+  online: "online",
+  offline: "offline",
+  degraded: "degraded",
+  unknown: "unknown",
+} as const;
+
+export interface SystemHealthComponent {
+  name: string;
+  status: SystemHealthComponentStatus;
+  latencyMs?: number | null;
+  detail?: string | null;
+  lastChecked: string;
+}
+
+export type SystemHealthOverall =
+  (typeof SystemHealthOverall)[keyof typeof SystemHealthOverall];
+
+export const SystemHealthOverall = {
+  healthy: "healthy",
+  degraded: "degraded",
+  critical: "critical",
+} as const;
+
+export interface SystemHealth {
+  overall: SystemHealthOverall;
+  components: SystemHealthComponent[];
+  checkedAt: string;
+}
+
 export type GetTradingSignalParams = {
   symbol: string;
 };

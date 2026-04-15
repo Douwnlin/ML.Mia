@@ -247,6 +247,23 @@ export const GetWatchlistResponseItem = zod.object({
 export const GetWatchlistResponse = zod.array(GetWatchlistResponseItem);
 
 /**
+ * @summary Get system health status for all ML brain components
+ */
+export const GetSystemHealthResponse = zod.object({
+  overall: zod.enum(["healthy", "degraded", "critical"]),
+  components: zod.array(
+    zod.object({
+      name: zod.string(),
+      status: zod.enum(["online", "offline", "degraded", "unknown"]),
+      latencyMs: zod.number().nullish(),
+      detail: zod.string().nullish(),
+      lastChecked: zod.string(),
+    }),
+  ),
+  checkedAt: zod.string(),
+});
+
+/**
  * @summary Get technical indicators for a symbol
  */
 export const GetTechnicalIndicatorsQueryParams = zod.object({

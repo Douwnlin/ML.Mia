@@ -207,6 +207,19 @@ paths:
                 items:
                   $ref: "#/components/schemas/SymbolInfo"
 
+  /system/health:
+    get:
+      operationId: getSystemHealth
+      tags: [trading]
+      summary: Get system health status for all ML brain components
+      responses:
+        "200":
+          description: System health status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SystemHealth"
+
   /market/indicators:
     get:
       operationId: getTechnicalIndicators
@@ -501,6 +514,38 @@ components:
           type: string
           enum: [BUY, SELL, HOLD]
       required: [symbol, name, currentPrice, change, changePercent, volume, signal]
+
+    SystemHealthComponent:
+      type: object
+      properties:
+        name:
+          type: string
+        status:
+          type: string
+          enum: [online, offline, degraded, unknown]
+        latencyMs:
+          type: number
+          nullable: true
+        detail:
+          type: string
+          nullable: true
+        lastChecked:
+          type: string
+      required: [name, status, lastChecked]
+
+    SystemHealth:
+      type: object
+      properties:
+        overall:
+          type: string
+          enum: [healthy, degraded, critical]
+        components:
+          type: array
+          items:
+            $ref: "#/components/schemas/SystemHealthComponent"
+        checkedAt:
+          type: string
+      required: [overall, components, checkedAt]
 
     TechnicalIndicators:
       type: object
