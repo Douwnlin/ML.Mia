@@ -1,22 +1,26 @@
 openapi: 3.1.0
 info:
-  # Do not change the title, if the title changes, the import paths will be broken
   title: Api
   version: 0.1.0
-  description: API specification
+  description: ML Trading Agent API
 servers:
   - url: /api
     description: Base API path
 tags:
   - name: health
     description: Health operations
+  - name: trading
+    description: Trading agent operations
+  - name: portfolio
+    description: Portfolio management
+  - name: market
+    description: Market data
 paths:
   /healthz:
     get:
       operationId: healthCheck
       tags: [health]
       summary: Health check
-      description: Returns server health status
       responses:
         "200":
           description: Healthy
@@ -24,6 +28,204 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+
+  /trading/signal:
+    get:
+      operationId: getTradingSignal
+      tags: [trading]
+      summary: Get current ML trading signal for a symbol
+      parameters:
+        - name: symbol
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Trading signal
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TradingSignal"
+
+  /trading/run:
+    post:
+      operationId: runTradingAgent
+      tags: [trading]
+      summary: Run the trading agent to execute a decision
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RunAgentBody"
+      responses:
+        "200":
+          description: Trade decision result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TradeDecision"
+
+  /trading/config:
+    get:
+      operationId: getAgentConfig
+      tags: [trading]
+      summary: Get agent configuration
+      responses:
+        "200":
+          description: Agent config
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentConfig"
+    put:
+      operationId: updateAgentConfig
+      tags: [trading]
+      summary: Update agent configuration
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateAgentConfigBody"
+      responses:
+        "200":
+          description: Updated config
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentConfig"
+
+  /trading/history:
+    get:
+      operationId: getTradeHistory
+      tags: [trading]
+      summary: Get trade history
+      parameters:
+        - name: symbol
+          in: query
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 50
+      responses:
+        "200":
+          description: Trade history
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Trade"
+
+  /portfolio/overview:
+    get:
+      operationId: getPortfolioOverview
+      tags: [portfolio]
+      summary: Get portfolio overview with PnL summary
+      responses:
+        "200":
+          description: Portfolio overview
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortfolioOverview"
+
+  /portfolio/positions:
+    get:
+      operationId: getPositions
+      tags: [portfolio]
+      summary: Get all open positions
+      responses:
+        "200":
+          description: Open positions
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Position"
+
+  /portfolio/performance:
+    get:
+      operationId: getPerformanceHistory
+      tags: [portfolio]
+      summary: Get portfolio performance over time
+      responses:
+        "200":
+          description: Performance history
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PerformancePoint"
+
+  /market/price-history:
+    get:
+      operationId: getPriceHistory
+      tags: [market]
+      summary: Get OHLCV price history with indicators
+      parameters:
+        - name: symbol
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: period
+          in: query
+          schema:
+            type: string
+            enum: [1d, 5d, 1mo, 3mo]
+            default: 1mo
+      responses:
+        "200":
+          description: Price history with indicators
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PriceCandle"
+
+  /market/symbols:
+    get:
+      operationId: getWatchlist
+      tags: [market]
+      summary: Get watchlist of tradeable symbols
+      responses:
+        "200":
+          description: Symbol list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/SymbolInfo"
+
+  /market/indicators:
+    get:
+      operationId: getTechnicalIndicators
+      tags: [market]
+      summary: Get technical indicators for a symbol
+      parameters:
+        - name: symbol
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Technical indicators
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TechnicalIndicators"
+
 components:
   schemas:
     HealthStatus:
@@ -31,6 +233,309 @@ components:
       properties:
         status:
           type: string
-      required:
-        - status
+      required: [status]
 
+    TradingSignal:
+      type: object
+      properties:
+        symbol:
+          type: string
+        signal:
+          type: string
+          enum: [BUY, SELL, HOLD]
+        confidence:
+          type: number
+          description: Confidence score 0-1
+        price:
+          type: number
+        reasoning:
+          type: array
+          items:
+            type: string
+        indicators:
+          $ref: "#/components/schemas/TechnicalIndicators"
+        timestamp:
+          type: string
+      required: [symbol, signal, confidence, price, reasoning, indicators, timestamp]
+
+    RunAgentBody:
+      type: object
+      properties:
+        symbol:
+          type: string
+        quantity:
+          type: number
+      required: [symbol]
+
+    TradeDecision:
+      type: object
+      properties:
+        tradeId:
+          type: string
+        symbol:
+          type: string
+        action:
+          type: string
+          enum: [BUY, SELL, HOLD]
+        quantity:
+          type: number
+        price:
+          type: number
+        confidence:
+          type: number
+        reasoning:
+          type: array
+          items:
+            type: string
+        timestamp:
+          type: string
+        pnl:
+          type: number
+          nullable: true
+      required: [tradeId, symbol, action, quantity, price, confidence, reasoning, timestamp]
+
+    AgentConfig:
+      type: object
+      properties:
+        strategy:
+          type: string
+          enum: [momentum, mean_reversion, trend_following, breakout]
+        riskTolerance:
+          type: string
+          enum: [low, medium, high]
+        maxPositionSize:
+          type: number
+        stopLossPercent:
+          type: number
+        takeProfitPercent:
+          type: number
+        rebalanceInterval:
+          type: string
+          enum: [1m, 5m, 15m, 1h, 1d]
+        enabled:
+          type: boolean
+      required: [strategy, riskTolerance, maxPositionSize, stopLossPercent, takeProfitPercent, rebalanceInterval, enabled]
+
+    UpdateAgentConfigBody:
+      type: object
+      properties:
+        strategy:
+          type: string
+          enum: [momentum, mean_reversion, trend_following, breakout]
+        riskTolerance:
+          type: string
+          enum: [low, medium, high]
+        maxPositionSize:
+          type: number
+        stopLossPercent:
+          type: number
+        takeProfitPercent:
+          type: number
+        rebalanceInterval:
+          type: string
+          enum: [1m, 5m, 15m, 1h, 1d]
+        enabled:
+          type: boolean
+
+    Trade:
+      type: object
+      properties:
+        id:
+          type: integer
+        symbol:
+          type: string
+        action:
+          type: string
+          enum: [BUY, SELL, HOLD]
+        quantity:
+          type: number
+        price:
+          type: number
+        confidence:
+          type: number
+        pnl:
+          type: number
+          nullable: true
+        strategy:
+          type: string
+        timestamp:
+          type: string
+        reasoning:
+          type: string
+      required: [id, symbol, action, quantity, price, confidence, strategy, timestamp, reasoning]
+
+    PortfolioOverview:
+      type: object
+      properties:
+        cashBalance:
+          type: number
+        totalValue:
+          type: number
+        totalPnl:
+          type: number
+        totalPnlPercent:
+          type: number
+        dayPnl:
+          type: number
+        dayPnlPercent:
+          type: number
+        winRate:
+          type: number
+        totalTrades:
+          type: integer
+        openPositions:
+          type: integer
+        sharpeRatio:
+          type: number
+        maxDrawdown:
+          type: number
+      required: [cashBalance, totalValue, totalPnl, totalPnlPercent, dayPnl, dayPnlPercent, winRate, totalTrades, openPositions, sharpeRatio, maxDrawdown]
+
+    Position:
+      type: object
+      properties:
+        id:
+          type: integer
+        symbol:
+          type: string
+        quantity:
+          type: number
+        avgCost:
+          type: number
+        currentPrice:
+          type: number
+        marketValue:
+          type: number
+        unrealizedPnl:
+          type: number
+        unrealizedPnlPercent:
+          type: number
+        openedAt:
+          type: string
+      required: [id, symbol, quantity, avgCost, currentPrice, marketValue, unrealizedPnl, unrealizedPnlPercent, openedAt]
+
+    PerformancePoint:
+      type: object
+      properties:
+        date:
+          type: string
+        portfolioValue:
+          type: number
+        benchmarkValue:
+          type: number
+        dailyReturn:
+          type: number
+      required: [date, portfolioValue, benchmarkValue, dailyReturn]
+
+    PriceCandle:
+      type: object
+      properties:
+        date:
+          type: string
+        open:
+          type: number
+        high:
+          type: number
+        low:
+          type: number
+        close:
+          type: number
+        volume:
+          type: number
+        sma20:
+          type: number
+          nullable: true
+        sma50:
+          type: number
+          nullable: true
+        ema12:
+          type: number
+          nullable: true
+        ema26:
+          type: number
+          nullable: true
+        rsi:
+          type: number
+          nullable: true
+        macd:
+          type: number
+          nullable: true
+        macdSignal:
+          type: number
+          nullable: true
+        bollingerUpper:
+          type: number
+          nullable: true
+        bollingerLower:
+          type: number
+          nullable: true
+      required: [date, open, high, low, close, volume]
+
+    SymbolInfo:
+      type: object
+      properties:
+        symbol:
+          type: string
+        name:
+          type: string
+        currentPrice:
+          type: number
+        change:
+          type: number
+        changePercent:
+          type: number
+        volume:
+          type: number
+        marketCap:
+          type: number
+          nullable: true
+        signal:
+          type: string
+          enum: [BUY, SELL, HOLD]
+      required: [symbol, name, currentPrice, change, changePercent, volume, signal]
+
+    TechnicalIndicators:
+      type: object
+      properties:
+        rsi:
+          type: number
+          nullable: true
+        macd:
+          type: number
+          nullable: true
+        macdSignal:
+          type: number
+          nullable: true
+        macdHistogram:
+          type: number
+          nullable: true
+        sma20:
+          type: number
+          nullable: true
+        sma50:
+          type: number
+          nullable: true
+        ema12:
+          type: number
+          nullable: true
+        ema26:
+          type: number
+          nullable: true
+        bollingerUpper:
+          type: number
+          nullable: true
+        bollingerMiddle:
+          type: number
+          nullable: true
+        bollingerLower:
+          type: number
+          nullable: true
+        atr:
+          type: number
+          nullable: true
+        volume:
+          type: number
+          nullable: true
+        volumeSma:
+          type: number
+          nullable: true

@@ -24,4 +24,27 @@ pnpm workspace monorepo using TypeScript. Each package manages its own dependenc
 - `pnpm --filter @workspace/db run push` — push DB schema changes (dev only)
 - `pnpm --filter @workspace/api-server run dev` — run API server locally
 
+## Artifacts
+
+### ML Trading Agent (`artifacts/trading-agent`)
+- React + Vite frontend at `/`
+- Dark terminal-style dashboard for algorithmic trading
+- Pages: Dashboard, Chart (/:symbol), Trades, Portfolio, Config
+
+### API Server (`artifacts/api-server`)
+- Express 5 backend
+- Routes: `/api/trading/*`, `/api/portfolio/*`, `/api/market/*`
+- ML trading engine with technical analysis (RSI, MACD, Bollinger Bands, SMA, EMA)
+
+## Database Schema (`lib/db/src/schema/trading.ts`)
+- `agent_config` — strategy, risk tolerance, position sizing settings
+- `trades` — trade history with PnL
+- `positions` — open positions
+- `portfolio_snapshots` — daily portfolio performance history
+
+## Trading Engine (`artifacts/api-server/src/lib/trading-engine.ts`)
+- Generates simulated OHLCV price data with technical indicators
+- Strategies: momentum, mean_reversion, trend_following, breakout
+- Signal generation based on RSI, MACD, Bollinger Bands, SMA crossovers
+
 See the `pnpm-workspace` skill for workspace structure, TypeScript setup, and package details.

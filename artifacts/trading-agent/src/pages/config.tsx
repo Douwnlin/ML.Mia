@@ -1,0 +1,181 @@
+import { useGetAgentConfig, useUpdateAgentConfig } from "@workspace/api-client-react";
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Label } from "@/components/ui/label";
+import { Slider } from "@/components/ui/slider";
+import { Switch } from "@/components/ui/switch";
+import { useToast } from "@/hooks/use-toast";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Save } from "lucide-react";
+import { useState, useEffect } from "react";
+
+export default function Config() {
+  const { toast } = useToast();
+  const { data: config, isLoading } = useGetAgentConfig();
+  const updateConfig = useUpdateAgentConfig();
+  
+  const [formData, setFormData] = useState<any>(null);
+
+  useEffect(() => {
+    if (config) {
+      setFormData(config);
+    }
+  }, [config]);
+
+  const handleSave = () => {
+    if (!formData) return;
+    
+    updateConfig.mutate({ data: formData }, {
+      onSuccess: () => {
+        toast({
+          title: "Configuration Saved",
+          description: "Agent parameters have been updated successfully.",
+        });
+      },
+      onError: () => {
+        toast({
+          title: "Save Failed",
+          description: "Could not update agent configuration.",
+          variant: "destructive"
+        });
+      }
+    });
+  };
+
+  if (isLoading || !formData) {
+    return <div className="p-6 space-y-4"><Skeleton className="h-10 w-48" /><Skeleton className="h-[400px] w-full max-w-2xl" /></div>;
+  }
+
+  return (
+    <div className="space-y-6 max-w-3xl">
+      <div>
+        <h1 className="text-3xl font-bold tracking-tight">Agent Configuration</h1>
+        <p className="text-muted-foreground mt-1">Tune strategy parameters and risk limits</p>
+      </div>
+
+      <Card>
+        <CardHeader>
+          <div className="flex justify-between items-center">
+            <div>
+              <CardTitle>Trading Engine Status</CardTitle>
+              <CardDescription>Enable or disable autonomous trading</CardDescription>
+            </div>
+            <div className="flex items-center gap-3">
+              <span className={`text-sm font-medium ${formData.enabled ? 'text-emerald-500' : 'text-muted-foreground'}`}>
+                {formData.enabled ? 'ACTIVE' : 'PAUSED'}
+              </span>
+              <Switch 
+                checked={formData.enabled}
+                onCheckedChange={(v) => setFormData({ ...formData, enabled: v })}
+                className="data-[state=checked]:bg-emerald-500"
+              />
+            </div>
+          </div>
+        </CardHeader>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Strategy & Risk</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-8">
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 gap-8">
+              <div className="space-y-2">
+                <Label>Primary Strategy</Label>
+                <Select value={formData.strategy} onValueChange={(v) => setFormData({ ...formData, strategy: v })}>
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="momentum">Momentum</SelectItem>
+                    <SelectItem value="mean_reversion">Mean Reversion</SelectItem>
+                    <SelectItem value="trend_following">Trend Following</SelectItem>
+                    <SelectItem value="breakout">Breakout</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <Label>Risk Tolerance</Label>
+                <Select value={formData.riskTolerance} onValueChange={(v) => setFormData({ ...formData, riskTolerance: v })}>
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="low">Low (Capital Preservation)</SelectItem>
+                    <SelectItem value="medium">Medium (Balanced)</SelectItem>
+                    <SelectItem value="high">High (Aggressive Growth)</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-8 pt-4">
+              <div className="space-y-4">
+                <div className="flex justify-between">
+                  <Label>Stop Loss</Label>
+                  <span className="text-sm font-mono text-muted-foreground">{formData.stopLossPercent}%</span>
+                </div>
+                <Slider 
+                  value={[formData.stopLossPercent]} 
+                  min={0.5} max={20} step={0.5}
+                  onValueChange={([v]) => setFormData({ ...formData, stopLossPercent: v })}
+                />
+              </div>
+              <div className="space-y-4">
+                <div className="flex justify-between">
+                  <Label>Take Profit</Label>
+                  <span className="text-sm font-mono text-muted-foreground">{formData.takeProfitPercent}%</span>
+                </div>
+                <Slider 
+                  value={[formData.takeProfitPercent]} 
+                  min={1} max={50} step={1}
+                  onValueChange={([v]) => setFormData({ ...formData, takeProfitPercent: v })}
+                />
+              </div>
+            </div>
+            
+            <div className="space-y-4 pt-4">
+              <div className="flex justify-between">
+                <Label>Max Position Size (% of portfolio)</Label>
+                <span className="text-sm font-mono text-muted-foreground">{formData.maxPositionSize}%</span>
+              </div>
+              <Slider 
+                value={[formData.maxPositionSize]} 
+                min={1} max={100} step={1}
+                onValueChange={([v]) => setFormData({ ...formData, maxPositionSize: v })}
+              />
+            </div>
+            
+            <div className="space-y-2 pt-4 w-1/2 pr-4">
+              <Label>Rebalance Interval</Label>
+              <Select value={formData.rebalanceInterval} onValueChange={(v) => setFormData({ ...formData, rebalanceInterval: v })}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="1m">1 Minute</SelectItem>
+                  <SelectItem value="5m">5 Minutes</SelectItem>
+                  <SelectItem value="15m">15 Minutes</SelectItem>
+                  <SelectItem value="1h">1 Hour</SelectItem>
+                  <SelectItem value="1d">Daily</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+          
+          <div className="pt-6 border-t border-border flex justify-end">
+            <Button 
+              onClick={handleSave} 
+              disabled={updateConfig.isPending}
+            >
+              {updateConfig.isPending ? <div className="w-4 h-4 mr-2 border-2 border-t-transparent border-white rounded-full animate-spin" /> : <Save className="w-4 h-4 mr-2" />}
+              Save Configuration
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}

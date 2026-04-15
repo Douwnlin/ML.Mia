@@ -1,0 +1,192 @@
+import { Router } from "express";
+import { db } from "@workspace/db";
+import {
+  agentConfigTable,
+  tradesTable,
+  positionsTable,
+  portfolioSnapshotsTable,
+} from "@workspace/db";
+import { eq, desc, sql } from "drizzle-orm";
+import {
+  generateCandles,
+  getLatestIndicators,
+  generateTradingSignal,
+  getCurrentPrice,
+  getAllSymbols,
+} from "../lib/trading-engine.js";
+
+const router = Router();
+
+// GET /api/trading/signal
+router.get("/signal", async (req, res) => {
+  const { symbol } = req.query as { symbol: string };
+  if (!symbol) return res.status(400).json({ error: "symbol is required" });
+
+  const config = await db.select().from(agentConfigTable).limit(1);
+  const strategy = config[0]?.strategy || "momentum";
+
+  const indicators = getLatestIndicators(symbol);
+  const price = getCurrentPrice(symbol);
+  const { signal, confidence, reasoning } = generateTradingSignal(symbol, strategy, indicators, price);
+
+  return res.json({
+    symbol,
+    signal,
+    confidence,
+    price,
+    reasoning,
+    indicators,
+    timestamp: new Date().toISOString(),
+  });
+});
+
+// POST /api/trading/run
+router.post("/run", async (req, res) => {
+  const { symbol, quantity: reqQty } = req.body as { symbol: string; quantity?: number };
+  if (!symbol) return res.status(400).json({ error: "symbol is required" });
+
+  const configs = await db.select().from(agentConfigTable).limit(1);
+  const config = configs[0];
+  const strategy = config?.strategy || "momentum";
+
+  const indicators = getLatestIndicators(symbol);
+  const price = getCurrentPrice(symbol);
+  const { signal, confidence, reasoning } = generateTradingSignal(symbol, strategy, indicators, price);
+
+  const maxPos = config?.maxPositionSize || 10000;
+  const quantity = reqQty ?? Math.max(1, Math.floor((maxPos * confidence) / price));
+
+  let pnl: number | null = null;
+  if (signal === "SELL") {
+    const positions = await db.select().from(positionsTable).where(eq(positionsTable.symbol, symbol));
+    if (positions[0]) {
+      pnl = Math.round((price - positions[0].avgCost) * positions[0].quantity * 100) / 100;
+      await db.delete(positionsTable).where(eq(positionsTable.symbol, symbol));
+    }
+  } else if (signal === "BUY") {
+    const existing = await db.select().from(positionsTable).where(eq(positionsTable.symbol, symbol));
+    if (existing[0]) {
+      const totalQty = existing[0].quantity + quantity;
+      const avgCost = (existing[0].quantity * existing[0].avgCost + quantity * price) / totalQty;
+      await db.update(positionsTable).set({ quantity: totalQty, avgCost }).where(eq(positionsTable.symbol, symbol));
+    } else {
+      await db.insert(positionsTable).values({ symbol, quantity, avgCost: price });
+    }
+  }
+
+  const [trade] = await db.insert(tradesTable).values({
+    symbol,
+    action: signal,
+    quantity: signal === "HOLD" ? 0 : quantity,
+    price,
+    confidence,
+    pnl,
+    strategy,
+    reasoning: reasoning.join(" | "),
+  }).returning();
+
+  const tradeId = `TRD-${String(trade.id).padStart(6, "0")}`;
+
+  return res.json({
+    tradeId,
+    symbol: trade.symbol,
+    action: trade.action,
+    quantity: trade.quantity,
+    price: trade.price,
+    confidence: trade.confidence,
+    reasoning,
+    timestamp: trade.timestamp.toISOString(),
+    pnl: trade.pnl ?? null,
+  });
+});
+
+// GET /api/trading/config
+router.get("/config", async (req, res) => {
+  const configs = await db.select().from(agentConfigTable).limit(1);
+  if (configs.length === 0) {
+    const [config] = await db.insert(agentConfigTable).values({}).returning();
+    return res.json({
+      strategy: config.strategy,
+      riskTolerance: config.riskTolerance,
+      maxPositionSize: config.maxPositionSize,
+      stopLossPercent: config.stopLossPercent,
+      takeProfitPercent: config.takeProfitPercent,
+      rebalanceInterval: config.rebalanceInterval,
+      enabled: config.enabled,
+    });
+  }
+  const c = configs[0];
+  return res.json({
+    strategy: c.strategy,
+    riskTolerance: c.riskTolerance,
+    maxPositionSize: c.maxPositionSize,
+    stopLossPercent: c.stopLossPercent,
+    takeProfitPercent: c.takeProfitPercent,
+    rebalanceInterval: c.rebalanceInterval,
+    enabled: c.enabled,
+  });
+});
+
+// PUT /api/trading/config
+router.put("/config", async (req, res) => {
+  const configs = await db.select().from(agentConfigTable).limit(1);
+  const updates: Partial<typeof req.body> = {};
+  const allowed = ["strategy", "riskTolerance", "maxPositionSize", "stopLossPercent", "takeProfitPercent", "rebalanceInterval", "enabled"];
+  for (const key of allowed) {
+    if (req.body[key] !== undefined) updates[key] = req.body[key];
+  }
+
+  if (configs.length === 0) {
+    const [c] = await db.insert(agentConfigTable).values({ ...updates }).returning();
+    return res.json(c);
+  }
+
+  const dbUpdates: Record<string, unknown> = {};
+  if (updates.strategy) dbUpdates.strategy = updates.strategy;
+  if (updates.riskTolerance) dbUpdates.riskTolerance = updates.riskTolerance;
+  if (updates.maxPositionSize !== undefined) dbUpdates.maxPositionSize = updates.maxPositionSize;
+  if (updates.stopLossPercent !== undefined) dbUpdates.stopLossPercent = updates.stopLossPercent;
+  if (updates.takeProfitPercent !== undefined) dbUpdates.takeProfitPercent = updates.takeProfitPercent;
+  if (updates.rebalanceInterval) dbUpdates.rebalanceInterval = updates.rebalanceInterval;
+  if (updates.enabled !== undefined) dbUpdates.enabled = updates.enabled;
+  dbUpdates.updatedAt = new Date();
+
+  const [c] = await db.update(agentConfigTable).set(dbUpdates).where(eq(agentConfigTable.id, configs[0].id)).returning();
+  return res.json({
+    strategy: c.strategy,
+    riskTolerance: c.riskTolerance,
+    maxPositionSize: c.maxPositionSize,
+    stopLossPercent: c.stopLossPercent,
+    takeProfitPercent: c.takeProfitPercent,
+    rebalanceInterval: c.rebalanceInterval,
+    enabled: c.enabled,
+  });
+});
+
+// GET /api/trading/history
+router.get("/history", async (req, res) => {
+  const { symbol, limit = "50" } = req.query as { symbol?: string; limit?: string };
+  const lim = Math.min(parseInt(limit) || 50, 200);
+
+  let results;
+  if (symbol) {
+    results = await db.select().from(tradesTable).where(eq(tradesTable.symbol, symbol)).orderBy(desc(tradesTable.timestamp)).limit(lim);
+  } else {
+    results = await db.select().from(tradesTable).orderBy(desc(tradesTable.timestamp)).limit(lim);
+  }
+
+  return res.json(results.map(t => ({
+    id: t.id,
+    symbol: t.symbol,
+    action: t.action,
+    quantity: t.quantity,
+    price: t.price,
+    confidence: t.confidence,
+    pnl: t.pnl ?? null,
+    strategy: t.strategy,
+    timestamp: t.timestamp.toISOString(),
+    reasoning: t.reasoning,
+  })));
+});
+
+export default router;
