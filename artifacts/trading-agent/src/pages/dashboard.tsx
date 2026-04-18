@@ -187,17 +187,17 @@ export default function Dashboard() {
             {continuous.isRunning ? (
               <>
                 <Square className="w-3.5 h-3.5 mr-1.5 fill-current" />
-                Stop ({selectedSymbols.length})
+                Stop
               </>
             ) : runAgent.isPending ? (
               <>
                 <Activity className="w-4 h-4 mr-2 animate-spin" />
-                Run ({selectedSymbols.length})
+                Run
               </>
             ) : (
               <>
                 <Play className="w-4 h-4 mr-2 fill-current" />
-                Run ({selectedSymbols.length})
+                Run
               </>
             )}
           </Button>
