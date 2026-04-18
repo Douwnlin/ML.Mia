@@ -1,0 +1,10 @@
+{
+  "expo": {
+    "name": "Mia",
+    "slug": "mia-mobile",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "assetBundlePatterns": ["**/*"]
+  }
+}

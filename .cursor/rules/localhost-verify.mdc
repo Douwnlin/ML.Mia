@@ -1,0 +1,28 @@
+---
+description: After code fixes or feature changes, verify on localhost before considering work done
+alwaysApply: true
+---
+
+# Localhost verification (required)
+
+When you implement a **fix, refactor, or user-facing change**, do not treat the task as complete until you have **verified behavior on localhost** and confirmed the change works as intended.
+
+## Default stack (this repo)
+
+- **Web UI:** `http://localhost:3000` — Next.js (`web/`, `npm run dev`)
+- **API:** `http://127.0.0.1:8000` — FastAPI (`python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000`)
+
+If ports are in use, assume servers are already running or switch ports only if the project config requires it.
+
+## What to do
+
+1. **Run or reuse the dev stack** — Start the API and/or web dev server if nothing is listening on the expected ports; otherwise use the running instance.
+2. **Exercise the change** — Hit the relevant route, UI flow, or API endpoint that your edit affects (browser tools for UI; `curl`/HTTP for API-only changes when appropriate).
+3. **Confirm** — State explicitly what you checked (e.g. page loads, button response, API JSON field) and that it matches the intended fix.
+
+## When to skip (rare)
+
+- Pure doc-only edits with no runtime behavior.
+- Changes that cannot be exercised without secrets or production-only resources — note that limitation and what was verified instead (e.g. unit test run, `py_compile`, `npm run build`).
+
+Skipping localhost verification without one of the above reasons is not acceptable for fixes and feature work.

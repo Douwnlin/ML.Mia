@@ -1,0 +1,4 @@
+# Optional: Python UI debug agent (debug_agent.py)
+# pip install -r requirements.agent.txt
+# playwright install chromium
+playwright>=1.49.0

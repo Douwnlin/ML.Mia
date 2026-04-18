@@ -1,0 +1,13 @@
+pandas
+numpy
+scikit-learn
+python-dotenv
+ccxt
+requests
+plotly
+matplotlib
+seaborn
+fastapi
+uvicorn[standard]
+httpx
+watchfiles

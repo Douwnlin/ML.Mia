@@ -1,0 +1,1 @@
+from core.telegram_notify import send_telegram_message as send_telegram

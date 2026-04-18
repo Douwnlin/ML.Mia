@@ -1,0 +1,132 @@
+You are a senior engineer debugging MIA (AI trading system).
+
+
+
+===============================
+
+SYSTEM SCAN REPORT
+
+===============================
+
+
+
+Mode: SIM
+
+Execution mode (persisted): SIM
+
+Safe mode: True
+
+Stability (weighted): 73%
+
+Stability mode: REDUCED
+
+Pipeline hint: OK
+
+
+
+-------------------------------
+
+RUNTIME ERRORS:
+
+None
+
+
+
+-------------------------------
+
+WARNINGS:
+
+[OFFLINE] Brain.decide → No calls recorded (expected activity for this profile)
+[IDLE] scan_markets → Not required in current cycle (normal for this profile)
+[OFFLINE] apply_multi_tf_to_ensemble → Stale beyond health window (should be running)
+[OFFLINE] meta_engine.evaluate → Stale beyond health window (should be running)
+[OFFLINE] ensemble_engine.combine → Stale beyond health window (should be running)
+[IDLE] ExecutionRouter.execute → Not required in current cycle (normal for this profile)
+[IDLE] OrderManager.submit_order → Not required in current cycle (normal for this profile)
+[IDLE] ExecutionModel.execute_entry → Not required in current cycle (normal for this profile)
+[IDLE] risk.can_open_position → Not required in current cycle (normal for this profile)
+[IDLE] CooldownEngine.is_on_cooldown → Not required in current cycle (normal for this profile)
+[IDLE] execution_gate.micro_structure_ok → Not required in current cycle (normal for this profile)
+
+
+
+-------------------------------
+
+CONTROL STATE (summary):
+
+  Brain.decide: enabled=True locked=False
+  CooldownEngine.is_on_cooldown: enabled=True locked=False
+  ExecutionModel.execute_entry: enabled=True locked=False
+  ExecutionRouter.execute: enabled=True locked=False
+  OrderManager.submit_order: enabled=True locked=False
+  apply_multi_tf_to_ensemble: enabled=True locked=False
+  broadcast_decisions_per_client: enabled=True locked=False
+  broadcast_loop: enabled=True locked=False
+  build_latest_decision: enabled=True locked=False
+  compute_score: enabled=True locked=False
+  ensemble_engine.combine: enabled=True locked=False
+  execution_gate.micro_structure_ok: enabled=True locked=False
+  fetch_multi_tf: enabled=True locked=False
+  meta_engine.evaluate: enabled=True locked=False
+  risk.can_open_position: enabled=True locked=False
+  scan_markets: enabled=True locked=False
+
+
+
+===============================
+
+DEEP SCAN (PIPELINE)
+
+===============================
+
+
+
+--- Pipeline validation ---
+DB / sim state: OK (symbol=BTC-USD, execution_mode=SIM)
+Last pipeline restart: 2026-04-14T11:41:59.654296+00:00
+Pipeline hint: OK
+
+--- Decision stack (smoke) ---
+Brain.decide: OK -> 'buy'
+build_latest_decision: OK (ensemble_action=WAIT)
+ensemble_engine.combine: OK (action=BUY)
+
+--- Execution simulation (SIM only) ---
+ExecutionRouter.execute: filled
+ExecutionModel.execute_entry: OK (fill≈100.0740, fee=0.0500)
+
+--- Risk & WebSocket ---
+risk.can_open_position: OK -> True
+execution_gate.micro_structure_ok: OK -> True (chop)
+WebSocket: 0 client(s) connected (broadcast loop may still be idle until first tick)
+
+
+
+===============================
+
+TASK
+
+===============================
+
+
+
+1. Identify root causes
+
+2. Find broken integrations
+
+3. Suggest exact fixes (file + function)
+
+4. Preserve architecture
+
+
+
+Focus on:
+
+- event flow
+
+- decision pipeline
+
+- execution pipeline
+
+- websocket sync
+

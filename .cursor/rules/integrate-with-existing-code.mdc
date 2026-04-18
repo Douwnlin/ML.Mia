@@ -1,0 +1,22 @@
+---
+description: When implementing new code, read surrounding code and match its patterns so changes integrate cleanly
+alwaysApply: true
+---
+
+# Integrate with existing code
+
+Whenever you **implement new code** (features, fixes, refactors, or new files), do not invent style or APIs in isolation.
+
+## Before and while writing
+
+1. **Read the relevant existing code** — the files you touch, their imports, callers, and nearby modules that the new logic must work with.
+2. **Match what you find** — naming, types, error handling, logging, async vs sync patterns, configuration (env vs config objects), and how this repo talks to other layers (FastAPI routes, React props, `apiClient`, etc.).
+3. **Reuse** — extend existing helpers, types, and abstractions when they fit; add new surface area only when there is no suitable hook.
+
+## Goal
+
+New code should **read as if the same author wrote it** and should **communicate fluently** with existing modules (correct imports, consistent payloads, shared conventions). Avoid parallel patterns that do the same thing differently unless you are explicitly replacing an old approach across the codebase.
+
+## When scope is unclear
+
+Prefer reading one level up (caller) and one level down (dependencies) so integration points stay coherent.

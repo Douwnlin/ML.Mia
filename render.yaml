@@ -1,0 +1,15 @@
+# Render.com — New Blueprint → connect this repo → get https://<name>.onrender.com
+# https://render.com/docs/blueprint-spec
+
+services:
+  - type: web
+    name: mia-api
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    envVars:
+      - key: MIA_API_ONLY
+        value: "1"
+      - key: PYTHONUNBUFFERED
+        value: "1"
