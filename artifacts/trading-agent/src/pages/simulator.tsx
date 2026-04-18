@@ -92,7 +92,7 @@ export default function Simulator() {
         <div>
           <div className="flex items-center gap-3">
             <h1 className="text-3xl font-bold tracking-tight">Simulator</h1>
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-bold uppercase tracking-wider bg-violet-500/10 text-violet-400 border border-violet-500/20">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-bold uppercase tracking-wider bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
               <FlaskConical className="w-3.5 h-3.5" />
               Paper Trading
             </span>
@@ -104,7 +104,7 @@ export default function Simulator() {
           <Button
             variant="outline"
             size="sm"
-            className="border-violet-500/30 text-violet-400 hover:bg-violet-500/10 hover:text-violet-300"
+            className="border-emerald-500/30 text-emerald-400 hover:bg-emerald-500/10 hover:text-emerald-300"
             onClick={() => setModal("withdraw")}
           >
             <ArrowDownToLine className="w-4 h-4 mr-1.5" />
@@ -113,7 +113,7 @@ export default function Simulator() {
           <Button
             variant="outline"
             size="sm"
-            className="border-violet-500/30 text-violet-400 hover:bg-violet-500/10 hover:text-violet-300"
+            className="border-emerald-500/30 text-emerald-400 hover:bg-emerald-500/10 hover:text-emerald-300"
             onClick={() => setModal("send")}
           >
             <Send className="w-4 h-4 mr-1.5" />
@@ -136,7 +136,7 @@ export default function Simulator() {
           <Button
             onClick={handleRunAgent}
             disabled={runAgent.isPending}
-            className="bg-violet-600 text-white hover:bg-violet-700"
+            className="bg-emerald-600 text-white hover:bg-emerald-700"
           >
             {runAgent.isPending ? <Activity className="w-4 h-4 mr-2 animate-spin" /> : <Play className="w-4 h-4 mr-2 fill-current" />}
             Run Paper Agent
@@ -146,7 +146,7 @@ export default function Simulator() {
 
       {/* Stats */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-        <Card className="border-violet-500/20">
+        <Card className="border-emerald-500/20">
           <CardHeader className="pb-2">
             <CardTitle className="text-sm font-medium text-muted-foreground">Paper Total Value</CardTitle>
           </CardHeader>
@@ -162,7 +162,7 @@ export default function Simulator() {
           </CardContent>
         </Card>
 
-        <Card className="border-violet-500/20">
+        <Card className="border-emerald-500/20">
           <CardHeader className="pb-2">
             <CardTitle className="text-sm font-medium text-muted-foreground">Paper Day PnL</CardTitle>
           </CardHeader>
@@ -180,7 +180,7 @@ export default function Simulator() {
           </CardContent>
         </Card>
 
-        <Card className="border-violet-500/20">
+        <Card className="border-emerald-500/20">
           <CardHeader className="pb-2">
             <CardTitle className="text-sm font-medium text-muted-foreground">Win Rate</CardTitle>
           </CardHeader>
@@ -196,7 +196,7 @@ export default function Simulator() {
           </CardContent>
         </Card>
 
-        <Card className="border-violet-500/20">
+        <Card className="border-emerald-500/20">
           <CardHeader className="pb-2">
             <CardTitle className="text-sm font-medium text-muted-foreground">Sharpe Ratio</CardTitle>
           </CardHeader>
@@ -222,11 +222,11 @@ export default function Simulator() {
           ))
           : watchlist?.map((item) => (
             <Link key={item.symbol} href={`/chart/${item.symbol}`}>
-              <Card className="hover:border-violet-500/50 transition-colors cursor-pointer group border-violet-500/10">
+              <Card className="hover:border-emerald-500/50 transition-colors cursor-pointer group border-emerald-500/10">
                 <CardContent className="p-5">
                   <div className="flex justify-between items-start mb-4">
                     <div>
-                      <h3 className="font-bold text-lg group-hover:text-violet-400 transition-colors">{item.symbol}</h3>
+                      <h3 className="font-bold text-lg group-hover:text-emerald-400 transition-colors">{item.symbol}</h3>
                       <p className="text-xs text-muted-foreground">{item.name}</p>
                     </div>
                     <Badge className={
@@ -259,13 +259,13 @@ export default function Simulator() {
       </div>
 
       {/* Current Holdings */}
-      <Card className="border-violet-500/20">
+      <Card className="border-emerald-500/20">
         <CardHeader className="pb-3">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <Briefcase className="w-4 h-4 text-violet-400" />
+              <Briefcase className="w-4 h-4 text-emerald-400" />
               <CardTitle>Current Holdings</CardTitle>
-              <span className="text-xs font-mono font-semibold px-2 py-0.5 rounded border uppercase tracking-wider bg-violet-500/10 text-violet-400 border-violet-500/20">
+              <span className="text-xs font-mono font-semibold px-2 py-0.5 rounded border uppercase tracking-wider bg-emerald-500/10 text-emerald-400 border-emerald-500/20">
                 Paper
               </span>
             </div>
@@ -302,7 +302,7 @@ export default function Simulator() {
                 </thead>
                 <tbody className="divide-y divide-border">
                   {positions.map((pos) => (
-                    <tr key={pos.id} className="hover:bg-violet-500/5 transition-colors">
+                    <tr key={pos.id} className="hover:bg-emerald-500/5 transition-colors">
                       <td className="py-3">
                         <span className="font-bold text-foreground">{pos.symbol}</span>
                       </td>
@@ -348,7 +348,7 @@ export default function Simulator() {
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
-              <ArrowDownToLine className="w-4 h-4 text-violet-400" />
+              <ArrowDownToLine className="w-4 h-4 text-emerald-400" />
               Withdraw Paper Funds
             </DialogTitle>
             <DialogDescription>
@@ -356,9 +356,9 @@ export default function Simulator() {
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 pt-2">
-            <div className="bg-violet-500/5 border border-violet-500/20 rounded-lg px-4 py-3 text-sm">
+            <div className="bg-emerald-500/5 border border-emerald-500/20 rounded-lg px-4 py-3 text-sm">
               <span className="text-muted-foreground">Available paper balance: </span>
-              <span className="font-bold text-violet-400">{formatCurrency(portfolio?.cashBalance || 0)}</span>
+              <span className="font-bold text-emerald-400">{formatCurrency(portfolio?.cashBalance || 0)}</span>
             </div>
             <div className="space-y-1.5">
               <Label>Amount (USD)</Label>
@@ -372,7 +372,7 @@ export default function Simulator() {
             <div className="flex gap-2 justify-end">
               <Button variant="ghost" onClick={() => setModal(null)}>Cancel</Button>
               <Button
-                className="bg-violet-600 hover:bg-violet-700 text-white"
+                className="bg-emerald-600 hover:bg-emerald-700 text-white"
                 onClick={handleWithdraw}
                 disabled={withdrawFunds.isPending || !amount}
               >
@@ -389,7 +389,7 @@ export default function Simulator() {
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
-              <Send className="w-4 h-4 text-violet-400" />
+              <Send className="w-4 h-4 text-emerald-400" />
               Send Paper Funds
             </DialogTitle>
             <DialogDescription>
@@ -397,9 +397,9 @@ export default function Simulator() {
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 pt-2">
-            <div className="bg-violet-500/5 border border-violet-500/20 rounded-lg px-4 py-3 text-sm">
+            <div className="bg-emerald-500/5 border border-emerald-500/20 rounded-lg px-4 py-3 text-sm">
               <span className="text-muted-foreground">Available paper balance: </span>
-              <span className="font-bold text-violet-400">{formatCurrency(portfolio?.cashBalance || 0)}</span>
+              <span className="font-bold text-emerald-400">{formatCurrency(portfolio?.cashBalance || 0)}</span>
             </div>
             <div className="space-y-1.5">
               <Label>To Address</Label>
@@ -421,7 +421,7 @@ export default function Simulator() {
             <div className="flex gap-2 justify-end">
               <Button variant="ghost" onClick={() => setModal(null)}>Cancel</Button>
               <Button
-                className="bg-violet-600 hover:bg-violet-700 text-white"
+                className="bg-emerald-600 hover:bg-emerald-700 text-white"
                 onClick={handleSend}
                 disabled={sendFunds.isPending || !amount}
               >
