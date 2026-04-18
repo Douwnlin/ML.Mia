@@ -11,8 +11,9 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Link } from "wouter";
 import {
-  Activity, Play, TrendingDown, TrendingUp, ArrowDownToLine, Send, FlaskConical, Briefcase, Settings2
+  Activity, Play, Square, TrendingDown, TrendingUp, ArrowDownToLine, Send, FlaskConical, Briefcase, Settings2
 } from "lucide-react";
+import { useContinuousAgent } from "@/hooks/use-continuous-agent";
 import { SymbolPicker } from "@/components/symbol-picker";
 import { ConcurrentTradesPicker } from "@/components/concurrent-trades-picker";
 import { TradingViewChart } from "@/components/tradingview-chart";
@@ -54,7 +55,7 @@ export default function Simulator() {
 
   const selectedSymbols = watchlist?.map(w => w.symbol) ?? [];
 
-  const handleRunAgent = () => {
+  const runOnce = (onOk?: () => void, onErr?: () => void) => {
     runAgent.mutate(undefined, {
       onSuccess: (result) => {
         const summary = result.trades.map(t => `${t.symbol}: ${t.action}`).join(" · ");
@@ -62,11 +63,28 @@ export default function Simulator() {
           title: `[PAPER] Agent Ran on ${result.symbols.length} asset${result.symbols.length > 1 ? "s" : ""}`,
           description: `${result.executed} executed${result.executed > 0 ? " — " : ""}${summary} · No real funds used.`,
         });
+        onOk?.();
       },
       onError: () => {
-        toast({ title: "Execution Failed", description: "Failed to run the paper agent.", variant: "destructive" });
+        toast({ title: "Execution Failed", description: "Paper agent stopped.", variant: "destructive" });
+        onErr?.();
       },
     });
+  };
+
+  const continuous = useContinuousAgent(config?.executionTiming, runOnce);
+
+  const handleToggleAgent = () => {
+    if (continuous.isRunning) {
+      continuous.stop();
+      toast({ title: "Paper Agent Stopped", description: "The simulator agent is no longer running." });
+    } else {
+      continuous.start();
+      toast({
+        title: "Paper Agent Started",
+        description: `Trading every ${Math.round(continuous.intervalMs / 1000)}s on ${selectedSymbols.length} asset${selectedSymbols.length > 1 ? "s" : ""}.`,
+      });
+    }
   };
 
   const handleWithdraw = () => {
@@ -133,12 +151,34 @@ export default function Simulator() {
             <span className="text-sm font-semibold capitalize">{config?.strategy?.replace("_", " ") || "Loading..."}</span>
           </div>
           <Button
-            onClick={handleRunAgent}
-            disabled={runAgent.isPending || selectedSymbols.length === 0}
-            className="bg-emerald-600 text-white hover:bg-emerald-700"
+            onClick={handleToggleAgent}
+            disabled={selectedSymbols.length === 0}
+            className={
+              continuous.isRunning
+                ? "bg-red-500 text-white hover:bg-red-600 shadow-[0_0_0_3px_rgba(239,68,68,0.18)]"
+                : "bg-emerald-600 text-white hover:bg-emerald-700 active:scale-95 transition-transform"
+            }
           >
-            {runAgent.isPending ? <Activity className="w-4 h-4 mr-2 animate-spin" /> : <Play className="w-4 h-4 mr-2 fill-current" />}
-            Run ({selectedSymbols.length})
+            {continuous.isRunning ? (
+              <>
+                <span className="relative flex w-2 h-2 mr-2">
+                  <span className="absolute inline-flex w-full h-full rounded-full bg-white opacity-75 animate-ping" />
+                  <span className="relative inline-flex w-2 h-2 rounded-full bg-white" />
+                </span>
+                <Square className="w-3.5 h-3.5 mr-1.5 fill-current" />
+                Stop ({selectedSymbols.length})
+              </>
+            ) : runAgent.isPending ? (
+              <>
+                <Activity className="w-4 h-4 mr-2 animate-spin" />
+                Run ({selectedSymbols.length})
+              </>
+            ) : (
+              <>
+                <Play className="w-4 h-4 mr-2 fill-current" />
+                Run ({selectedSymbols.length})
+              </>
+            )}
           </Button>
         </div>
       </div>
