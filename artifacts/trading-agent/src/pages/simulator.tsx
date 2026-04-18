@@ -161,10 +161,6 @@ export default function Simulator() {
           >
             {continuous.isRunning ? (
               <>
-                <span className="relative flex w-2 h-2 mr-2">
-                  <span className="absolute inline-flex w-full h-full rounded-full bg-white opacity-75 animate-ping" />
-                  <span className="relative inline-flex w-2 h-2 rounded-full bg-white" />
-                </span>
                 <Square className="w-3.5 h-3.5 mr-1.5 fill-current" />
                 Stop ({selectedSymbols.length})
               </>
