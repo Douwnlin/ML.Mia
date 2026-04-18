@@ -173,7 +173,7 @@ export default function Dashboard() {
           </CardContent>
         </Card>
 
-        <Card>
+        <Card className="border-t-[#f8fafc52] border-r-[#f8fafc52] border-b-[#f8fafc52] border-l-[#f8fafc52]">
           <CardHeader className="pb-2">
             <CardTitle className="text-sm font-medium text-muted-foreground">Day PnL</CardTitle>
           </CardHeader>
@@ -191,7 +191,7 @@ export default function Dashboard() {
           </CardContent>
         </Card>
 
-        <Card>
+        <Card className="border-t-[#f8fafc52] border-r-[#f8fafc52] border-b-[#f8fafc52] border-l-[#f8fafc52]">
           <CardHeader className="pb-2">
             <CardTitle className="text-sm font-medium text-muted-foreground">Win Rate</CardTitle>
           </CardHeader>
@@ -205,7 +205,7 @@ export default function Dashboard() {
           </CardContent>
         </Card>
 
-        <Card>
+        <Card className="border-t-[#f8fafc52] border-r-[#f8fafc52] border-b-[#f8fafc52] border-l-[#f8fafc52]">
           <CardHeader className="pb-2">
             <CardTitle className="text-sm font-medium text-muted-foreground">Sharpe Ratio</CardTitle>
           </CardHeader>
@@ -223,11 +223,11 @@ export default function Dashboard() {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         {watchlistLoading
           ? Array(3).fill(0).map((_, i) => (
-            <Card key={i}><CardContent className="p-6"><Skeleton className="h-24 w-full" /></CardContent></Card>
+            <Card key={i} className="border-t-[#f8fafc52] border-r-[#f8fafc52] border-b-[#f8fafc52] border-l-[#f8fafc52]"><CardContent className="p-6"><Skeleton className="h-24 w-full" /></CardContent></Card>
           ))
           : watchlist?.map((item) => (
             <Link key={item.symbol} href={`/chart/${item.symbol}`}>
-              <Card className="hover:border-sky-400/50 transition-colors cursor-pointer group">
+              <Card className="hover:border-sky-400/50 transition-colors cursor-pointer group border-t-[#f8fafc52] border-r-[#f8fafc52] border-b-[#f8fafc52] border-l-[#f8fafc52]">
                 <CardContent className="p-5">
                   <div className="flex justify-between items-start mb-4">
                     <div>
