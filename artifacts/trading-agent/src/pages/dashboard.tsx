@@ -6,7 +6,11 @@ import {
   useHealthCheck,
   useWithdrawFunds,
   useSendFunds,
+  useGetPositions,
 } from "@workspace/api-client-react";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { SellDialog, type SellTarget } from "@/components/sell-dialog";
+import { Briefcase } from "lucide-react";
 import { SymbolPicker } from "@/components/symbol-picker";
 import { Settings2 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -37,6 +41,7 @@ export default function Dashboard() {
   const { toast } = useToast();
   const { data: portfolio, isLoading: portfolioLoading } = useGetPortfolioOverview({ query: { refetchInterval: 30000 } });
   const { data: watchlist, isLoading: watchlistLoading } = useGetWatchlist({ query: { refetchInterval: 30000 } });
+  const { data: positions, isLoading: positionsLoading } = useGetPositions({ query: { refetchInterval: 30000 } });
   const { data: config } = useGetAgentConfig();
   const { data: health } = useHealthCheck();
 
@@ -48,6 +53,13 @@ export default function Dashboard() {
   const [modal, setModal] = useState<ModalType>(null);
   const [amount, setAmount] = useState("");
   const [toAddress, setToAddress] = useState("");
+  const [sellOpen, setSellOpen] = useState(false);
+  const [sellTarget, setSellTarget] = useState<SellTarget | null>(null);
+
+  const openSell = (pos: { symbol: string; quantity: number; avgCost: number; currentPrice: number }) => {
+    setSellTarget({ symbol: pos.symbol, quantity: pos.quantity, avgCost: pos.avgCost, currentPrice: pos.currentPrice });
+    setSellOpen(true);
+  };
 
   const selectedSymbols = watchlist?.map(w => w.symbol) ?? [];
 
@@ -264,11 +276,114 @@ export default function Dashboard() {
             </Link>
           ))}
       </div>
+      {/* Current Holdings */}
+      <Card className="border-sky-400/20 mt-2">
+        <CardHeader className="pb-3">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Briefcase className="w-4 h-4 text-sky-300" />
+              <CardTitle>Current Holdings</CardTitle>
+              <span className="text-xs font-mono font-semibold px-2 py-0.5 rounded border uppercase tracking-wider bg-sky-400/10 text-sky-300 border-sky-400/20">
+                Live
+              </span>
+            </div>
+            <div className="flex items-center gap-3">
+              {positions && positions.length > 0 && (
+                <span className="text-sm text-muted-foreground">
+                  {positions.length} open position{positions.length !== 1 ? "s" : ""}
+                </span>
+              )}
+              <Button
+                size="sm"
+                variant="outline"
+                className="border-sky-400/40 hover:bg-sky-400/10 hover:text-sky-300"
+                disabled={!positions || positions.length === 0}
+                onClick={() => { setSellTarget(null); setSellOpen(true); }}
+              >
+                <TrendingDown className="w-3.5 h-3.5 mr-1" />
+                Sell Holding
+              </Button>
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent>
+          {positionsLoading ? (
+            <div className="space-y-3">
+              {Array(2).fill(0).map((_, i) => <Skeleton key={i} className="h-12 w-full" />)}
+            </div>
+          ) : !positions || positions.length === 0 ? (
+            <div className="flex flex-col items-center justify-center py-10 text-muted-foreground gap-2">
+              <Briefcase className="w-8 h-8 opacity-20" />
+              <p className="text-sm">No open positions</p>
+              <p className="text-xs">Run the agent on any symbol to open a live position</p>
+            </div>
+          ) : (
+            <div className="rounded-md border border-border">
+              <Table>
+                <TableHeader>
+                  <TableRow className="hover:bg-transparent">
+                    <TableHead>Symbol</TableHead>
+                    <TableHead className="text-right">Quantity</TableHead>
+                    <TableHead className="text-right">Avg Cost</TableHead>
+                    <TableHead className="text-right">Current Price</TableHead>
+                    <TableHead className="text-right">Market Value</TableHead>
+                    <TableHead className="text-right">Unrealized PnL</TableHead>
+                    <TableHead className="text-right">Action</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {positions.map((pos) => (
+                    <TableRow key={pos.id}>
+                      <TableCell className="font-bold">{pos.symbol}</TableCell>
+                      <TableCell className="text-right font-mono">{pos.quantity}</TableCell>
+                      <TableCell className="text-right font-mono">{formatCurrency(pos.avgCost)}</TableCell>
+                      <TableCell className="text-right font-mono">{formatCurrency(pos.currentPrice)}</TableCell>
+                      <TableCell className="text-right font-mono">{formatCurrency(pos.marketValue)}</TableCell>
+                      <TableCell className="text-right font-mono">
+                        <div className={pos.unrealizedPnl >= 0 ? 'text-emerald-500' : 'text-red-500'}>
+                          {pos.unrealizedPnl >= 0 ? '+' : ''}{formatCurrency(pos.unrealizedPnl)}
+                          <span className="ml-2 text-xs opacity-80">
+                            ({pos.unrealizedPnlPercent >= 0 ? '+' : ''}{formatPercent(pos.unrealizedPnlPercent)})
+                          </span>
+                        </div>
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="border-sky-400/40 hover:bg-sky-400/10 hover:text-sky-300"
+                          onClick={() => openSell(pos)}
+                        >
+                          <TrendingDown className="w-3.5 h-3.5 mr-1" />
+                          Sell
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
       <SymbolPicker
         open={pickerOpen}
         onOpenChange={setPickerOpen}
         initialSelected={selectedSymbols}
         accent="sky"
+      />
+      <SellDialog
+        open={sellOpen}
+        onOpenChange={setSellOpen}
+        target={sellTarget}
+        holdings={positions?.map(p => ({
+          symbol: p.symbol,
+          quantity: p.quantity,
+          avgCost: p.avgCost,
+          currentPrice: p.currentPrice,
+        }))}
+        mode="live"
       />
       {/* Withdraw Modal */}
       <Dialog open={modal === "withdraw"} onOpenChange={(o) => !o && setModal(null)}>

@@ -1,12 +1,7 @@
-import { useState } from "react";
-import { useGetPortfolioOverview, useGetPositions, useGetPerformanceHistory } from "@workspace/api-client-react";
+import { useGetPortfolioOverview, useGetPerformanceHistory } from "@workspace/api-client-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Button } from "@/components/ui/button";
-import { TrendingDown } from "lucide-react";
-import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer, Line } from "recharts";
-import { SellDialog, type SellTarget } from "@/components/sell-dialog";
+import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer } from "recharts";
 
 function formatCurrency(value: number) {
   return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(value);
@@ -18,15 +13,7 @@ function formatPercent(value: number) {
 
 export default function Portfolio() {
   const { data: overview, isLoading: overviewLoading } = useGetPortfolioOverview();
-  const { data: positions, isLoading: positionsLoading } = useGetPositions();
   const { data: performance, isLoading: performanceLoading } = useGetPerformanceHistory();
-  const [sellOpen, setSellOpen] = useState(false);
-  const [sellTarget, setSellTarget] = useState<SellTarget | null>(null);
-
-  const openSell = (pos: { symbol: string; quantity: number; avgCost: number; currentPrice: number }) => {
-    setSellTarget({ symbol: pos.symbol, quantity: pos.quantity, avgCost: pos.avgCost, currentPrice: pos.currentPrice });
-    setSellOpen(true);
-  };
 
   return (
     <div className="space-y-6">
@@ -110,87 +97,6 @@ export default function Portfolio() {
         </div>
       </div>
 
-      <Card>
-        <CardHeader>
-          <div className="flex items-center justify-between">
-            <CardTitle>Current Holdings</CardTitle>
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={!positions || positions.length === 0}
-              onClick={() => { setSellTarget(null); setSellOpen(true); }}
-            >
-              <TrendingDown className="w-3.5 h-3.5 mr-1" />
-              Sell Holding
-            </Button>
-          </div>
-        </CardHeader>
-        <CardContent>
-          {positionsLoading ? (
-            <div className="space-y-4">
-              {Array(3).fill(0).map((_, i) => <Skeleton key={i} className="h-12 w-full" />)}
-            </div>
-          ) : positions && positions.length > 0 ? (
-            <div className="rounded-md border border-border">
-              <Table>
-                <TableHeader>
-                  <TableRow className="hover:bg-transparent">
-                    <TableHead>Symbol</TableHead>
-                    <TableHead className="text-right">Quantity</TableHead>
-                    <TableHead className="text-right">Avg Cost</TableHead>
-                    <TableHead className="text-right">Current Price</TableHead>
-                    <TableHead className="text-right">Market Value</TableHead>
-                    <TableHead className="text-right">Unrealized PnL</TableHead>
-                    <TableHead className="text-right">Action</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {positions.map((pos) => (
-                    <TableRow key={pos.id}>
-                      <TableCell className="font-bold">{pos.symbol}</TableCell>
-                      <TableCell className="text-right font-mono">{pos.quantity}</TableCell>
-                      <TableCell className="text-right font-mono">{formatCurrency(pos.avgCost)}</TableCell>
-                      <TableCell className="text-right font-mono">{formatCurrency(pos.currentPrice)}</TableCell>
-                      <TableCell className="text-right font-mono">{formatCurrency(pos.marketValue)}</TableCell>
-                      <TableCell className="text-right font-mono">
-                        <div className={pos.unrealizedPnl >= 0 ? 'text-emerald-500' : 'text-red-500'}>
-                          {pos.unrealizedPnl >= 0 ? '+' : ''}{formatCurrency(pos.unrealizedPnl)}
-                          <span className="ml-2 text-xs opacity-80">
-                            ({pos.unrealizedPnlPercent >= 0 ? '+' : ''}{formatPercent(pos.unrealizedPnlPercent)})
-                          </span>
-                        </div>
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <Button size="sm" variant="outline" onClick={() => openSell(pos)}>
-                          <TrendingDown className="w-3.5 h-3.5 mr-1" />
-                          Sell
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
-          ) : (
-            <div className="text-center py-10 text-muted-foreground">
-              No open positions.
-            </div>
-          )}
-        </CardContent>
-      </Card>
-
-      <SellDialog
-        open={sellOpen}
-        onOpenChange={setSellOpen}
-        target={sellTarget}
-        holdings={positions?.map(p => ({
-          symbol: p.symbol,
-          quantity: p.quantity,
-          avgCost: p.avgCost,
-          currentPrice: p.currentPrice,
-        }))}
-        mode="live"
-      />
     </div>
   );
 }
