@@ -79,9 +79,11 @@ function generatePriceSeries(symbol: string, days: number): number[] {
   const info = SYMBOLS[symbol] || { basePrice: 100, volatility: 0.02 };
   const prices: number[] = [info.basePrice];
   const seedBase = symbol.split("").reduce((a, c) => a + c.charCodeAt(0), 0);
+  // Slide the random walk forward each minute so indicators evolve over time
+  const timeShift = Math.floor(Date.now() / 60_000);
 
   for (let i = 1; i < days; i++) {
-    const rand = seededRandom(seedBase + i * 37) * 2 - 1;
+    const rand = seededRandom(seedBase + (i + timeShift) * 37) * 2 - 1;
     const trend = 0.0003;
     const change = prices[i - 1] * (trend + info.volatility * rand);
     prices.push(Math.max(prices[i - 1] + change, 1));
@@ -297,8 +299,8 @@ export function generateTradingSignal(
   const confidence = Math.min(Math.abs(score) / totalWeight, 1);
 
   let signal: Signal = "HOLD";
-  if (score >= 1.5) signal = "BUY";
-  else if (score <= -1.5) signal = "SELL";
+  if (score >= 1.0) signal = "BUY";
+  else if (score <= -1.0) signal = "SELL";
 
   if (signal === "HOLD") reasons.push("Insufficient signal strength for entry — maintaining current position");
 
