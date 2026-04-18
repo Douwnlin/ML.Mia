@@ -302,9 +302,15 @@ router.post("/run-all", async (req, res) => {
     } else if (signal === "BUY") {
       const existing = await db.select().from(positionsTable)
         .where(and(eq(positionsTable.symbol, symbol), eq(positionsTable.mode, "paper")));
-      if (existing[0]) {
-        const totalQty = existing[0].quantity + quantity;
-        const avgCost = (existing[0].quantity * existing[0].avgCost + quantity * price) / totalQty;
+      const currentValue = existing[0] ? existing[0].quantity * price : 0;
+      if (existing[0] && currentValue >= maxPos) {
+        effectiveSignal = "HOLD";
+        reasoning = [`Position cap reached for ${symbol}: holding $${currentValue.toFixed(2)} ≥ max $${maxPos.toFixed(2)} — no further BUYs`, ...reasoning];
+      } else if (existing[0]) {
+        const remainingRoom = Math.max(0, maxPos - currentValue);
+        const cappedQty = Math.max(1, Math.min(quantity, Math.floor(remainingRoom / price)));
+        const totalQty = existing[0].quantity + cappedQty;
+        const avgCost = (existing[0].quantity * existing[0].avgCost + cappedQty * price) / totalQty;
         await db.update(positionsTable).set({ quantity: totalQty, avgCost })
           .where(and(eq(positionsTable.symbol, symbol), eq(positionsTable.mode, "paper")));
       } else {
