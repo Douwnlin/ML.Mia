@@ -2,6 +2,7 @@ import { Router } from "express";
 import { generateCandles, getLatestIndicators, generateTradingSignal, getCurrentPrice, getAllSymbols } from "../lib/trading-engine.js";
 import { db } from "@workspace/db";
 import { agentConfigTable } from "@workspace/db";
+import { eq } from "drizzle-orm";
 
 const router = Router();
 
