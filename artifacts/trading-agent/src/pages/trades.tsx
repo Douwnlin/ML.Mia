@@ -18,10 +18,9 @@ export default function Trades() {
         <h1 className="text-3xl font-bold tracking-tight">Trade History</h1>
         <p className="text-muted-foreground mt-1">Log of all executed algorithmic trades</p>
       </div>
-
       <Card>
         <CardHeader>
-          <CardTitle>Execution Log</CardTitle>
+          <CardTitle>Trade History</CardTitle>
         </CardHeader>
         <CardContent>
           {isLoading ? (
