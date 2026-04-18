@@ -18,10 +18,9 @@ export function Sidebar() {
       <div className="h-14 flex items-center px-4 border-b border-border">
         <div className="flex items-center gap-2 text-primary">
           <LineChart className="w-6 h-6" />
-          <span className="font-bold text-lg tracking-tight">MIA</span>
+          <span className="font-bold text-lg tracking-tight text-[#ffffff]">MIA</span>
         </div>
       </div>
-      
       <nav className="flex-1 p-4 space-y-1 overflow-y-auto">
         <div className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2 px-2">Menu</div>
         {NAV_ITEMS.map((item) => {
@@ -45,7 +44,6 @@ export function Sidebar() {
           );
         })}
       </nav>
-      
       <div className="p-4 border-t border-border">
         <div className="flex items-center justify-between text-xs">
           <span className="text-muted-foreground">System Status</span>
