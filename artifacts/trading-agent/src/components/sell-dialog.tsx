@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Slider } from "@/components/ui/slider";
 import { useToast } from "@/hooks/use-toast";
+import { useCurrency } from "@/contexts/currency-context";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   useSellPosition,
@@ -41,12 +42,10 @@ interface Props {
   mode: "live" | "paper";
 }
 
-function formatCurrency(value: number) {
-  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(value);
-}
 
 export function SellDialog({ open, onOpenChange, target, holdings, mode }: Props) {
   const { toast } = useToast();
+  const { format: formatCurrency } = useCurrency();
   const queryClient = useQueryClient();
   const sellLive = useSellPosition();
   const sellPaper = useSellSimulatorPosition();

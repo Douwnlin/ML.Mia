@@ -23,14 +23,12 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
+import { useCurrency } from "@/contexts/currency-context";
 import { useState } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
-function formatCurrency(value: number) {
-  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(value);
-}
 
 function formatPercent(value: number) {
   return new Intl.NumberFormat("en-US", { style: "percent", minimumFractionDigits: 2 }).format(value / 100);
@@ -40,6 +38,7 @@ type ModalType = "withdraw" | "send" | null;
 
 export default function Dashboard() {
   const { toast } = useToast();
+  const { format: formatCurrency } = useCurrency();
   const { data: portfolio, isLoading: portfolioLoading } = useGetPortfolioOverview({ query: { refetchInterval: 30000 } });
   const { data: watchlist, isLoading: watchlistLoading } = useGetWatchlist({ query: { refetchInterval: 30000 } });
   const { data: positions, isLoading: positionsLoading } = useGetPositions({ query: { refetchInterval: 30000 } });

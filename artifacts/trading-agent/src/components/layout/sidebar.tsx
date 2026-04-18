@@ -1,6 +1,7 @@
 import { Link, useLocation } from "wouter";
 import { Activity, LayoutDashboard, LineChart, Settings, FlaskConical } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { CurrencyPicker } from "@/components/currency-picker";
 
 const NAV_ITEMS = [
   { href: "/", label: "Dashboard", icon: LayoutDashboard },
@@ -43,7 +44,8 @@ export function Sidebar() {
           );
         })}
       </nav>
-      <div className="p-4 border-t border-border">
+      <div className="p-4 border-t border-border space-y-3">
+        <CurrencyPicker />
         <div className="flex items-center justify-between text-xs">
           <span className="text-muted-foreground">System Status</span>
           <div className="flex items-center gap-1.5 text-emerald-500">

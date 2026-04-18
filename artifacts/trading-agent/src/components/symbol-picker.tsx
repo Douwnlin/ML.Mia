@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Activity, Sparkles, TrendingDown, TrendingUp, Check } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
+import { useCurrency } from "@/contexts/currency-context";
 
 const MAX_SELECTED = 5;
 
@@ -25,6 +26,7 @@ interface SymbolPickerProps {
 
 export function SymbolPicker({ open, onOpenChange, initialSelected, accent = "sky" }: SymbolPickerProps) {
   const { toast } = useToast();
+  const { format: formatCurrency } = useCurrency();
   const queryClient = useQueryClient();
   const { data: all, isLoading } = useGetAllSymbolsCatalog({ query: { enabled: open } });
   const updateSelected = useUpdateSelectedSymbols();
@@ -163,7 +165,7 @@ export function SymbolPicker({ open, onOpenChange, initialSelected, accent = "sk
                 </div>
                 <div className="text-xs text-muted-foreground mt-0.5 truncate">{sym.name}</div>
                 <div className="flex items-center justify-between mt-1.5">
-                  <span className="font-mono text-sm">${sym.currentPrice.toFixed(2)}</span>
+                  <span className="font-mono text-sm">{formatCurrency(sym.currentPrice)}</span>
                   <span className={`text-xs font-mono flex items-center gap-1 ${sym.change >= 0 ? "text-emerald-500" : "text-red-500"}`}>
                     {sym.change >= 0 ? <TrendingUp className="w-3 h-3" /> : <TrendingDown className="w-3 h-3" />}
                     {sym.changePercent > 0 ? "+" : ""}{sym.changePercent.toFixed(2)}%

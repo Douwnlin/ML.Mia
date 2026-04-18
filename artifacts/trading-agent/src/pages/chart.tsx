@@ -8,8 +8,10 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useState } from "react";
 import { ComposedChart, Line, Bar, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer, Area, ReferenceLine } from "recharts";
 import { Activity, BrainCircuit, Target, AlertTriangle } from "lucide-react";
+import { useCurrency } from "@/contexts/currency-context";
 
 export default function ChartView() {
+  const { format: formatCurrencyGlobal } = useCurrency();
   const [, params] = useRoute("/chart/:symbol");
   const symbol = params?.symbol || "AAPL";
   const [period, setPeriod] = useState<"1d" | "5d" | "1mo" | "3mo">("1mo");
@@ -29,7 +31,7 @@ export default function ChartView() {
     { query: { enabled: !!symbol } }
   );
 
-  const formatCurrency = (val: number) => `$${val.toFixed(2)}`;
+  const formatCurrency = (val: number) => formatCurrencyGlobal(val);
 
   return (
     <div className="space-y-6">

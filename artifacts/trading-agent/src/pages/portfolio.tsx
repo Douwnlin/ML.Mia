@@ -5,16 +5,15 @@ import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer } from "recharts";
 import { format } from "date-fns";
+import { useCurrency } from "@/contexts/currency-context";
 
-function formatCurrency(value: number) {
-  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(value);
-}
 
 function formatPercent(value: number) {
   return new Intl.NumberFormat("en-US", { style: "percent", minimumFractionDigits: 2 }).format(value / 100);
 }
 
 export default function Portfolio() {
+  const { format: formatCurrency } = useCurrency();
   const { data: overview, isLoading: overviewLoading } = useGetPortfolioOverview();
   const { data: performance, isLoading: performanceLoading } = useGetPerformanceHistory();
   const { data: trades, isLoading: tradesLoading } = useGetTradeHistory({ limit: 100 });
@@ -38,7 +37,7 @@ export default function Portfolio() {
                   <AreaChart data={performance}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#333" vertical={false} />
                     <XAxis dataKey="date" stroke="#888" tickFormatter={(val) => val.split('T')[0]} minTickGap={30} />
-                    <YAxis stroke="#888" domain={['auto', 'auto']} tickFormatter={(val) => `$${(val/1000).toFixed(0)}k`} />
+                    <YAxis stroke="#888" domain={['auto', 'auto']} tickFormatter={(val) => formatCurrency(val, { compact: true, decimals: 0 })} />
                     <RechartsTooltip 
                       contentStyle={{ backgroundColor: '#111', border: '1px solid #333', borderRadius: '6px' }}
                       formatter={(value: number) => formatCurrency(value)}
