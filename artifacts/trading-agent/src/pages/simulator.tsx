@@ -142,7 +142,6 @@ export default function Simulator() {
           </Button>
         </div>
       </div>
-
       {/* Stats */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
         <Card className="border-emerald-500/20">
@@ -211,7 +210,6 @@ export default function Simulator() {
           </CardContent>
         </Card>
       </div>
-
       {/* Live Chart */}
       {selectedSymbols.length > 0 && (
         <Card className="mt-8 border-emerald-500/20 overflow-hidden">
@@ -245,12 +243,11 @@ export default function Simulator() {
               </div>
             </div>
           </CardHeader>
-          <CardContent className="p-6 pt-0 pb-[100px]">
+          <CardContent className="p-6 pt-0 pb-[24px]">
             <TradingViewChart symbol={chartSymbol ?? selectedSymbols[0]} height={620} />
           </CardContent>
         </Card>
       )}
-
       {/* Watchlist */}
       <div className="flex items-center justify-between mt-8 mb-4">
         <h2 className="text-xl font-bold tracking-tight">
@@ -302,7 +299,6 @@ export default function Simulator() {
             </Link>
           ))}
       </div>
-
       {/* Current Holdings */}
       <Card className="border-emerald-500/20">
         <CardHeader className="pb-3">
@@ -422,13 +418,11 @@ export default function Simulator() {
           )}
         </CardContent>
       </Card>
-
       {/* Paper disclaimer */}
       <div className="flex items-center gap-2 text-xs text-emerald-300/90 bg-emerald-400/5 border border-emerald-400/20 rounded-lg px-4 py-3">
         <FlaskConical className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
         All trades on this page use simulated paper funds starting at {formatCurrency(100000)}. Market data and signals are live. No real money is at risk.
       </div>
-
       <SymbolPicker
         open={pickerOpen}
         onOpenChange={setPickerOpen}
@@ -487,7 +481,6 @@ export default function Simulator() {
           </div>
         </DialogContent>
       </Dialog>
-
       {/* Send Modal */}
       <Dialog open={modal === "send"} onOpenChange={(o) => !o && setModal(null)}>
         <DialogContent className="sm:max-w-md">
