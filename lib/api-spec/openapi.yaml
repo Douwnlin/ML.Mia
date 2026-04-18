@@ -441,7 +441,18 @@ components:
           type: string
           nullable: true
           description: URL of your external ML model endpoint (POST). When set, the agent calls this instead of the built-in strategy.
-      required: [strategy, riskTolerance, maxPositionSize, stopLossPercent, takeProfitPercent, rebalanceInterval, enabled]
+        coinbaseApiKey:
+          type: string
+          nullable: true
+          description: Coinbase API key for live fund operations.
+        coinbaseApiSecret:
+          type: string
+          nullable: true
+          description: Coinbase API secret for live fund operations.
+        coinbaseConnected:
+          type: boolean
+          description: Whether Coinbase credentials are configured.
+      required: [strategy, riskTolerance, maxPositionSize, stopLossPercent, takeProfitPercent, rebalanceInterval, enabled, coinbaseConnected]
 
     UpdateAgentConfigBody:
       type: object
@@ -467,6 +478,12 @@ components:
           type: string
           nullable: true
           description: URL of your external ML model endpoint
+        coinbaseApiKey:
+          type: string
+          nullable: true
+        coinbaseApiSecret:
+          type: string
+          nullable: true
 
     Trade:
       type: object

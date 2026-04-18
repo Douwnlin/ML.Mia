@@ -112,6 +112,12 @@ export interface AgentConfig {
   enabled: boolean;
   /** URL of your external ML model endpoint (POST). When set, the agent calls this instead of the built-in strategy. */
   externalModelUrl?: string | null;
+  /** Coinbase API key for live fund operations. */
+  coinbaseApiKey?: string | null;
+  /** Coinbase API secret for live fund operations. */
+  coinbaseApiSecret?: string | null;
+  /** Whether Coinbase credentials are configured. */
+  coinbaseConnected: boolean;
 }
 
 export type UpdateAgentConfigBodyStrategy =
@@ -154,6 +160,8 @@ export interface UpdateAgentConfigBody {
   enabled?: boolean;
   /** URL of your external ML model endpoint */
   externalModelUrl?: string | null;
+  coinbaseApiKey?: string | null;
+  coinbaseApiSecret?: string | null;
 }
 
 export type TradeAction = (typeof TradeAction)[keyof typeof TradeAction];

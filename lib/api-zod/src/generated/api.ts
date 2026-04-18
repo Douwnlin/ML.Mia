@@ -88,6 +88,17 @@ export const GetAgentConfigResponse = zod.object({
     .describe(
       "URL of your external ML model endpoint (POST). When set, the agent calls this instead of the built-in strategy.",
     ),
+  coinbaseApiKey: zod
+    .string()
+    .nullish()
+    .describe("Coinbase API key for live fund operations."),
+  coinbaseApiSecret: zod
+    .string()
+    .nullish()
+    .describe("Coinbase API secret for live fund operations."),
+  coinbaseConnected: zod
+    .boolean()
+    .describe("Whether Coinbase credentials are configured."),
 });
 
 /**
@@ -107,6 +118,8 @@ export const UpdateAgentConfigBody = zod.object({
     .string()
     .nullish()
     .describe("URL of your external ML model endpoint"),
+  coinbaseApiKey: zod.string().nullish(),
+  coinbaseApiSecret: zod.string().nullish(),
 });
 
 export const UpdateAgentConfigResponse = zod.object({
@@ -128,6 +141,17 @@ export const UpdateAgentConfigResponse = zod.object({
     .describe(
       "URL of your external ML model endpoint (POST). When set, the agent calls this instead of the built-in strategy.",
     ),
+  coinbaseApiKey: zod
+    .string()
+    .nullish()
+    .describe("Coinbase API key for live fund operations."),
+  coinbaseApiSecret: zod
+    .string()
+    .nullish()
+    .describe("Coinbase API secret for live fund operations."),
+  coinbaseConnected: zod
+    .boolean()
+    .describe("Whether Coinbase credentials are configured."),
 });
 
 /**

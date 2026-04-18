@@ -179,6 +179,9 @@ router.get("/config", async (req, res) => {
       rebalanceInterval: config.rebalanceInterval,
       enabled: config.enabled,
       externalModelUrl: config.externalModelUrl ?? null,
+      coinbaseApiKey: null,
+      coinbaseApiSecret: null,
+      coinbaseConnected: false,
     });
   }
   const c = configs[0];
@@ -191,6 +194,9 @@ router.get("/config", async (req, res) => {
     rebalanceInterval: c.rebalanceInterval,
     enabled: c.enabled,
     externalModelUrl: c.externalModelUrl ?? null,
+    coinbaseApiKey: c.coinbaseApiKey ? `${c.coinbaseApiKey.slice(0, 8)}${"•".repeat(Math.max(0, c.coinbaseApiKey.length - 8))}` : null,
+    coinbaseApiSecret: c.coinbaseApiSecret ? "•".repeat(24) : null,
+    coinbaseConnected: !!(c.coinbaseApiKey && c.coinbaseApiSecret),
   });
 });
 
@@ -198,7 +204,7 @@ router.get("/config", async (req, res) => {
 router.put("/config", async (req, res) => {
   const configs = await db.select().from(agentConfigTable).limit(1);
   const updates: Partial<typeof req.body> = {};
-  const allowed = ["strategy", "riskTolerance", "maxPositionSize", "stopLossPercent", "takeProfitPercent", "rebalanceInterval", "enabled", "externalModelUrl"];
+  const allowed = ["strategy", "riskTolerance", "maxPositionSize", "stopLossPercent", "takeProfitPercent", "rebalanceInterval", "enabled", "externalModelUrl", "coinbaseApiKey", "coinbaseApiSecret"];
   for (const key of allowed) {
     if (req.body[key] !== undefined) updates[key] = req.body[key];
   }
@@ -217,6 +223,8 @@ router.put("/config", async (req, res) => {
   if (updates.rebalanceInterval) dbUpdates.rebalanceInterval = updates.rebalanceInterval;
   if (updates.enabled !== undefined) dbUpdates.enabled = updates.enabled;
   if ("externalModelUrl" in updates) dbUpdates.externalModelUrl = updates.externalModelUrl || null;
+  if ("coinbaseApiKey" in updates) dbUpdates.coinbaseApiKey = updates.coinbaseApiKey || null;
+  if ("coinbaseApiSecret" in updates) dbUpdates.coinbaseApiSecret = updates.coinbaseApiSecret || null;
   dbUpdates.updatedAt = new Date();
 
   const [c] = await db.update(agentConfigTable).set(dbUpdates).where(eq(agentConfigTable.id, configs[0].id)).returning();
@@ -229,6 +237,9 @@ router.put("/config", async (req, res) => {
     rebalanceInterval: c.rebalanceInterval,
     enabled: c.enabled,
     externalModelUrl: c.externalModelUrl ?? null,
+    coinbaseApiKey: c.coinbaseApiKey ? `${c.coinbaseApiKey.slice(0, 8)}${"•".repeat(Math.max(0, c.coinbaseApiKey.length - 8))}` : null,
+    coinbaseApiSecret: c.coinbaseApiSecret ? "•".repeat(24) : null,
+    coinbaseConnected: !!(c.coinbaseApiKey && c.coinbaseApiSecret),
   });
 });
 

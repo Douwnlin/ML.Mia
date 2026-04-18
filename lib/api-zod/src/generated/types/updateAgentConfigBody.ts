@@ -19,4 +19,6 @@ export interface UpdateAgentConfigBody {
   enabled?: boolean;
   /** URL of your external ML model endpoint */
   externalModelUrl?: string | null;
+  coinbaseApiKey?: string | null;
+  coinbaseApiSecret?: string | null;
 }

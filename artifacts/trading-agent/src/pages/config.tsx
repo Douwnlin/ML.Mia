@@ -8,7 +8,7 @@ import { Switch } from "@/components/ui/switch";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Save, ExternalLink, AlertCircle, CheckCircle2, RefreshCw, Activity, Wifi, WifiOff, AlertTriangle } from "lucide-react";
+import { Save, ExternalLink, AlertCircle, CheckCircle2, RefreshCw, Activity, Wifi, WifiOff, AlertTriangle, Link2, Lock } from "lucide-react";
 import { useState, useEffect } from "react";
 
 type StatusLevel = "online" | "offline" | "degraded" | "unknown";
@@ -42,12 +42,45 @@ export default function Config() {
     useGetSystemHealth({ query: { refetchInterval: 30000 } });
 
   const [formData, setFormData] = useState<any>(null);
+  const [coinbaseKey, setCoinbaseKey] = useState("");
+  const [coinbaseSecret, setCoinbaseSecret] = useState("");
+  const [coinbaseSaving, setCoinbaseSaving] = useState(false);
 
   useEffect(() => {
     if (config) {
       setFormData(config);
     }
   }, [config]);
+
+  const handleSaveCoinbase = () => {
+    setCoinbaseSaving(true);
+    updateConfig.mutate(
+      { data: { coinbaseApiKey: coinbaseKey || null, coinbaseApiSecret: coinbaseSecret || null } as any },
+      {
+        onSuccess: () => {
+          toast({ title: "Coinbase Credentials Saved", description: "Your API key and secret have been stored." });
+          setCoinbaseKey("");
+          setCoinbaseSecret("");
+          setCoinbaseSaving(false);
+        },
+        onError: () => {
+          toast({ title: "Save Failed", description: "Could not save Coinbase credentials.", variant: "destructive" });
+          setCoinbaseSaving(false);
+        },
+      }
+    );
+  };
+
+  const handleDisconnectCoinbase = () => {
+    updateConfig.mutate(
+      { data: { coinbaseApiKey: null, coinbaseApiSecret: null } as any },
+      {
+        onSuccess: () => {
+          toast({ title: "Coinbase Disconnected", description: "Credentials have been removed." });
+        },
+      }
+    );
+  };
 
   const handleSave = () => {
     if (!formData) return;
@@ -245,6 +278,115 @@ export default function Config() {
               Save
             </Button>
           </div>
+        </CardContent>
+      </Card>
+
+      {/* Coinbase Integration */}
+      <Card className="border-orange-500/30">
+        <CardHeader>
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Link2 className="w-4 h-4 text-orange-400" />
+              <CardTitle>Coinbase Integration</CardTitle>
+              {config?.coinbaseConnected ? (
+                <span className="text-xs font-mono font-semibold px-2 py-0.5 rounded border uppercase tracking-wider bg-emerald-500/10 text-emerald-400 border-emerald-500/20">
+                  Connected
+                </span>
+              ) : (
+                <span className="text-xs font-mono font-semibold px-2 py-0.5 rounded border uppercase tracking-wider bg-slate-500/10 text-slate-400 border-slate-500/20">
+                  Not Connected
+                </span>
+              )}
+            </div>
+            {config?.coinbaseConnected && (
+              <Button variant="ghost" size="sm" className="text-red-400 hover:text-red-300 hover:bg-red-500/10 h-7 px-2 text-xs" onClick={handleDisconnectCoinbase}>
+                Disconnect
+              </Button>
+            )}
+          </div>
+          <CardDescription>
+            Connect your Coinbase Advanced Trade API credentials to enable real fund withdrawals and transfers from the Dashboard.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {config?.coinbaseConnected ? (
+            <div className="space-y-3">
+              <div className="flex items-start gap-3 bg-emerald-500/5 border border-emerald-500/20 rounded-lg px-4 py-3 text-sm">
+                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-semibold text-emerald-400">Coinbase account connected</p>
+                  <p className="text-muted-foreground mt-0.5">
+                    API Key: <span className="font-mono">{config.coinbaseApiKey}</span>
+                  </p>
+                  <p className="text-muted-foreground">
+                    Secret: <span className="font-mono">{config.coinbaseApiSecret}</span>
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-start gap-3 bg-amber-500/5 border border-amber-500/20 rounded-lg px-4 py-3 text-sm">
+                <AlertCircle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                <p className="text-muted-foreground">
+                  Live withdrawal and send execution via Coinbase Advanced Trade API is coming soon. Credentials are stored and ready.
+                </p>
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              <div className="flex items-start gap-3 bg-orange-500/5 border border-orange-500/20 rounded-lg px-4 py-3 text-sm">
+                <AlertCircle className="w-4 h-4 text-orange-400 shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-semibold text-orange-400">Credentials required</p>
+                  <p className="text-muted-foreground mt-0.5">
+                    Generate an API key at{" "}
+                    <a href="https://www.coinbase.com/settings/api" target="_blank" rel="noopener noreferrer" className="text-orange-400 underline underline-offset-2">
+                      coinbase.com/settings/api
+                    </a>{" "}
+                    with <strong>wallet:transfers:send</strong> and <strong>wallet:withdrawals:make</strong> permissions.
+                  </p>
+                </div>
+              </div>
+
+              <div className="space-y-3">
+                <div className="space-y-1.5">
+                  <Label className="flex items-center gap-1.5">
+                    <Lock className="w-3 h-3 text-muted-foreground" /> API Key
+                  </Label>
+                  <Input
+                    type="password"
+                    placeholder="Paste your Coinbase API key"
+                    value={coinbaseKey}
+                    onChange={(e) => setCoinbaseKey(e.target.value)}
+                    className="font-mono text-sm"
+                    autoComplete="off"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label className="flex items-center gap-1.5">
+                    <Lock className="w-3 h-3 text-muted-foreground" /> API Secret
+                  </Label>
+                  <Input
+                    type="password"
+                    placeholder="Paste your Coinbase API secret"
+                    value={coinbaseSecret}
+                    onChange={(e) => setCoinbaseSecret(e.target.value)}
+                    className="font-mono text-sm"
+                    autoComplete="off"
+                  />
+                </div>
+              </div>
+
+              <div className="flex justify-end">
+                <Button
+                  onClick={handleSaveCoinbase}
+                  disabled={coinbaseSaving || !coinbaseKey || !coinbaseSecret}
+                  className="bg-orange-600 hover:bg-orange-700 text-white"
+                >
+                  {coinbaseSaving ? <div className="w-4 h-4 mr-2 border-2 border-t-transparent rounded-full animate-spin" /> : <Link2 className="w-4 h-4 mr-2" />}
+                  Connect Coinbase
+                </Button>
+              </div>
+            </div>
+          )}
         </CardContent>
       </Card>
 

@@ -12,6 +12,8 @@ export const agentConfigTable = pgTable("agent_config", {
   rebalanceInterval: text("rebalance_interval").notNull().default("1h"),
   enabled: boolean("enabled").notNull().default(true),
   externalModelUrl: text("external_model_url"),
+  coinbaseApiKey: text("coinbase_api_key"),
+  coinbaseApiSecret: text("coinbase_api_secret"),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
 
