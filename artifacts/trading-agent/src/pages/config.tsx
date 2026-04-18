@@ -1,4 +1,5 @@
-import { useGetAgentConfig, useUpdateAgentConfig, useGetSystemHealth } from "@workspace/api-client-react";
+import { useGetAgentConfig, useUpdateAgentConfig, useGetSystemHealth, getGetAgentConfigQueryKey } from "@workspace/api-client-react";
+import { useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -36,8 +37,10 @@ function StatusBadge({ status }: { status: StatusLevel }) {
 
 export default function Config() {
   const { toast } = useToast();
+  const qc = useQueryClient();
   const { data: config, isLoading } = useGetAgentConfig();
   const updateConfig = useUpdateAgentConfig();
+  const invalidateConfig = () => qc.invalidateQueries({ queryKey: getGetAgentConfigQueryKey() });
   const { data: systemHealth, isLoading: healthLoading, refetch: refetchHealth, isFetching: healthFetching } =
     useGetSystemHealth({ query: { refetchInterval: 30000 } });
 
@@ -62,6 +65,7 @@ export default function Config() {
           setCoinbaseKey("");
           setCoinbaseSecret("");
           setCoinbaseSaving(false);
+          invalidateConfig();
         },
         onError: () => {
           toast({ title: "Save Failed", description: "Could not save Coinbase credentials.", variant: "destructive" });
@@ -77,6 +81,7 @@ export default function Config() {
       {
         onSuccess: () => {
           toast({ title: "Coinbase Disconnected", description: "Credentials have been removed." });
+          invalidateConfig();
         },
       }
     );
@@ -91,6 +96,7 @@ export default function Config() {
           title: "Configuration Saved",
           description: "Agent parameters have been updated successfully.",
         });
+        invalidateConfig();
       },
       onError: () => {
         toast({

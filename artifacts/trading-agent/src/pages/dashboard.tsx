@@ -1,7 +1,6 @@
 import {
   useGetPortfolioOverview,
   useGetWatchlist,
-  useRunTradingAgentAll,
   useGetAgentConfig,
   useHealthCheck,
   useWithdrawFunds,
@@ -21,7 +20,7 @@ import { Link } from "wouter";
 import {
   Activity, Play, Square, TrendingDown, TrendingUp, ArrowDownToLine, Send, AlertCircle
 } from "lucide-react";
-import { useContinuousAgent } from "@/hooks/use-continuous-agent";
+import { useAgentRunner } from "@/contexts/agent-runner-context";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
@@ -47,7 +46,7 @@ export default function Dashboard() {
   const { data: config } = useGetAgentConfig();
   const { data: health } = useHealthCheck();
 
-  const runAgent = useRunTradingAgentAll();
+  const continuous = useAgentRunner("live");
   const withdrawFunds = useWithdrawFunds();
   const sendFunds = useSendFunds();
 
@@ -66,37 +65,7 @@ export default function Dashboard() {
 
   const selectedSymbols = watchlist?.map(w => w.symbol) ?? [];
 
-  const runOnce = (onOk?: () => void, onErr?: () => void) => {
-    runAgent.mutate(undefined, {
-      onSuccess: (result) => {
-        const summary = result.trades.map(t => `${t.symbol}: ${t.action}`).join(" · ");
-        toast({
-          title: `Live Agent Ran on ${result.symbols.length} asset${result.symbols.length > 1 ? "s" : ""}`,
-          description: `${result.executed} executed${result.executed > 0 ? " — " : ""}${summary}`,
-        });
-        onOk?.();
-      },
-      onError: () => {
-        toast({ title: "Execution Failed", description: "Live agent stopped.", variant: "destructive" });
-        onErr?.();
-      },
-    });
-  };
-
-  const continuous = useContinuousAgent(config?.executionTiming, runOnce);
-
-  const handleToggleAgent = () => {
-    if (continuous.isRunning) {
-      continuous.stop();
-      toast({ title: "Live Agent Stopped", description: "The trading agent is no longer running." });
-    } else {
-      continuous.start();
-      toast({
-        title: "Live Agent Started",
-        description: `Trading every ${Math.round(continuous.intervalMs / 1000)}s on ${selectedSymbols.length} asset${selectedSymbols.length > 1 ? "s" : ""}.`,
-      });
-    }
-  };
+  const handleToggleAgent = () => continuous.toggle();
 
   const handleWithdraw = () => {
     const amt = parseFloat(amount);
@@ -188,11 +157,6 @@ export default function Dashboard() {
               <>
                 <Square className="w-3.5 h-3.5 mr-1.5 fill-current" />
                 Stop
-              </>
-            ) : runAgent.isPending ? (
-              <>
-                <Activity className="w-4 h-4 mr-2 animate-spin" />
-                Run
               </>
             ) : (
               <>
