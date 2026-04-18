@@ -182,7 +182,9 @@ router.post("/run-all", async (req, res) => {
   const externalModelUrl = config?.externalModelUrl;
   const maxPos = config?.maxPositionSize || 10000;
   const selected = (config?.selectedSymbols as string[] | undefined) ?? [];
-  const symbols = selected.length > 0 ? selected : ["AAPL", "TSLA", "NVDA", "MSFT", "SPY"];
+  const cap = Math.max(1, Math.min(5, config?.maxConcurrentTrades ?? 5));
+  const pool = selected.length > 0 ? selected : ["AAPL", "TSLA", "NVDA", "MSFT", "SPY"];
+  const symbols = pool.slice(0, cap);
 
   const trades = [];
   for (const symbol of symbols) {
@@ -270,6 +272,7 @@ router.get("/config", async (req, res) => {
       coinbaseApiKey: null,
       coinbaseApiSecret: null,
       coinbaseConnected: false,
+      maxConcurrentTrades: config.maxConcurrentTrades,
     });
   }
   const c = configs[0];
@@ -286,6 +289,7 @@ router.get("/config", async (req, res) => {
     coinbaseApiKey: c.coinbaseApiKey ? `${c.coinbaseApiKey.slice(0, 8)}${"•".repeat(Math.max(0, c.coinbaseApiKey.length - 8))}` : null,
     coinbaseApiSecret: c.coinbaseApiSecret ? "•".repeat(24) : null,
     coinbaseConnected: !!(c.coinbaseApiKey && c.coinbaseApiSecret),
+    maxConcurrentTrades: c.maxConcurrentTrades,
   });
 });
 
@@ -293,7 +297,7 @@ router.get("/config", async (req, res) => {
 router.put("/config", async (req, res) => {
   const configs = await db.select().from(agentConfigTable).limit(1);
   const updates: Partial<typeof req.body> = {};
-  const allowed = ["strategy", "riskTolerance", "maxPositionSize", "stopLossPercent", "takeProfitPercent", "rebalanceInterval", "executionTiming", "enabled", "externalModelUrl", "coinbaseApiKey", "coinbaseApiSecret"];
+  const allowed = ["strategy", "riskTolerance", "maxPositionSize", "stopLossPercent", "takeProfitPercent", "rebalanceInterval", "executionTiming", "enabled", "externalModelUrl", "coinbaseApiKey", "coinbaseApiSecret", "maxConcurrentTrades"];
   for (const key of allowed) {
     if (req.body[key] !== undefined) updates[key] = req.body[key];
   }
@@ -314,6 +318,10 @@ router.put("/config", async (req, res) => {
   if ("externalModelUrl" in updates) dbUpdates.externalModelUrl = updates.externalModelUrl || null;
   if ("coinbaseApiKey" in updates) dbUpdates.coinbaseApiKey = updates.coinbaseApiKey || null;
   if ("coinbaseApiSecret" in updates) dbUpdates.coinbaseApiSecret = updates.coinbaseApiSecret || null;
+  if (updates.maxConcurrentTrades !== undefined) {
+    const n = Number(updates.maxConcurrentTrades);
+    if (Number.isFinite(n)) dbUpdates.maxConcurrentTrades = Math.max(1, Math.min(5, Math.floor(n)));
+  }
   dbUpdates.updatedAt = new Date();
 
   const [c] = await db.update(agentConfigTable).set(dbUpdates).where(eq(agentConfigTable.id, configs[0].id)).returning();

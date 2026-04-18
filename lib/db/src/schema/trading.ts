@@ -16,6 +16,7 @@ export const agentConfigTable = pgTable("agent_config", {
   coinbaseApiKey: text("coinbase_api_key"),
   coinbaseApiSecret: text("coinbase_api_secret"),
   selectedSymbols: jsonb("selected_symbols").$type<string[]>().notNull().default([]),
+  maxConcurrentTrades: integer("max_concurrent_trades").notNull().default(5),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
 

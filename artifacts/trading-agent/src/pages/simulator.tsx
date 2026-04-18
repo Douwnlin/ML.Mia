@@ -14,6 +14,7 @@ import {
   Activity, Play, TrendingDown, TrendingUp, ArrowDownToLine, Send, FlaskConical, Briefcase, Settings2
 } from "lucide-react";
 import { SymbolPicker } from "@/components/symbol-picker";
+import { ConcurrentTradesPicker } from "@/components/concurrent-trades-picker";
 import { TradingViewChart } from "@/components/tradingview-chart";
 import { SellDialog, type SellTarget } from "@/components/sell-dialog";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -252,15 +253,18 @@ export default function Simulator() {
         <h2 className="text-xl font-bold tracking-tight">
           Market Assets <span className="text-sm font-normal text-muted-foreground">({selectedSymbols.length}/5)</span>
         </h2>
-        <Button
-          variant="outline"
-          size="sm"
-          className="border-emerald-500/30 text-emerald-400 hover:bg-emerald-500/10 hover:text-emerald-300"
-          onClick={() => setPickerOpen(true)}
-        >
-          <Settings2 className="w-4 h-4 mr-1.5" />
-          Manage Assets
-        </Button>
+        <div className="flex items-center gap-2">
+          <ConcurrentTradesPicker available={selectedSymbols.length} accent="emerald" />
+          <Button
+            variant="outline"
+            size="sm"
+            className="border-emerald-500/30 text-emerald-400 hover:bg-emerald-500/10 hover:text-emerald-300"
+            onClick={() => setPickerOpen(true)}
+          >
+            <Settings2 className="w-4 h-4 mr-1.5" />
+            Manage Assets
+          </Button>
+        </div>
       </div>
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         {watchlistLoading

@@ -90,6 +90,8 @@ export const RunTradingAgentAllResponse = zod.object({
 /**
  * @summary Get agent configuration
  */
+export const getAgentConfigResponseMaxConcurrentTradesMax = 5;
+
 export const GetAgentConfigResponse = zod.object({
   strategy: zod.enum([
     "momentum",
@@ -126,11 +128,20 @@ export const GetAgentConfigResponse = zod.object({
   coinbaseConnected: zod
     .boolean()
     .describe("Whether Coinbase credentials are configured."),
+  maxConcurrentTrades: zod
+    .number()
+    .min(1)
+    .max(getAgentConfigResponseMaxConcurrentTradesMax)
+    .describe(
+      "Maximum number of distinct assets the agent will trade simultaneously per run (1-5).",
+    ),
 });
 
 /**
  * @summary Update agent configuration
  */
+export const updateAgentConfigBodyMaxConcurrentTradesMax = 5;
+
 export const UpdateAgentConfigBody = zod.object({
   strategy: zod
     .enum(["momentum", "mean_reversion", "trend_following", "breakout"])
@@ -148,7 +159,14 @@ export const UpdateAgentConfigBody = zod.object({
     .describe("URL of your external ML model endpoint"),
   coinbaseApiKey: zod.string().nullish(),
   coinbaseApiSecret: zod.string().nullish(),
+  maxConcurrentTrades: zod
+    .number()
+    .min(1)
+    .max(updateAgentConfigBodyMaxConcurrentTradesMax)
+    .optional(),
 });
+
+export const updateAgentConfigResponseMaxConcurrentTradesMax = 5;
 
 export const UpdateAgentConfigResponse = zod.object({
   strategy: zod.enum([
@@ -186,6 +204,13 @@ export const UpdateAgentConfigResponse = zod.object({
   coinbaseConnected: zod
     .boolean()
     .describe("Whether Coinbase credentials are configured."),
+  maxConcurrentTrades: zod
+    .number()
+    .min(1)
+    .max(updateAgentConfigResponseMaxConcurrentTradesMax)
+    .describe(
+      "Maximum number of distinct assets the agent will trade simultaneously per run (1-5).",
+    ),
 });
 
 /**

@@ -192,7 +192,9 @@ router.post("/run-all", async (req, res) => {
   const strategy = config?.strategy || "momentum";
   const maxPos = config?.maxPositionSize || 10000;
   const selected = (config?.selectedSymbols as string[] | undefined) ?? [];
-  const symbols = selected.length > 0 ? selected : ["AAPL", "TSLA", "NVDA", "MSFT", "SPY"];
+  const cap = Math.max(1, Math.min(5, config?.maxConcurrentTrades ?? 5));
+  const pool = selected.length > 0 ? selected : ["AAPL", "TSLA", "NVDA", "MSFT", "SPY"];
+  const symbols = pool.slice(0, cap);
 
   const trades = [];
   for (const symbol of symbols) {

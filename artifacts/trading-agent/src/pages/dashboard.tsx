@@ -12,6 +12,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { SellDialog, type SellTarget } from "@/components/sell-dialog";
 import { Briefcase } from "lucide-react";
 import { SymbolPicker } from "@/components/symbol-picker";
+import { ConcurrentTradesPicker } from "@/components/concurrent-trades-picker";
 import { TradingViewChart } from "@/components/tradingview-chart";
 import { Settings2 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -269,15 +270,18 @@ export default function Dashboard() {
         <h2 className="text-xl font-bold tracking-tight">
           Market Assets <span className="text-sm font-normal text-muted-foreground">({selectedSymbols.length}/5)</span>
         </h2>
-        <Button
-          variant="outline"
-          size="sm"
-          className="border-sky-400/30 text-sky-300 hover:bg-sky-400/10 hover:text-sky-200"
-          onClick={() => setPickerOpen(true)}
-        >
-          <Settings2 className="w-4 h-4 mr-1.5" />
-          Manage Assets
-        </Button>
+        <div className="flex items-center gap-2">
+          <ConcurrentTradesPicker available={selectedSymbols.length} accent="sky" />
+          <Button
+            variant="outline"
+            size="sm"
+            className="border-sky-400/30 text-sky-300 hover:bg-sky-400/10 hover:text-sky-200"
+            onClick={() => setPickerOpen(true)}
+          >
+            <Settings2 className="w-4 h-4 mr-1.5" />
+            Manage Assets
+          </Button>
+        </div>
       </div>
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         {watchlistLoading

@@ -28,4 +28,10 @@ export interface AgentConfig {
   coinbaseApiSecret?: string | null;
   /** Whether Coinbase credentials are configured. */
   coinbaseConnected: boolean;
+  /**
+   * Maximum number of distinct assets the agent will trade simultaneously per run (1-5).
+   * @minimum 1
+   * @maximum 5
+   */
+  maxConcurrentTrades: number;
 }

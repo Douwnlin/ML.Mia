@@ -632,7 +632,12 @@ components:
         coinbaseConnected:
           type: boolean
           description: Whether Coinbase credentials are configured.
-      required: [strategy, riskTolerance, maxPositionSize, stopLossPercent, takeProfitPercent, rebalanceInterval, enabled, coinbaseConnected]
+        maxConcurrentTrades:
+          type: integer
+          minimum: 1
+          maximum: 5
+          description: Maximum number of distinct assets the agent will trade simultaneously per run (1-5).
+      required: [strategy, riskTolerance, maxPositionSize, stopLossPercent, takeProfitPercent, rebalanceInterval, enabled, coinbaseConnected, maxConcurrentTrades]
 
     UpdateAgentConfigBody:
       type: object
@@ -667,6 +672,10 @@ components:
         coinbaseApiSecret:
           type: string
           nullable: true
+        maxConcurrentTrades:
+          type: integer
+          minimum: 1
+          maximum: 5
 
     Trade:
       type: object

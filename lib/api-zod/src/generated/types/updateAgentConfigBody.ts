@@ -23,4 +23,9 @@ export interface UpdateAgentConfigBody {
   externalModelUrl?: string | null;
   coinbaseApiKey?: string | null;
   coinbaseApiSecret?: string | null;
+  /**
+   * @minimum 1
+   * @maximum 5
+   */
+  maxConcurrentTrades?: number;
 }
