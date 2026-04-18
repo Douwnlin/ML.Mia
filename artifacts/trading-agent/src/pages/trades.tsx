@@ -20,7 +20,7 @@ export default function Trades() {
       </div>
       <Card>
         <CardHeader>
-          <CardTitle>Trade History</CardTitle>
+          <CardTitle>Trade Log</CardTitle>
         </CardHeader>
         <CardContent>
           {isLoading ? (
