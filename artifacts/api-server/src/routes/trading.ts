@@ -6,7 +6,7 @@ import {
   positionsTable,
   portfolioSnapshotsTable,
 } from "@workspace/db";
-import { eq, desc, sql } from "drizzle-orm";
+import { eq, desc, sql, and } from "drizzle-orm";
 import {
   generateCandles,
   getLatestIndicators,
@@ -250,9 +250,13 @@ router.get("/history", async (req, res) => {
 
   let results;
   if (symbol) {
-    results = await db.select().from(tradesTable).where(eq(tradesTable.symbol, symbol)).orderBy(desc(tradesTable.timestamp)).limit(lim);
+    results = await db.select().from(tradesTable)
+      .where(and(eq(tradesTable.symbol, symbol), eq(tradesTable.mode, "live")))
+      .orderBy(desc(tradesTable.timestamp)).limit(lim);
   } else {
-    results = await db.select().from(tradesTable).orderBy(desc(tradesTable.timestamp)).limit(lim);
+    results = await db.select().from(tradesTable)
+      .where(eq(tradesTable.mode, "live"))
+      .orderBy(desc(tradesTable.timestamp)).limit(lim);
   }
 
   return res.json(results.map(t => ({

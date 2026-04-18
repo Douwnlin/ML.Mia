@@ -8,10 +8,13 @@ const router = Router();
 
 const INITIAL_CASH = 0;
 
-// GET /api/portfolio/overview
+// GET /api/portfolio/overview — live funds only
 router.get("/overview", async (req, res) => {
-  const trades = await db.select().from(tradesTable).orderBy(desc(tradesTable.timestamp));
-  const positions = await db.select().from(positionsTable);
+  const trades = await db.select().from(tradesTable)
+    .where(eq(tradesTable.mode, "live"))
+    .orderBy(desc(tradesTable.timestamp));
+  const positions = await db.select().from(positionsTable)
+    .where(eq(positionsTable.mode, "live"));
 
   let positionValue = 0;
   let unrealizedPnl = 0;
@@ -28,15 +31,14 @@ router.get("/overview", async (req, res) => {
 
   const totalValue = Math.round((cashBalance + positionValue) * 100) / 100;
   const totalPnl = Math.round((closedPnl + unrealizedPnl) * 100) / 100;
-  const totalPnlPercent = Math.round((totalPnl / INITIAL_CASH) * 10000) / 100;
+  const totalPnlPercent = INITIAL_CASH > 0 ? Math.round((totalPnl / INITIAL_CASH) * 10000) / 100 : 0;
 
   const todayTrades = trades.filter(t => {
     const d = new Date(t.timestamp);
-    const now = new Date();
-    return d.toDateString() === now.toDateString();
+    return d.toDateString() === new Date().toDateString();
   });
   const dayPnl = Math.round(todayTrades.reduce((s, t) => s + (t.pnl || 0), 0) * 100) / 100;
-  const dayPnlPercent = Math.round((dayPnl / INITIAL_CASH) * 10000) / 100;
+  const dayPnlPercent = INITIAL_CASH > 0 ? Math.round((dayPnl / INITIAL_CASH) * 10000) / 100 : 0;
 
   const closedTrades = trades.filter(t => t.pnl !== null);
   const winningTrades = closedTrades.filter(t => (t.pnl ?? 0) > 0);
@@ -47,7 +49,6 @@ router.get("/overview", async (req, res) => {
   const stdReturn = returns.length > 1 ? Math.sqrt(returns.reduce((a, b) => a + Math.pow(b - avgReturn, 2), 0) / returns.length) : 0.01;
   const sharpeRatio = Math.round((avgReturn / stdReturn) * Math.sqrt(252) * 100) / 100;
 
-  // Simple max drawdown from snapshots or estimate
   const maxDrawdown = Math.max(0, -Math.min(totalPnlPercent, 0));
 
   return res.json({
@@ -65,9 +66,10 @@ router.get("/overview", async (req, res) => {
   });
 });
 
-// GET /api/portfolio/positions
+// GET /api/portfolio/positions — live positions only
 router.get("/positions", async (req, res) => {
-  const positions = await db.select().from(positionsTable);
+  const positions = await db.select().from(positionsTable)
+    .where(eq(positionsTable.mode, "live"));
   const result = positions.map(pos => {
     const price = getCurrentPrice(pos.symbol);
     const marketValue = Math.round(price * pos.quantity * 100) / 100;
