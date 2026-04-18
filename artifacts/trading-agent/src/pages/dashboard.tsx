@@ -98,7 +98,13 @@ export default function Dashboard() {
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight">Trading Overview</h1>
+          <div className="flex items-center gap-3">
+            <h1 className="text-3xl font-bold tracking-tight">Trading Overview</h1>
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-bold uppercase tracking-wider bg-sky-400/10 text-sky-300 border border-sky-400/20">
+              <Activity className="w-3.5 h-3.5" />
+              Live Trading
+            </span>
+          </div>
           <p className="text-muted-foreground mt-1">Live market data and agent status</p>
         </div>
 
@@ -106,6 +112,7 @@ export default function Dashboard() {
           <Button
             variant="outline"
             size="sm"
+            className="border-sky-400/30 text-sky-300 hover:bg-sky-400/10 hover:text-sky-200"
             onClick={() => setModal("withdraw")}
           >
             <ArrowDownToLine className="w-4 h-4 mr-1.5" />
@@ -114,6 +121,7 @@ export default function Dashboard() {
           <Button
             variant="outline"
             size="sm"
+            className="border-sky-400/30 text-sky-300 hover:bg-sky-400/10 hover:text-sky-200"
             onClick={() => setModal("send")}
           >
             <Send className="w-4 h-4 mr-1.5" />
@@ -143,7 +151,7 @@ export default function Dashboard() {
           <Button
             onClick={handleRunAgent}
             disabled={runAgent.isPending}
-            className="bg-primary text-primary-foreground hover:bg-primary/90"
+            className="bg-sky-500 text-white hover:bg-sky-600"
           >
             {runAgent.isPending ? <Activity className="w-4 h-4 mr-2 animate-spin" /> : <Play className="w-4 h-4 mr-2 fill-current" />}
             Run Agent
@@ -221,11 +229,11 @@ export default function Dashboard() {
           ))
           : watchlist?.map((item) => (
             <Link key={item.symbol} href={`/chart/${item.symbol}`}>
-              <Card className="hover:border-primary/50 transition-colors cursor-pointer group">
+              <Card className="hover:border-sky-400/50 transition-colors cursor-pointer group">
                 <CardContent className="p-5">
                   <div className="flex justify-between items-start mb-4">
                     <div>
-                      <h3 className="font-bold text-lg group-hover:text-primary transition-colors">{item.symbol}</h3>
+                      <h3 className="font-bold text-lg group-hover:text-sky-300 transition-colors">{item.symbol}</h3>
                       <p className="text-xs text-muted-foreground">{item.name}</p>
                     </div>
                     <Badge className={
