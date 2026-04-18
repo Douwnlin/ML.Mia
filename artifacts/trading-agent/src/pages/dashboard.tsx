@@ -12,6 +12,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { SellDialog, type SellTarget } from "@/components/sell-dialog";
 import { Briefcase } from "lucide-react";
 import { SymbolPicker } from "@/components/symbol-picker";
+import { TradingViewChart } from "@/components/tradingview-chart";
 import { Settings2 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -55,6 +56,7 @@ export default function Dashboard() {
   const [toAddress, setToAddress] = useState("");
   const [sellOpen, setSellOpen] = useState(false);
   const [sellTarget, setSellTarget] = useState<SellTarget | null>(null);
+  const [chartSymbol, setChartSymbol] = useState<string | null>(null);
 
   const openSell = (pos: { symbol: string; quantity: number; avgCost: number; currentPrice: number }) => {
     setSellTarget({ symbol: pos.symbol, quantity: pos.quantity, avgCost: pos.avgCost, currentPrice: pos.currentPrice });
@@ -226,6 +228,44 @@ export default function Dashboard() {
           </CardContent>
         </Card>
       </div>
+      {selectedSymbols.length > 0 && (
+        <Card className="mt-8 border-sky-400/20 overflow-hidden">
+          <CardHeader className="pb-3">
+            <div className="flex items-center justify-between flex-wrap gap-3">
+              <div className="flex items-center gap-2">
+                <Activity className="w-4 h-4 text-sky-300" />
+                <CardTitle className="text-base">Live Chart</CardTitle>
+                <span className="text-xs font-mono font-semibold px-2 py-0.5 rounded border uppercase tracking-wider bg-sky-400/10 text-sky-300 border-sky-400/20">
+                  TradingView
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {selectedSymbols.map((sym) => {
+                  const active = (chartSymbol ?? selectedSymbols[0]) === sym;
+                  return (
+                    <button
+                      key={sym}
+                      type="button"
+                      onClick={() => setChartSymbol(sym)}
+                      className={`px-3 py-1 rounded-md text-xs font-mono font-semibold transition-colors border ${
+                        active
+                          ? "bg-sky-400/15 text-sky-200 border-sky-400/40"
+                          : "bg-transparent text-muted-foreground border-border hover:bg-muted/50"
+                      }`}
+                    >
+                      {sym}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </CardHeader>
+          <CardContent className="pt-0">
+            <TradingViewChart symbol={chartSymbol ?? selectedSymbols[0]} height={420} />
+          </CardContent>
+        </Card>
+      )}
+
       <div className="flex items-center justify-between mt-8 mb-4">
         <h2 className="text-xl font-bold tracking-tight">
           Market Assets <span className="text-sm font-normal text-muted-foreground">({selectedSymbols.length}/5)</span>
