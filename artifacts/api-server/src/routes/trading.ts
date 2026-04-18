@@ -251,6 +251,7 @@ router.get("/config", async (req, res) => {
       stopLossPercent: config.stopLossPercent,
       takeProfitPercent: config.takeProfitPercent,
       rebalanceInterval: config.rebalanceInterval,
+      executionTiming: config.executionTiming,
       enabled: config.enabled,
       externalModelUrl: config.externalModelUrl ?? null,
       coinbaseApiKey: null,
@@ -266,6 +267,7 @@ router.get("/config", async (req, res) => {
     stopLossPercent: c.stopLossPercent,
     takeProfitPercent: c.takeProfitPercent,
     rebalanceInterval: c.rebalanceInterval,
+    executionTiming: c.executionTiming,
     enabled: c.enabled,
     externalModelUrl: c.externalModelUrl ?? null,
     coinbaseApiKey: c.coinbaseApiKey ? `${c.coinbaseApiKey.slice(0, 8)}${"•".repeat(Math.max(0, c.coinbaseApiKey.length - 8))}` : null,
@@ -278,7 +280,7 @@ router.get("/config", async (req, res) => {
 router.put("/config", async (req, res) => {
   const configs = await db.select().from(agentConfigTable).limit(1);
   const updates: Partial<typeof req.body> = {};
-  const allowed = ["strategy", "riskTolerance", "maxPositionSize", "stopLossPercent", "takeProfitPercent", "rebalanceInterval", "enabled", "externalModelUrl", "coinbaseApiKey", "coinbaseApiSecret"];
+  const allowed = ["strategy", "riskTolerance", "maxPositionSize", "stopLossPercent", "takeProfitPercent", "rebalanceInterval", "executionTiming", "enabled", "externalModelUrl", "coinbaseApiKey", "coinbaseApiSecret"];
   for (const key of allowed) {
     if (req.body[key] !== undefined) updates[key] = req.body[key];
   }

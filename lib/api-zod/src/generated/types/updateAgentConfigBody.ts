@@ -5,6 +5,7 @@
  * ML Trading Agent API
  * OpenAPI spec version: 0.1.0
  */
+import type { UpdateAgentConfigBodyExecutionTiming } from "./updateAgentConfigBodyExecutionTiming";
 import type { UpdateAgentConfigBodyRebalanceInterval } from "./updateAgentConfigBodyRebalanceInterval";
 import type { UpdateAgentConfigBodyRiskTolerance } from "./updateAgentConfigBodyRiskTolerance";
 import type { UpdateAgentConfigBodyStrategy } from "./updateAgentConfigBodyStrategy";
@@ -16,6 +17,7 @@ export interface UpdateAgentConfigBody {
   stopLossPercent?: number;
   takeProfitPercent?: number;
   rebalanceInterval?: UpdateAgentConfigBodyRebalanceInterval;
+  executionTiming?: UpdateAgentConfigBodyExecutionTiming;
   enabled?: boolean;
   /** URL of your external ML model endpoint */
   externalModelUrl?: string | null;

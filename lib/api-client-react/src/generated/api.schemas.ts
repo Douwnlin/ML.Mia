@@ -142,6 +142,19 @@ export const AgentConfigRebalanceInterval = {
   "1d": "1d",
 } as const;
 
+/**
+ * How often the agent executes trades. "auto" self-adjusts based on market data, brain decisions, and risk evaluation.
+ */
+export type AgentConfigExecutionTiming =
+  (typeof AgentConfigExecutionTiming)[keyof typeof AgentConfigExecutionTiming];
+
+export const AgentConfigExecutionTiming = {
+  "1m": "1m",
+  "5m": "5m",
+  "15m": "15m",
+  auto: "auto",
+} as const;
+
 export interface AgentConfig {
   strategy: AgentConfigStrategy;
   riskTolerance: AgentConfigRiskTolerance;
@@ -149,6 +162,8 @@ export interface AgentConfig {
   stopLossPercent: number;
   takeProfitPercent: number;
   rebalanceInterval: AgentConfigRebalanceInterval;
+  /** How often the agent executes trades. "auto" self-adjusts based on market data, brain decisions, and risk evaluation. */
+  executionTiming?: AgentConfigExecutionTiming;
   enabled: boolean;
   /** URL of your external ML model endpoint (POST). When set, the agent calls this instead of the built-in strategy. */
   externalModelUrl?: string | null;
@@ -190,6 +205,16 @@ export const UpdateAgentConfigBodyRebalanceInterval = {
   "1d": "1d",
 } as const;
 
+export type UpdateAgentConfigBodyExecutionTiming =
+  (typeof UpdateAgentConfigBodyExecutionTiming)[keyof typeof UpdateAgentConfigBodyExecutionTiming];
+
+export const UpdateAgentConfigBodyExecutionTiming = {
+  "1m": "1m",
+  "5m": "5m",
+  "15m": "15m",
+  auto: "auto",
+} as const;
+
 export interface UpdateAgentConfigBody {
   strategy?: UpdateAgentConfigBodyStrategy;
   riskTolerance?: UpdateAgentConfigBodyRiskTolerance;
@@ -197,6 +222,7 @@ export interface UpdateAgentConfigBody {
   stopLossPercent?: number;
   takeProfitPercent?: number;
   rebalanceInterval?: UpdateAgentConfigBodyRebalanceInterval;
+  executionTiming?: UpdateAgentConfigBodyExecutionTiming;
   enabled?: boolean;
   /** URL of your external ML model endpoint */
   externalModelUrl?: string | null;

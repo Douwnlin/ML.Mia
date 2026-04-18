@@ -102,6 +102,12 @@ export const GetAgentConfigResponse = zod.object({
   stopLossPercent: zod.number(),
   takeProfitPercent: zod.number(),
   rebalanceInterval: zod.enum(["1m", "5m", "15m", "1h", "1d"]),
+  executionTiming: zod
+    .enum(["1m", "5m", "15m", "auto"])
+    .optional()
+    .describe(
+      'How often the agent executes trades. \"auto\" self-adjusts based on market data, brain decisions, and risk evaluation.',
+    ),
   enabled: zod.boolean(),
   externalModelUrl: zod
     .string()
@@ -134,6 +140,7 @@ export const UpdateAgentConfigBody = zod.object({
   stopLossPercent: zod.number().optional(),
   takeProfitPercent: zod.number().optional(),
   rebalanceInterval: zod.enum(["1m", "5m", "15m", "1h", "1d"]).optional(),
+  executionTiming: zod.enum(["1m", "5m", "15m", "auto"]).optional(),
   enabled: zod.boolean().optional(),
   externalModelUrl: zod
     .string()
@@ -155,6 +162,12 @@ export const UpdateAgentConfigResponse = zod.object({
   stopLossPercent: zod.number(),
   takeProfitPercent: zod.number(),
   rebalanceInterval: zod.enum(["1m", "5m", "15m", "1h", "1d"]),
+  executionTiming: zod
+    .enum(["1m", "5m", "15m", "auto"])
+    .optional()
+    .describe(
+      'How often the agent executes trades. \"auto\" self-adjusts based on market data, brain decisions, and risk evaluation.',
+    ),
   enabled: zod.boolean(),
   externalModelUrl: zod
     .string()

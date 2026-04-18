@@ -5,6 +5,7 @@
  * ML Trading Agent API
  * OpenAPI spec version: 0.1.0
  */
+import type { AgentConfigExecutionTiming } from "./agentConfigExecutionTiming";
 import type { AgentConfigRebalanceInterval } from "./agentConfigRebalanceInterval";
 import type { AgentConfigRiskTolerance } from "./agentConfigRiskTolerance";
 import type { AgentConfigStrategy } from "./agentConfigStrategy";
@@ -16,6 +17,8 @@ export interface AgentConfig {
   stopLossPercent: number;
   takeProfitPercent: number;
   rebalanceInterval: AgentConfigRebalanceInterval;
+  /** How often the agent executes trades. "auto" self-adjusts based on market data, brain decisions, and risk evaluation. */
+  executionTiming?: AgentConfigExecutionTiming;
   enabled: boolean;
   /** URL of your external ML model endpoint (POST). When set, the agent calls this instead of the built-in strategy. */
   externalModelUrl?: string | null;

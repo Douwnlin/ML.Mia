@@ -10,6 +10,7 @@ export const agentConfigTable = pgTable("agent_config", {
   stopLossPercent: real("stop_loss_percent").notNull().default(5),
   takeProfitPercent: real("take_profit_percent").notNull().default(15),
   rebalanceInterval: text("rebalance_interval").notNull().default("1h"),
+  executionTiming: text("execution_timing").notNull().default("auto"),
   enabled: boolean("enabled").notNull().default(true),
   externalModelUrl: text("external_model_url"),
   coinbaseApiKey: text("coinbase_api_key"),

@@ -222,6 +222,38 @@ export default function Config() {
                 </SelectContent>
               </Select>
             </div>
+
+            <div className="space-y-3 pt-4">
+              <div className="flex items-center justify-between">
+                <Label>Trade Execution Timing</Label>
+                {(formData.executionTiming ?? "auto") === "auto" && (
+                  <span className="text-xs font-mono font-semibold px-2 py-0.5 rounded border uppercase tracking-wider bg-primary/10 text-primary border-primary/20">
+                    Self-adjusting
+                  </span>
+                )}
+              </div>
+              <div className="grid grid-cols-4 gap-2">
+                {(["1m", "5m", "15m", "auto"] as const).map((opt) => {
+                  const active = (formData.executionTiming ?? "auto") === opt;
+                  return (
+                    <Button
+                      key={opt}
+                      type="button"
+                      variant={active ? "default" : "outline"}
+                      onClick={() => setFormData({ ...formData, executionTiming: opt })}
+                      className={active ? "" : "hover:bg-muted"}
+                    >
+                      {opt === "auto" ? "Auto" : opt}
+                    </Button>
+                  );
+                })}
+              </div>
+              <p className="text-xs text-muted-foreground">
+                {(formData.executionTiming ?? "auto") === "auto"
+                  ? "Auto adapts execution cadence in real time using market data, brain decisions, and risk evaluation."
+                  : `Agent executes trade decisions every ${formData.executionTiming}.`}
+              </p>
+            </div>
           </div>
           
           <div className="pt-6 border-t border-border flex justify-end">

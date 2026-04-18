@@ -7,6 +7,7 @@
  */
 
 export * from "./agentConfig";
+export * from "./agentConfigExecutionTiming";
 export * from "./agentConfigRebalanceInterval";
 export * from "./agentConfigRiskTolerance";
 export * from "./agentConfigStrategy";
@@ -47,6 +48,7 @@ export * from "./tradeDecisionAction";
 export * from "./tradingSignal";
 export * from "./tradingSignalSignal";
 export * from "./updateAgentConfigBody";
+export * from "./updateAgentConfigBodyExecutionTiming";
 export * from "./updateAgentConfigBodyRebalanceInterval";
 export * from "./updateAgentConfigBodyRiskTolerance";
 export * from "./updateAgentConfigBodyStrategy";

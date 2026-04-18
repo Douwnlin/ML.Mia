@@ -611,6 +611,10 @@ components:
         rebalanceInterval:
           type: string
           enum: [1m, 5m, 15m, 1h, 1d]
+        executionTiming:
+          type: string
+          enum: [1m, 5m, 15m, auto]
+          description: How often the agent executes trades. "auto" self-adjusts based on market data, brain decisions, and risk evaluation.
         enabled:
           type: boolean
         externalModelUrl:
@@ -648,6 +652,9 @@ components:
         rebalanceInterval:
           type: string
           enum: [1m, 5m, 15m, 1h, 1d]
+        executionTiming:
+          type: string
+          enum: [1m, 5m, 15m, auto]
         enabled:
           type: boolean
         externalModelUrl:
