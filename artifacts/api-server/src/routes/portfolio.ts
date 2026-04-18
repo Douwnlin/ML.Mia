@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { db } from "@workspace/db";
 import { tradesTable, positionsTable, portfolioSnapshotsTable } from "@workspace/db";
-import { desc, eq } from "drizzle-orm";
+import { desc, eq, and } from "drizzle-orm";
 import { getCurrentPrice } from "../lib/trading-engine.js";
 
 const router = Router();
@@ -99,6 +99,65 @@ router.get("/performance", async (req, res) => {
     benchmarkValue: s.benchmarkValue,
     dailyReturn: s.dailyReturn,
   })));
+});
+
+// POST /api/portfolio/sell — manual sell of a held position (live mode)
+router.post("/sell", async (req, res) => {
+  const { symbol, quantity } = req.body as { symbol?: string; quantity?: number };
+  if (!symbol || typeof symbol !== "string") {
+    return res.status(400).json({ error: "symbol is required" });
+  }
+  const qty = typeof quantity === "number" ? quantity : Number(quantity);
+  if (!Number.isFinite(qty) || qty <= 0) {
+    return res.status(400).json({ error: "quantity must be a positive number" });
+  }
+
+  const positions = await db.select().from(positionsTable)
+    .where(and(eq(positionsTable.symbol, symbol), eq(positionsTable.mode, "live")));
+  const position = positions[0];
+  if (!position) {
+    return res.status(404).json({ error: `No live position for ${symbol}` });
+  }
+  if (qty > position.quantity) {
+    return res.status(400).json({ error: `Quantity (${qty}) exceeds holding (${position.quantity})` });
+  }
+
+  const price = getCurrentPrice(symbol);
+  const sellQty = Math.min(position.quantity, Math.round(qty * 1e8) / 1e8);
+  const pnl = Math.round((price - position.avgCost) * sellQty * 100) / 100;
+
+  if (sellQty >= position.quantity) {
+    await db.delete(positionsTable)
+      .where(and(eq(positionsTable.symbol, symbol), eq(positionsTable.mode, "live")));
+  } else {
+    await db.update(positionsTable)
+      .set({ quantity: position.quantity - sellQty })
+      .where(and(eq(positionsTable.symbol, symbol), eq(positionsTable.mode, "live")));
+  }
+
+  const [trade] = await db.insert(tradesTable).values({
+    symbol,
+    action: "SELL",
+    quantity: sellQty,
+    price,
+    confidence: 1,
+    pnl,
+    strategy: "manual",
+    reasoning: `[MANUAL] User sold ${sellQty} ${symbol} @ ${price}`,
+    mode: "live",
+  }).returning();
+
+  return res.json({
+    tradeId: `TRD-${String(trade.id).padStart(6, "0")}`,
+    symbol: trade.symbol,
+    action: trade.action,
+    quantity: trade.quantity,
+    price: trade.price,
+    confidence: trade.confidence,
+    reasoning: [trade.reasoning ?? ""],
+    timestamp: trade.timestamp.toISOString(),
+    pnl: trade.pnl ?? null,
+  });
 });
 
 export default router;

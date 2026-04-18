@@ -238,4 +238,63 @@ router.post("/run-all", async (req, res) => {
   return res.json({ symbols, trades, executed: trades.filter(t => t.action !== "HOLD").length });
 });
 
+// POST /api/simulator/sell — manual sell of a paper position
+router.post("/sell", async (req, res) => {
+  const { symbol, quantity } = req.body as { symbol?: string; quantity?: number };
+  if (!symbol || typeof symbol !== "string") {
+    return res.status(400).json({ error: "symbol is required" });
+  }
+  const qty = typeof quantity === "number" ? quantity : Number(quantity);
+  if (!Number.isFinite(qty) || qty <= 0) {
+    return res.status(400).json({ error: "quantity must be a positive number" });
+  }
+
+  const positions = await db.select().from(positionsTable)
+    .where(and(eq(positionsTable.symbol, symbol), eq(positionsTable.mode, "paper")));
+  const position = positions[0];
+  if (!position) {
+    return res.status(404).json({ error: `No paper position for ${symbol}` });
+  }
+  if (qty > position.quantity) {
+    return res.status(400).json({ error: `Quantity (${qty}) exceeds holding (${position.quantity})` });
+  }
+
+  const price = getCurrentPrice(symbol);
+  const sellQty = Math.min(position.quantity, Math.round(qty * 1e8) / 1e8);
+  const pnl = Math.round((price - position.avgCost) * sellQty * 100) / 100;
+
+  if (sellQty >= position.quantity) {
+    await db.delete(positionsTable)
+      .where(and(eq(positionsTable.symbol, symbol), eq(positionsTable.mode, "paper")));
+  } else {
+    await db.update(positionsTable)
+      .set({ quantity: position.quantity - sellQty })
+      .where(and(eq(positionsTable.symbol, symbol), eq(positionsTable.mode, "paper")));
+  }
+
+  const [trade] = await db.insert(tradesTable).values({
+    symbol,
+    action: "SELL",
+    quantity: sellQty,
+    price,
+    confidence: 1,
+    pnl,
+    strategy: "manual",
+    reasoning: `[PAPER MANUAL] User sold ${sellQty} ${symbol} @ ${price}`,
+    mode: "paper",
+  }).returning();
+
+  return res.json({
+    tradeId: `SIM-${String(trade.id).padStart(6, "0")}`,
+    symbol: trade.symbol,
+    action: trade.action,
+    quantity: trade.quantity,
+    price: trade.price,
+    confidence: trade.confidence,
+    reasoning: [trade.reasoning ?? ""],
+    timestamp: trade.timestamp.toISOString(),
+    pnl: trade.pnl ?? null,
+  });
+});
+
 export default router;

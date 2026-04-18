@@ -14,6 +14,7 @@ import {
   Activity, Play, TrendingDown, TrendingUp, ArrowDownToLine, Send, FlaskConical, Briefcase, Settings2
 } from "lucide-react";
 import { SymbolPicker } from "@/components/symbol-picker";
+import { SellDialog, type SellTarget } from "@/components/sell-dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
@@ -43,6 +44,8 @@ export default function Simulator() {
   const sendFunds = useSendFunds();
 
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [sellOpen, setSellOpen] = useState(false);
+  const [sellTarget, setSellTarget] = useState<SellTarget | null>(null);
   const [modal, setModal] = useState<ModalType>(null);
   const [amount, setAmount] = useState("");
   const [toAddress, setToAddress] = useState("");
@@ -305,6 +308,7 @@ export default function Simulator() {
                     <th className="text-right pb-3 font-medium">Current Price</th>
                     <th className="text-right pb-3 font-medium">Market Value</th>
                     <th className="text-right pb-3 font-medium">Unrealized PnL</th>
+                    <th className="text-right pb-3 font-medium">Action</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
@@ -324,6 +328,25 @@ export default function Simulator() {
                         <div className={`text-xs font-mono ${pos.unrealizedPnlPercent >= 0 ? "text-emerald-500" : "text-red-500"}`}>
                           {pos.unrealizedPnlPercent >= 0 ? "+" : ""}{pos.unrealizedPnlPercent.toFixed(2)}%
                         </div>
+                      </td>
+                      <td className="text-right py-3">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="border-emerald-500/40 hover:bg-emerald-500/10 hover:text-emerald-400"
+                          onClick={() => {
+                            setSellTarget({
+                              symbol: pos.symbol,
+                              quantity: pos.quantity,
+                              avgCost: pos.avgCost,
+                              currentPrice: pos.currentPrice,
+                            });
+                            setSellOpen(true);
+                          }}
+                        >
+                          <TrendingDown className="w-3.5 h-3.5 mr-1" />
+                          Sell
+                        </Button>
                       </td>
                     </tr>
                   ))}
@@ -356,6 +379,7 @@ export default function Simulator() {
         initialSelected={selectedSymbols}
         accent="emerald"
       />
+      <SellDialog open={sellOpen} onOpenChange={setSellOpen} target={sellTarget} mode="paper" />
       {/* Withdraw Modal */}
       <Dialog open={modal === "withdraw"} onOpenChange={(o) => !o && setModal(null)}>
         <DialogContent className="sm:max-w-md">

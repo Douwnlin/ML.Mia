@@ -51,6 +51,11 @@ export interface RunAgentBody {
   quantity?: number;
 }
 
+export interface SellOrderBody {
+  symbol: string;
+  quantity: number;
+}
+
 export type TradeDecisionAction =
   (typeof TradeDecisionAction)[keyof typeof TradeDecisionAction];
 

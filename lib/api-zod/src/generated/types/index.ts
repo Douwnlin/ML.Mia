@@ -30,6 +30,7 @@ export * from "./position";
 export * from "./priceCandle";
 export * from "./runAgentBody";
 export * from "./selectedSymbolsResult";
+export * from "./sellOrderBody";
 export * from "./sendFundsBody";
 export * from "./sendFundsBodyMode";
 export * from "./symbolInfo";

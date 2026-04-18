@@ -217,6 +217,26 @@ export const GetPortfolioOverviewResponse = zod.object({
 });
 
 /**
+ * @summary Manually sell a quantity of a held live position
+ */
+export const SellPositionBody = zod.object({
+  symbol: zod.string(),
+  quantity: zod.number(),
+});
+
+export const SellPositionResponse = zod.object({
+  tradeId: zod.string(),
+  symbol: zod.string(),
+  action: zod.enum(["BUY", "SELL", "HOLD"]),
+  quantity: zod.number(),
+  price: zod.number(),
+  confidence: zod.number(),
+  reasoning: zod.array(zod.string()),
+  timestamp: zod.string(),
+  pnl: zod.number().nullish(),
+});
+
+/**
  * @summary Get all open positions
  */
 export const GetPositionsResponseItem = zod.object({
@@ -469,6 +489,26 @@ export const RunSimulatorAgentBody = zod.object({
 });
 
 export const RunSimulatorAgentResponse = zod.object({
+  tradeId: zod.string(),
+  symbol: zod.string(),
+  action: zod.enum(["BUY", "SELL", "HOLD"]),
+  quantity: zod.number(),
+  price: zod.number(),
+  confidence: zod.number(),
+  reasoning: zod.array(zod.string()),
+  timestamp: zod.string(),
+  pnl: zod.number().nullish(),
+});
+
+/**
+ * @summary Manually sell a quantity of a held paper position
+ */
+export const SellSimulatorPositionBody = zod.object({
+  symbol: zod.string(),
+  quantity: zod.number(),
+});
+
+export const SellSimulatorPositionResponse = zod.object({
   tradeId: zod.string(),
   symbol: zod.string(),
   action: zod.enum(["BUY", "SELL", "HOLD"]),

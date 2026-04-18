@@ -1,8 +1,12 @@
+import { useState } from "react";
 import { useGetPortfolioOverview, useGetPositions, useGetPerformanceHistory } from "@workspace/api-client-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Button } from "@/components/ui/button";
+import { TrendingDown } from "lucide-react";
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer, Line } from "recharts";
+import { SellDialog, type SellTarget } from "@/components/sell-dialog";
 
 function formatCurrency(value: number) {
   return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(value);
@@ -16,6 +20,13 @@ export default function Portfolio() {
   const { data: overview, isLoading: overviewLoading } = useGetPortfolioOverview();
   const { data: positions, isLoading: positionsLoading } = useGetPositions();
   const { data: performance, isLoading: performanceLoading } = useGetPerformanceHistory();
+  const [sellOpen, setSellOpen] = useState(false);
+  const [sellTarget, setSellTarget] = useState<SellTarget | null>(null);
+
+  const openSell = (pos: { symbol: string; quantity: number; avgCost: number; currentPrice: number }) => {
+    setSellTarget({ symbol: pos.symbol, quantity: pos.quantity, avgCost: pos.avgCost, currentPrice: pos.currentPrice });
+    setSellOpen(true);
+  };
 
   return (
     <div className="space-y-6">
@@ -119,6 +130,7 @@ export default function Portfolio() {
                     <TableHead className="text-right">Current Price</TableHead>
                     <TableHead className="text-right">Market Value</TableHead>
                     <TableHead className="text-right">Unrealized PnL</TableHead>
+                    <TableHead className="text-right">Action</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -137,6 +149,12 @@ export default function Portfolio() {
                           </span>
                         </div>
                       </TableCell>
+                      <TableCell className="text-right">
+                        <Button size="sm" variant="outline" onClick={() => openSell(pos)}>
+                          <TrendingDown className="w-3.5 h-3.5 mr-1" />
+                          Sell
+                        </Button>
+                      </TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
@@ -149,6 +167,8 @@ export default function Portfolio() {
           )}
         </CardContent>
       </Card>
+
+      <SellDialog open={sellOpen} onOpenChange={setSellOpen} target={sellTarget} mode="live" />
     </div>
   );
 }

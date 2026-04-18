@@ -152,6 +152,25 @@ paths:
               schema:
                 $ref: "#/components/schemas/PortfolioOverview"
 
+  /portfolio/sell:
+    post:
+      operationId: sellPosition
+      tags: [portfolio]
+      summary: Manually sell a quantity of a held live position
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SellOrderBody"
+      responses:
+        "200":
+          description: Sell trade result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TradeDecision"
+
   /portfolio/positions:
     get:
       operationId: getPositions
@@ -390,6 +409,25 @@ paths:
               schema:
                 $ref: "#/components/schemas/TradeDecision"
 
+  /simulator/sell:
+    post:
+      operationId: sellSimulatorPosition
+      tags: [simulator]
+      summary: Manually sell a quantity of a held paper position
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SellOrderBody"
+      responses:
+        "200":
+          description: Paper sell trade result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TradeDecision"
+
   /funds/withdraw:
     post:
       operationId: withdrawFunds
@@ -468,6 +506,15 @@ components:
         quantity:
           type: number
       required: [symbol]
+
+    SellOrderBody:
+      type: object
+      properties:
+        symbol:
+          type: string
+        quantity:
+          type: number
+      required: [symbol, quantity]
 
     TradeDecision:
       type: object

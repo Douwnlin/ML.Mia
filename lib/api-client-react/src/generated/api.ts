@@ -34,6 +34,7 @@ import type {
   PriceCandle,
   RunAgentBody,
   SelectedSymbolsResult,
+  SellOrderBody,
   SendFundsBody,
   SymbolInfo,
   SystemHealth,
@@ -722,6 +723,92 @@ export function useGetPortfolioOverview<
 
   return { ...query, queryKey: queryOptions.queryKey };
 }
+
+/**
+ * @summary Manually sell a quantity of a held live position
+ */
+export const getSellPositionUrl = () => {
+  return `/api/portfolio/sell`;
+};
+
+export const sellPosition = async (
+  sellOrderBody: SellOrderBody,
+  options?: RequestInit,
+): Promise<TradeDecision> => {
+  return customFetch<TradeDecision>(getSellPositionUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(sellOrderBody),
+  });
+};
+
+export const getSellPositionMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof sellPosition>>,
+    TError,
+    { data: BodyType<SellOrderBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof sellPosition>>,
+  TError,
+  { data: BodyType<SellOrderBody> },
+  TContext
+> => {
+  const mutationKey = ["sellPosition"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof sellPosition>>,
+    { data: BodyType<SellOrderBody> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return sellPosition(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type SellPositionMutationResult = NonNullable<
+  Awaited<ReturnType<typeof sellPosition>>
+>;
+export type SellPositionMutationBody = BodyType<SellOrderBody>;
+export type SellPositionMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Manually sell a quantity of a held live position
+ */
+export const useSellPosition = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof sellPosition>>,
+    TError,
+    { data: BodyType<SellOrderBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof sellPosition>>,
+  TError,
+  { data: BodyType<SellOrderBody> },
+  TContext
+> => {
+  return useMutation(getSellPositionMutationOptions(options));
+};
 
 /**
  * @summary Get all open positions
@@ -1875,6 +1962,92 @@ export const useRunSimulatorAgent = <
   TContext
 > => {
   return useMutation(getRunSimulatorAgentMutationOptions(options));
+};
+
+/**
+ * @summary Manually sell a quantity of a held paper position
+ */
+export const getSellSimulatorPositionUrl = () => {
+  return `/api/simulator/sell`;
+};
+
+export const sellSimulatorPosition = async (
+  sellOrderBody: SellOrderBody,
+  options?: RequestInit,
+): Promise<TradeDecision> => {
+  return customFetch<TradeDecision>(getSellSimulatorPositionUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(sellOrderBody),
+  });
+};
+
+export const getSellSimulatorPositionMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof sellSimulatorPosition>>,
+    TError,
+    { data: BodyType<SellOrderBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof sellSimulatorPosition>>,
+  TError,
+  { data: BodyType<SellOrderBody> },
+  TContext
+> => {
+  const mutationKey = ["sellSimulatorPosition"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof sellSimulatorPosition>>,
+    { data: BodyType<SellOrderBody> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return sellSimulatorPosition(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type SellSimulatorPositionMutationResult = NonNullable<
+  Awaited<ReturnType<typeof sellSimulatorPosition>>
+>;
+export type SellSimulatorPositionMutationBody = BodyType<SellOrderBody>;
+export type SellSimulatorPositionMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Manually sell a quantity of a held paper position
+ */
+export const useSellSimulatorPosition = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof sellSimulatorPosition>>,
+    TError,
+    { data: BodyType<SellOrderBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof sellSimulatorPosition>>,
+  TError,
+  { data: BodyType<SellOrderBody> },
+  TContext
+> => {
+  return useMutation(getSellSimulatorPositionMutationOptions(options));
 };
 
 /**
