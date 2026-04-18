@@ -1,7 +1,9 @@
+import math
 from collections import defaultdict
 from statistics import pstdev
 
 from core.meta_memory import load_memory
+from quant.feature_engine import sharpe_ratio as quant_sharpe
 from core.runtime_health import traced
 
 MIN_SAMPLES = 5
@@ -40,7 +42,15 @@ def score(pnls: list[float]) -> float:
     avg = weighted_avg(pnls)
     std = float(pstdev(pnls)) if len(pnls) > 1 else 0.0
     stability = 1.0 / (1.0 + std)
-    return float(avg * stability)
+    base = float(avg * stability)
+    if len(pnls) < 2:
+        return base
+    # Sharpe-like on per-trade PnL; logistic maps to probability-style weight (quant/stat_models.json)
+    af = min(float(len(pnls)), 30.0) / 10.0
+    sh = float(quant_sharpe(pnls, annualization_factor=af, rf_per_period=0.0))
+    sh = max(-4.0, min(4.0, sh))
+    prob_boost = 1.0 / (1.0 + math.exp(-sh))
+    return float(base * (0.62 + 0.38 * prob_boost))
 
 
 @traced("meta_engine.evaluate")

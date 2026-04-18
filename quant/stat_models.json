@@ -1,0 +1,47 @@
+[
+  {
+    "name": "normal_approximation",
+    "type": "model",
+    "formula": "Returns often modeled as ~ N(mu, sigma^2) locally for z-scores and VaR intuition",
+    "inputs": ["return_series"],
+    "interpretation": "Justifies z-score and Gaussian risk metrics short-horizon.",
+    "usage": "quant.feature_engine.z_score_last; signal thresholds",
+    "category": "distribution"
+  },
+  {
+    "name": "ols_linear_regression",
+    "type": "model",
+    "formula": "y = X beta + epsilon; beta = (X'X)^{-1} X'y",
+    "inputs": ["features X", "target y"],
+    "interpretation": "Baseline factor exposure and hedging intuition.",
+    "usage": "Documented for future factor engine; not auto-fit in hot path",
+    "category": "regression"
+  },
+  {
+    "name": "markov_regime",
+    "type": "model",
+    "formula": "P(S_t | S_{t-1}) transition matrix; expected regime persistence",
+    "inputs": ["state_sequence"],
+    "interpretation": "Scenario labels (TREND/RANGE) align with regime-switching heuristics.",
+    "usage": "Mia scenario_family in meta_engine; quant knowledge reference",
+    "category": "stochastic_process"
+  },
+  {
+    "name": "bernoulli_trial_outcome",
+    "type": "model",
+    "formula": "Var = p(1-p) for win probability p",
+    "inputs": ["p"],
+    "interpretation": "Binary trade outcome variance; informs confidence scaling.",
+    "usage": "quant.probability.bernoulli_variance; meta_engine logistic mapping",
+    "category": "probability"
+  },
+  {
+    "name": "expected_value_discrete",
+    "type": "model",
+    "formula": "EV = sum_i p_i x_i",
+    "inputs": ["outcomes", "probabilities"],
+    "interpretation": "Core scoring for trade and strategy comparison under uncertainty.",
+    "usage": "quant.probability.expected_value; quant.probability.trade_ev_binary",
+    "category": "probability"
+  }
+]

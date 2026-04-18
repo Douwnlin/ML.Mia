@@ -1,0 +1,38 @@
+[
+  {
+    "name": "mean_reversion_band",
+    "type": "signal",
+    "formula": "BUY if z < -2; SELL if z > 2; else HOLD (default entry=2.0)",
+    "inputs": ["z_score", "entry_threshold"],
+    "interpretation": "Fade extremes vs a fair value when z is large (classic ±2 band).",
+    "usage": "quant.signal_engine.mean_reversion_signal; external_decision Bollinger + return z",
+    "category": "mean_reversion"
+  },
+  {
+    "name": "momentum_cross",
+    "type": "signal",
+    "formula": "BUY if r_short - r_long > thr; SELL if < -thr",
+    "inputs": ["return_short", "return_long", "threshold"],
+    "interpretation": "Short horizon outperformance vs long = upward impulse.",
+    "usage": "quant.signal_engine.momentum_signal; external_decision with closes",
+    "category": "momentum"
+  },
+  {
+    "name": "volatility_regime_breakout",
+    "type": "signal",
+    "formula": "If vol/ vol_base >= k and breakout_up then BUY; high vol alone -> HOLD",
+    "inputs": ["vol_current", "vol_baseline", "breakout_flag"],
+    "interpretation": "Vol expansion with directional breakout often accompanies continuation.",
+    "usage": "quant.signal_engine.volatility_regime_signal",
+    "category": "volatility"
+  },
+  {
+    "name": "quant_signal_fusion",
+    "type": "signal",
+    "formula": "weighted sum of signed confidences -> action by thresholds",
+    "inputs": ["list of {action, confidence}", "weights"],
+    "interpretation": "Ensemble of quant rules into one vote.",
+    "usage": "quant.signal_engine.combine_quant_signals; core.external_decision",
+    "category": "ensemble"
+  }
+]

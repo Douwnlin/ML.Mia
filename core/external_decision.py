@@ -12,6 +12,14 @@ from typing import Any
 
 from core.brain import Brain
 from core.explainer import explain_trade
+from quant.feature_engine import returns_from_closes, rolling_volatility, z_score as q_z
+from quant.feature_vector import build_ml_feature_vector
+from quant.signal_engine import (
+    combine_quant_signals,
+    mean_reversion_signal,
+    momentum_signal,
+    volatility_regime_signal,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -80,11 +88,26 @@ def compute_external_decision(payload: dict[str, Any]) -> dict[str, Any]:
         if macd_sig is None:
             macd_sig = 0.0
 
+        hist: list[float] = []
+        raw_hist = payload.get("closes") or payload.get("history")
+        if isinstance(raw_hist, list):
+            for x in raw_hist:
+                v = _num(x)
+                if v is not None and v > 0:
+                    hist.append(float(v))
+        fv = build_ml_feature_vector(hist) if len(hist) >= 15 else None
+        has_returns_core = fv is not None
+        if has_returns_core:
+            reasoning.append(
+                "Returns-first: log-return features (vol/Sharpe/z/momentum/MDD/skew/kurt/EWMA); "
+                "RSI/MACD down-weighted vs quant path (PDF spec)."
+            )
+
         macd_hist = macd - macd_sig
         reasoning.append(f"Symbol {symbol} @ {price:.4f}")
         reasoning.append(f"MACD histogram {macd_hist:.5f} (line {macd:.5f} vs signal {macd_sig:.5f})")
 
-        # Trend hint for Brain (up | down | hold)
+        # Trend: SMAs first; else momentum from log-returns; else RSI (indicators optional)
         trend = "hold"
         if sma20 is not None and sma50 is not None:
             if sma20 > sma50 and price >= sma20:
@@ -95,8 +118,18 @@ def compute_external_decision(payload: dict[str, Any]) -> dict[str, Any]:
                 reasoning.append("SMA20 < SMA50 and price <= SMA20 -> downtrend bias.")
             else:
                 reasoning.append("SMA stack ambiguous vs price -> neutral trend.")
+        elif has_returns_core and fv is not None:
+            ts = float(fv.get("trend_strength", 0.0) or 0.0)
+            if ts > 0.12:
+                trend = "up"
+                reasoning.append(f"No SMA: log-return momentum -> up (trend_strength={ts:.3f}).")
+            elif ts < -0.12:
+                trend = "down"
+                reasoning.append(f"No SMA: log-return momentum -> down (trend_strength={ts:.3f}).")
+            else:
+                reasoning.append("No SMA: return momentum neutral -> RSI trend hint.")
         else:
-            reasoning.append("SMA20/SMA50 missing -> RSI-based trend hint.")
+            reasoning.append("SMA20/SMA50 missing (no 15+ closes) -> RSI-based trend hint.")
 
         if trend == "hold":
             if rsi > 58:
@@ -130,11 +163,67 @@ def compute_external_decision(payload: dict[str, Any]) -> dict[str, Any]:
         elif brain_sig == "sell":
             score -= 0.45
 
+        # Indicators optional vs returns-first path (Bloch / strategies papers)
+        ind_weight = 0.34 if has_returns_core else 1.0
+
         # MACD alignment (scaled — typical hist small)
-        score += max(-0.25, min(0.25, macd_hist * 0.08))
+        score += max(-0.25, min(0.25, macd_hist * 0.08)) * ind_weight
 
         # RSI momentum (centered)
-        score += max(-0.2, min(0.2, (rsi - 50.0) / 100.0))
+        score += max(-0.2, min(0.2, (rsi - 50.0) / 100.0)) * ind_weight
+
+        # Quant layer: MR z=±2 (strategies paper); return z + momentum + vol regime when history exists
+        q_signals: list[dict] = []
+        if bu is not None and bl is not None and bu > bl:
+            mid_bb = 0.5 * (bu + bl)
+            sigma_bb = max((bu - bl) / 4.0, 1e-9)
+            z_bb = q_z(float(price), mid_bb, sigma_bb)
+            q_signals.append(mean_reversion_signal(z_bb, entry=2.0))
+
+        if has_returns_core and fv is not None:
+            try:
+                q_signals.append(mean_reversion_signal(float(fv.get("z_score", 0.0) or 0.0), entry=2.0))
+                q_signals.append(
+                    momentum_signal(
+                        float(fv.get("return_1m", 0.0) or 0.0),
+                        float(fv.get("return_5m", 0.0) or 0.0) / 5.0,
+                        threshold=0.0002,
+                    )
+                )
+                rets = returns_from_closes(hist, log_returns=True)
+                if len(rets) >= 10:
+                    half = max(2, len(rets) // 2)
+                    v_base = rolling_volatility(rets[:half], window=max(2, len(rets[:half]) - 1))
+                    v_now = rolling_volatility(rets[half:], window=max(2, len(rets[half:]) - 1))
+                    tail = hist[-min(10, len(hist)) :]
+                    breakout_up = hist[-1] > sum(tail) / len(tail)
+                    q_signals.append(volatility_regime_signal(v_now, max(v_base, 1e-8), breakout_up))
+            except (TypeError, ValueError, ArithmeticError):
+                pass
+
+        if q_signals:
+            n = len(q_signals)
+            if n >= 4:
+                wts = [0.18, 0.34, 0.28, 0.20]
+            elif n == 3:
+                wts = [0.35, 0.38, 0.27]
+            elif n == 2:
+                wts = [0.52, 0.48]
+            else:
+                wts = [1.0]
+            q_out = combine_quant_signals(q_signals, weights=wts[:n])
+            qmag = (0.52 if has_returns_core else 0.38) * float(q_out.get("confidence", 0.0) or 0.0)
+            qa = str(q_out.get("action", "HOLD")).upper()
+            if qa == "BUY":
+                score += qmag
+            elif qa == "SELL":
+                score -= qmag
+            reasoning.append(
+                f"Quant fusion -> {qa} (conf={float(q_out.get('confidence', 0.0) or 0.0):.3f})."
+            )
+            for qr in (q_out.get("reasoning") or [])[:5]:
+                if qr not in reasoning:
+                    reasoning.append(str(qr))
 
         if bu is not None and bl is not None and bu > bl:
             band_pos = (price - bl) / (bu - bl)

@@ -1,0 +1,29 @@
+[
+  {
+    "name": "volatility_risk",
+    "type": "risk",
+    "formula": "sigma = std(returns); position scale ~ 1 / (1 + k*sigma)",
+    "inputs": ["return_series", "k"],
+    "interpretation": "Higher vol implies smaller effective conviction in multi-TF score.",
+    "usage": "core.multi_tf_score.compute_score (vol temper)",
+    "category": "volatility"
+  },
+  {
+    "name": "drawdown_risk",
+    "type": "risk",
+    "formula": "DD = max_t (peak - equity)/peak",
+    "inputs": ["equity_path"],
+    "interpretation": "Caps historical pain; feature for ML and monitoring.",
+    "usage": "quant.feature_engine.drawdown_series; feature_vector",
+    "category": "path_risk"
+  },
+  {
+    "name": "meta_sharpe_uncertainty",
+    "type": "risk",
+    "formula": "logistic(sharpe_like) down-weights unstable strategy scores",
+    "inputs": ["per_trade_pnls"],
+    "interpretation": "Penalizes strategies with mean not supported by dispersion.",
+    "usage": "core.meta_engine.score",
+    "category": "statistical"
+  }
+]

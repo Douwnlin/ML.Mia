@@ -41,6 +41,9 @@ def compute_score(f: MultiTFFeatures) -> tuple[float, dict[str, float], RegimeMo
     s5 = score_tf(f.tf5m)
     s15 = score_tf(f.tf15m)
     combined = weights["tf1m"] * s1 + weights["tf5m"] * s5 + weights["tf15m"] * s15
+    # Quant risk temper: extreme 5m RSI raises effective vol / uncertainty (quant/risk_models.json)
+    rsi_ex = abs(float(f.tf5m.rsi) - 50.0) / 50.0
+    combined = _clamp(combined * (1.0 - 0.12 * rsi_ex), 0.0, 1.0)
     return combined, weights, mode
 
 

@@ -1,0 +1,110 @@
+[
+  {
+    "name": "log_return",
+    "type": "feature",
+    "formula": "ln(P_t / P_{t-1})",
+    "inputs": ["P_t", "P_{t-1}"],
+    "interpretation": "Continuously compounded one-period return; symmetric and additive across time.",
+    "usage": "quant.feature_engine.log_return; quant.feature_vector.build_ml_feature_vector",
+    "category": "returns"
+  },
+  {
+    "name": "simple_return",
+    "type": "feature",
+    "formula": "(P_t - P_{t-1}) / P_{t-1}",
+    "inputs": ["P_t", "P_{t-1}"],
+    "interpretation": "Discrete percentage return over one step.",
+    "usage": "quant.feature_engine.simple_return",
+    "category": "returns"
+  },
+  {
+    "name": "rolling_volatility",
+    "type": "feature",
+    "formula": "sqrt( Var(r_{t-w:t}) ) with population variance",
+    "inputs": ["return_series", "window"],
+    "interpretation": "Scale of recent fluctuations; risk and regime proxy.",
+    "usage": "quant.feature_engine.rolling_volatility",
+    "category": "volatility"
+  },
+  {
+    "name": "z_score",
+    "type": "feature",
+    "formula": "(x - mu) / sigma",
+    "inputs": ["x", "mu", "sigma"],
+    "interpretation": "Standardized deviation from a reference mean; mean-reversion distance.",
+    "usage": "quant.feature_engine.z_score; quant.feature_engine.z_score_last",
+    "category": "statistics"
+  },
+  {
+    "name": "sharpe_ratio",
+    "type": "feature",
+    "formula": "mean(r - rf) / std(r) * sqrt(annualization_factor)",
+    "inputs": ["returns", "rf_per_period", "annualization_factor"],
+    "interpretation": "Risk-adjusted return; higher implies better reward per unit volatility.",
+    "usage": "quant.feature_engine.sharpe_ratio; meta_engine.score (Sharpe-like boost)",
+    "category": "performance"
+  },
+  {
+    "name": "max_drawdown",
+    "type": "feature",
+    "formula": "max_t (peak_s - P_s) / peak_s over equity path",
+    "inputs": ["equity_series"],
+    "interpretation": "Worst peak-to-trough loss fraction; tail risk and path risk.",
+    "usage": "quant.feature_engine.max_drawdown; quant.feature_vector",
+    "category": "risk"
+  },
+  {
+    "name": "momentum_score",
+    "type": "feature",
+    "formula": "tanh( scale * ( log_ret_short - log_ret_long ) )",
+    "inputs": ["closes", "short_horizon", "long_horizon"],
+    "interpretation": "Bounded trend strength in [-1,1] from multi-horizon returns.",
+    "usage": "quant.feature_engine.momentum_score; quant.feature_vector.trend_strength",
+    "category": "momentum"
+  },
+  {
+    "name": "mean_reversion_score",
+    "type": "feature",
+    "formula": "-tanh(z / 2)",
+    "inputs": ["z_score_vs_mean"],
+    "interpretation": "Positive when price is below mean (favor long MR); negative above.",
+    "usage": "quant.feature_engine.mean_reversion_score",
+    "category": "mean_reversion"
+  },
+  {
+    "name": "rolling_mean_returns",
+    "type": "feature",
+    "formula": "mean(r_{t-w:t})",
+    "inputs": ["returns", "window"],
+    "interpretation": "Average recent return; drift / driftless check.",
+    "usage": "quant.feature_engine.rolling_mean; quant.feature_vector",
+    "category": "returns"
+  },
+  {
+    "name": "sample_skewness",
+    "type": "feature",
+    "formula": "n/((n-1)(n-2)) * sum(((x-mu)/s)^3)",
+    "inputs": ["return_window"],
+    "interpretation": "Asymmetry of return distribution; tail risk asymmetry.",
+    "usage": "quant.feature_engine.sample_skewness",
+    "category": "statistics"
+  },
+  {
+    "name": "kurtosis_excess_fisher",
+    "type": "feature",
+    "formula": "E[((x-mu)/s)^4] - 3",
+    "inputs": ["return_window"],
+    "interpretation": "Fat tails vs normal; large |kurt| -> caution on Gaussian assumptions.",
+    "usage": "quant.feature_engine.kurtosis_excess_fisher",
+    "category": "statistics"
+  },
+  {
+    "name": "ewma_volatility",
+    "type": "feature",
+    "formula": "h_t = lambda*h_{t-1} + (1-lambda)*r_{t-1}^2; vol = sqrt(h)*sqrt(AF)",
+    "inputs": ["returns", "lambda", "annualization_factor"],
+    "interpretation": "RiskMetrics-style vol; reacts faster than rolling std.",
+    "usage": "quant.feature_engine.ewma_volatility; quant.feature_vector",
+    "category": "volatility"
+  }
+]
