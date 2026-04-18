@@ -37,7 +37,9 @@ function TradingViewChartImpl({ symbol, theme = "dark", height = 420 }: TradingV
     script.type = "text/javascript";
     script.async = true;
     script.innerHTML = JSON.stringify({
-      autosize: true,
+      autosize: false,
+      width: "100%",
+      height,
       symbol: toTradingViewSymbol(symbol),
       interval: "15",
       timezone: "Etc/UTC",
