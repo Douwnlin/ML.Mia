@@ -246,7 +246,7 @@ export default function Simulator() {
             </div>
           </CardHeader>
           <CardContent className="p-6 pt-0 pb-[100px]">
-            <TradingViewChart symbol={chartSymbol ?? selectedSymbols[0]} height={420} />
+            <TradingViewChart symbol={chartSymbol ?? selectedSymbols[0]} height={620} />
           </CardContent>
         </Card>
       )}
