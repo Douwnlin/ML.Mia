@@ -1,5 +1,6 @@
 import {
   useGetSimulatorOverview,
+  useGetSimulatorPositions,
   useGetWatchlist,
   useRunSimulatorAgent,
   useGetAgentConfig,
@@ -10,7 +11,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Link } from "wouter";
 import {
-  Activity, Play, TrendingDown, TrendingUp, ArrowDownToLine, Send, FlaskConical, X
+  Activity, Play, TrendingDown, TrendingUp, ArrowDownToLine, Send, FlaskConical, Briefcase
 } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
@@ -33,6 +34,7 @@ type ModalType = "withdraw" | "send" | null;
 export default function Simulator() {
   const { toast } = useToast();
   const { data: portfolio, isLoading: portfolioLoading } = useGetSimulatorOverview({ query: { refetchInterval: 30000 } });
+  const { data: positions, isLoading: positionsLoading } = useGetSimulatorPositions({ query: { refetchInterval: 30000 } });
   const { data: watchlist, isLoading: watchlistLoading } = useGetWatchlist({ query: { refetchInterval: 30000 } });
   const { data: config } = useGetAgentConfig();
   const runAgent = useRunSimulatorAgent();
@@ -255,6 +257,91 @@ export default function Simulator() {
         <FlaskConical className="w-3.5 h-3.5 text-violet-400 shrink-0" />
         All trades on this page use simulated paper funds starting at {formatCurrency(100000)}. Market data and signals are live. No real money is at risk.
       </div>
+
+      {/* Current Holdings */}
+      <Card className="border-violet-500/20">
+        <CardHeader className="pb-3">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Briefcase className="w-4 h-4 text-violet-400" />
+              <CardTitle>Current Holdings</CardTitle>
+              <span className="text-xs font-mono font-semibold px-2 py-0.5 rounded border uppercase tracking-wider bg-violet-500/10 text-violet-400 border-violet-500/20">
+                Paper
+              </span>
+            </div>
+            {positions && positions.length > 0 && (
+              <span className="text-sm text-muted-foreground">
+                {positions.length} open position{positions.length !== 1 ? "s" : ""}
+              </span>
+            )}
+          </div>
+        </CardHeader>
+        <CardContent>
+          {positionsLoading ? (
+            <div className="space-y-3">
+              {Array(2).fill(0).map((_, i) => <Skeleton key={i} className="h-16 w-full" />)}
+            </div>
+          ) : !positions || positions.length === 0 ? (
+            <div className="flex flex-col items-center justify-center py-10 text-muted-foreground gap-2">
+              <Briefcase className="w-8 h-8 opacity-20" />
+              <p className="text-sm">No paper positions yet</p>
+              <p className="text-xs">Run the paper agent on any symbol to open a simulated position</p>
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-border text-xs text-muted-foreground uppercase tracking-wider">
+                    <th className="text-left pb-3 font-medium">Symbol</th>
+                    <th className="text-right pb-3 font-medium">Qty</th>
+                    <th className="text-right pb-3 font-medium">Avg Cost</th>
+                    <th className="text-right pb-3 font-medium">Current Price</th>
+                    <th className="text-right pb-3 font-medium">Market Value</th>
+                    <th className="text-right pb-3 font-medium">Unrealized PnL</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {positions.map((pos) => (
+                    <tr key={pos.id} className="hover:bg-violet-500/5 transition-colors">
+                      <td className="py-3">
+                        <span className="font-bold text-foreground">{pos.symbol}</span>
+                      </td>
+                      <td className="text-right py-3 font-mono">{pos.quantity}</td>
+                      <td className="text-right py-3 font-mono text-muted-foreground">{formatCurrency(pos.avgCost)}</td>
+                      <td className="text-right py-3 font-mono">{formatCurrency(pos.currentPrice)}</td>
+                      <td className="text-right py-3 font-mono font-semibold">{formatCurrency(pos.marketValue)}</td>
+                      <td className="text-right py-3">
+                        <div className={`font-mono font-semibold ${pos.unrealizedPnl >= 0 ? "text-emerald-500" : "text-red-500"}`}>
+                          {pos.unrealizedPnl >= 0 ? "+" : ""}{formatCurrency(pos.unrealizedPnl)}
+                        </div>
+                        <div className={`text-xs font-mono ${pos.unrealizedPnlPercent >= 0 ? "text-emerald-500" : "text-red-500"}`}>
+                          {pos.unrealizedPnlPercent >= 0 ? "+" : ""}{pos.unrealizedPnlPercent.toFixed(2)}%
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+                {positions.length > 0 && (
+                  <tfoot>
+                    <tr className="border-t border-border">
+                      <td colSpan={4} className="pt-3 text-xs text-muted-foreground uppercase tracking-wider font-medium">Total</td>
+                      <td className="pt-3 text-right font-mono font-bold">
+                        {formatCurrency(positions.reduce((s, p) => s + p.marketValue, 0))}
+                      </td>
+                      <td className="pt-3 text-right">
+                        <span className={`font-mono font-bold ${positions.reduce((s, p) => s + p.unrealizedPnl, 0) >= 0 ? "text-emerald-500" : "text-red-500"}`}>
+                          {positions.reduce((s, p) => s + p.unrealizedPnl, 0) >= 0 ? "+" : ""}
+                          {formatCurrency(positions.reduce((s, p) => s + p.unrealizedPnl, 0))}
+                        </span>
+                      </td>
+                    </tr>
+                  </tfoot>
+                )}
+              </table>
+            </div>
+          )}
+        </CardContent>
+      </Card>
 
       {/* Withdraw Modal */}
       <Dialog open={modal === "withdraw"} onOpenChange={(o) => !o && setModal(null)}>
