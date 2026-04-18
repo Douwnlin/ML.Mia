@@ -10,7 +10,7 @@ import {
 
 const router = Router();
 
-const PAPER_INITIAL_CASH = 10;
+const PAPER_INITIAL_CASH = 10 / 0.79;
 
 function calcPaperOverview(trades: typeof tradesTable.$inferSelect[], positions: typeof positionsTable.$inferSelect[], securedEarnings: number) {
   let positionValue = 0;

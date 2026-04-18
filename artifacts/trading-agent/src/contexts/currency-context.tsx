@@ -47,9 +47,9 @@ const CurrencyContext = createContext<CurrencyContextValue | null>(null);
 
 export function CurrencyProvider({ children }: { children: ReactNode }) {
   const [currency, setCurrencyState] = useState<CurrencyCode>(() => {
-    if (typeof window === "undefined") return "USD";
+    if (typeof window === "undefined") return "GBP";
     const stored = window.localStorage.getItem(STORAGE_KEY) as CurrencyCode | null;
-    return stored && FALLBACK_RATES[stored] ? stored : "USD";
+    return stored && FALLBACK_RATES[stored] ? stored : "GBP";
   });
 
   const initialCache = (() => {
