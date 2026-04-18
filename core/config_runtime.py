@@ -3,6 +3,8 @@ LIMITS = {
     "confidence_threshold": (0.5, 0.95),
     "cooldown": (60, 1800),
     "max_concurrent_positions": (1, 5),
+    "calibration_error_max": (0.06, 0.55),
+    "calibration_error_min_bucket_n": (5, 80),
 }
 
 
@@ -59,6 +61,28 @@ def default_runtime_config() -> dict:
         "rl_shadow_mode": False,
         "rl_execution_min_stability": 0.85,
         "rl_execution_max_drawdown": 0.15,
+        # Block entries when |confidence − bucket_win_rate| exceeds this (bucket must have min samples).
+        "calibration_error_block_enabled": True,
+        "calibration_error_max": 0.22,
+        "calibration_error_min_bucket_n": 12,
+        # Dynamic strategy registry + selector (core/strategy_selector_engine.py)
+        "dynamic_strategy_enabled": True,
+        "strategy_lock_min_trades": 3,
+        "strategy_lock_dd_unlock": 0.025,
+        "strategy_score_floor": 0.12,
+        "strategy_recent_wr_cutoff": 0.38,
+        "strategy_min_exec_confidence": 0.12,
+        "strategy_adapt_wr_floor": 0.34,
+        "strategy_adapt_min_trades": 10,
+        "disabled_strategies": [],
+        # Multi-strategy blend + forward regime + capital allocator
+        "regime_predict_enabled": True,
+        "strategy_blending_enabled": True,
+        "blend_top_k": 3,
+        "blend_disagreement_threshold": 1.0,
+        "blend_opposing_signal_threshold": 0.18,
+        "strategy_allocator_enabled": True,
+        "regime_mismatch_size_factor": 0.88,
     }
 
 
@@ -122,4 +146,32 @@ def clamp_runtime_config(config: dict) -> dict:
     out["rl_shadow_mode"] = bool(out.get("rl_shadow_mode", False))
     out["rl_execution_min_stability"] = float(min(max(float(out.get("rl_execution_min_stability", 0.85)), 0.0), 1.0))
     out["rl_execution_max_drawdown"] = float(min(max(float(out.get("rl_execution_max_drawdown", 0.15)), 0.0), 0.5))
+    out["calibration_error_block_enabled"] = bool(out.get("calibration_error_block_enabled", True))
+    lo, hi = LIMITS["calibration_error_max"]
+    out["calibration_error_max"] = float(min(max(float(out.get("calibration_error_max", 0.22)), lo), hi))
+    lo_n, hi_n = LIMITS["calibration_error_min_bucket_n"]
+    out["calibration_error_min_bucket_n"] = int(min(max(int(out.get("calibration_error_min_bucket_n", 12)), lo_n), hi_n))
+    out["dynamic_strategy_enabled"] = bool(out.get("dynamic_strategy_enabled", True))
+    out["strategy_lock_min_trades"] = int(min(max(int(out.get("strategy_lock_min_trades", 3)), 1), 50))
+    out["strategy_lock_dd_unlock"] = float(min(max(float(out.get("strategy_lock_dd_unlock", 0.025)), 0.005), 0.2))
+    out["strategy_score_floor"] = float(min(max(float(out.get("strategy_score_floor", 0.12)), 0.02), 0.5))
+    out["strategy_recent_wr_cutoff"] = float(min(max(float(out.get("strategy_recent_wr_cutoff", 0.38)), 0.15), 0.65))
+    out["strategy_min_exec_confidence"] = float(min(max(float(out.get("strategy_min_exec_confidence", 0.12)), 0.0), 0.5))
+    out["strategy_adapt_wr_floor"] = float(min(max(float(out.get("strategy_adapt_wr_floor", 0.34)), 0.15), 0.55))
+    out["strategy_adapt_min_trades"] = int(min(max(int(out.get("strategy_adapt_min_trades", 10)), 3), 200))
+    _ds = out.get("disabled_strategies")
+    out["disabled_strategies"] = [str(x).lower() for x in _ds] if isinstance(_ds, list) else []
+    out["regime_predict_enabled"] = bool(out.get("regime_predict_enabled", True))
+    out["strategy_blending_enabled"] = bool(out.get("strategy_blending_enabled", True))
+    out["blend_top_k"] = int(min(max(int(out.get("blend_top_k", 3)), 1), 5))
+    out["blend_disagreement_threshold"] = float(
+        min(max(float(out.get("blend_disagreement_threshold", 1.0)), 0.4), 2.0)
+    )
+    out["blend_opposing_signal_threshold"] = float(
+        min(max(float(out.get("blend_opposing_signal_threshold", 0.18)), 0.08), 0.55)
+    )
+    out["strategy_allocator_enabled"] = bool(out.get("strategy_allocator_enabled", True))
+    out["regime_mismatch_size_factor"] = float(
+        min(max(float(out.get("regime_mismatch_size_factor", 0.88)), 0.35), 1.0)
+    )
     return out

@@ -53,6 +53,20 @@ def score(pnls: list[float]) -> float:
     return float(base * (0.62 + 0.38 * prob_boost))
 
 
+def _feature_importance_scale() -> float:
+    """Up-weight meta scores when learned feature importance is high (self-evaluating stack)."""
+    try:
+        from core.feature_importance import ranked_features
+
+        r = ranked_features()
+        if len(r) < 3:
+            return 1.0
+        avg_imp = sum(float(x.get("importance", 0.0)) for x in r) / len(r)
+        return float(0.86 + 0.28 * max(0.0, min(1.0, avg_imp)))
+    except Exception:
+        return 1.0
+
+
 @traced("meta_engine.evaluate")
 def evaluate(symbol: str | None = None, min_samples: int = MIN_SAMPLES) -> dict:
     memory = load_memory(symbol=symbol, limit=4000)
@@ -65,6 +79,7 @@ def evaluate(symbol: str | None = None, min_samples: int = MIN_SAMPLES) -> dict:
             continue
         stats[scenario][strategy].append(pnl)
 
+    imp_scale = _feature_importance_scale()
     results = {}
     for scenario, by_strategy in stats.items():
         results[scenario] = {}
@@ -72,7 +87,7 @@ def evaluate(symbol: str | None = None, min_samples: int = MIN_SAMPLES) -> dict:
             if len(pnl_list) < int(min_samples):
                 continue
             results[scenario][strategy] = {
-                "score": score(pnl_list),
+                "score": score(pnl_list) * imp_scale,
                 "avg": weighted_avg(pnl_list),
                 "trades": len(pnl_list),
             }

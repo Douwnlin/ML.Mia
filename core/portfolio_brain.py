@@ -58,7 +58,7 @@ class PortfolioBrain:
             return 0
 
     # ---------- POSITION SIZING ----------
-    def size_position(self, equity, max_exposure, confidence, open_positions):
+    def size_position(self, equity, max_exposure, confidence, open_positions, capital_multiplier: float = 1.0):
         if confidence < self.min_confidence:
             return 0
 
@@ -67,8 +67,9 @@ class PortfolioBrain:
         if remaining <= 0:
             return 0
 
-        # Confidence-weighted sizing
-        size = equity * (confidence * 0.02)
+        # Confidence-weighted sizing × multi-strategy capital allocator
+        cm = float(max(0.2, min(1.35, capital_multiplier)))
+        size = equity * (confidence * 0.02) * cm
 
         return float(min(size, remaining))
 

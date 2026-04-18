@@ -28,6 +28,13 @@ FUNCTION_PROFILES: dict[str, FunctionProfile] = {
     "apply_multi_tf_to_ensemble": {"expected_frequency": "continuous", "idle_allowed": False},
     "meta_engine.evaluate": {"expected_frequency": "continuous", "idle_allowed": False},
     "ensemble_engine.combine": {"expected_frequency": "continuous", "idle_allowed": False},
+    "regime_engine.classify": {"expected_frequency": "continuous", "idle_allowed": False},
+    "risk_scoring.risk_weighted_decision": {"expected_frequency": "continuous", "idle_allowed": False},
+    "strategy_selector_engine.select": {"expected_frequency": "continuous", "idle_allowed": False},
+    "strategy_performance_tracker.record": {"expected_frequency": "per_trade", "idle_allowed": True},
+    "regime_predictor.predict": {"expected_frequency": "continuous", "idle_allowed": False},
+    "strategy_blender.blend": {"expected_frequency": "continuous", "idle_allowed": False},
+    "strategy_allocator.allocate": {"expected_frequency": "continuous", "idle_allowed": False},
     # Execution — only when a routed order path runs
     "ExecutionRouter.execute": {"expected_frequency": "per_trade", "idle_allowed": True},
     "OrderManager.submit_order": {"expected_frequency": "per_trade", "idle_allowed": True},

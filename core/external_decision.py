@@ -20,6 +20,9 @@ from quant.signal_engine import (
     momentum_signal,
     volatility_regime_signal,
 )
+from core.confidence_calibrator import calibrate as calibrate_confidence
+from core.regime_engine import classify_regime_from_features
+from core.risk_scoring import risk_weighted_decision
 
 logger = logging.getLogger(__name__)
 
@@ -243,16 +246,60 @@ def compute_external_decision(payload: dict[str, Any]) -> dict[str, Any]:
             score += 0.1
             reasoning.append("RSI oversold vs sell signal -> dampen conviction.")
 
-        if score > 0.2:
-            signal = "BUY"
-        elif score < -0.2:
-            signal = "SELL"
+        if has_returns_core and fv is not None:
+            regime_pack = classify_regime_from_features(
+                float(fv.get("volatility", 0.0) or 0.0),
+                float(fv.get("trend_strength", 0.0) or 0.0),
+                float(fv.get("z_score", 0.0) or 0.0),
+            )
+            reasoning.append(
+                f"MIA regime: {regime_pack['regime']} (conf={float(regime_pack['confidence']):.2f})."
+            )
+            conf_pre = _clamp01(abs(score) * 1.15 + 0.12)
+            vol_r = max(abs(float(fv.get("volatility", 0.0) or 0.0)), 1e-6)
+            dd_r = max(abs(float(fv.get("drawdown", 0.0) or 0.0)), 1e-4)
+            pseudo = {
+                "final_signal": float(score),
+                "confidence": conf_pre,
+                "action": "WAIT",
+                "disagreement": False,
+                "dominant_strategy": "TREND",
+                "thresholds": {},
+            }
+            r_en = risk_weighted_decision(
+                pseudo,
+                expected_return=float(score),
+                confidence=conf_pre,
+                volatility=vol_r,
+                drawdown_risk=dd_r,
+                sharpe=float(fv.get("sharpe", 0.0) or 0.0),
+                regime=str(regime_pack.get("regime", "TREND")),
+                drawdown_delta=0.0,
+            )
+            act = str(r_en.get("action", "WAIT")).upper()
+            if act == "BUY":
+                signal = "BUY"
+            elif act == "SELL":
+                signal = "SELL"
+            else:
+                signal = "HOLD"
+            cal = calibrate_confidence(float(r_en.get("confidence", conf_pre) or conf_pre))
+            confidence = _clamp01(float(cal.get("calibrated", conf_pre)))
+            reasoning.append(
+                f"Risk-weighted score {float(r_en.get('risk_adjusted_score', 0.0)):.3f}; "
+                f"calibrated conf {confidence:.2f} (raw {float(cal.get('raw', confidence)):.2f})."
+            )
         else:
-            signal = "HOLD"
+            if score > 0.2:
+                signal = "BUY"
+            elif score < -0.2:
+                signal = "SELL"
+            else:
+                signal = "HOLD"
 
-        confidence = _clamp01(abs(score) * 1.15 + 0.12)
-        if signal == "HOLD":
-            confidence = _clamp01(max(0.15, confidence * 0.65))
+            confidence = _clamp01(abs(score) * 1.15 + 0.12)
+            if signal == "HOLD":
+                confidence = _clamp01(max(0.15, confidence * 0.65))
 
         filters = {"correlation_block": False, "risk_block": False}
         explained = explain_trade(

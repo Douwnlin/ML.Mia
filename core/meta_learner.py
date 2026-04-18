@@ -60,12 +60,26 @@ def extract_features(df) -> dict[str, float]:
 
     volat = _clamp(float(latest.get("volatility", 0.0) or 0.0) * 80.0, -1.0, 1.0)
 
+    z_score = 0.0
+    if len(close) > 30:
+        try:
+            from quant.feature_engine import returns_from_closes, z_score_last
+
+            xs = [float(x) for x in close.tail(120).tolist() if x is not None]
+            rets = returns_from_closes(xs, log_returns=True)
+            if len(rets) > 5:
+                z_raw = z_score_last(rets, window=min(19, len(rets) - 1))
+                z_score = _clamp(float(z_raw) / 3.0, -1.0, 1.0)
+        except Exception:
+            z_score = 0.0
+
     return {
         "momentum": momentum,
         "trend": trend,
         "volume": volume,
         "rsi": rsi,
         "volatility": volat,
+        "z_score": z_score,
     }
 
 

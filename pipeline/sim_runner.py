@@ -58,6 +58,31 @@ from core.alerts import AlertSystem
 from core.anomaly_engine import detect_anomalies
 from core.logger import log_event
 from core.meta_engine import select_strategy, strategy_snapshot
+from core.regime_engine import (
+    classify_regime,
+    position_size_multiplier,
+    regime_mr_bias,
+    regime_momentum_bias,
+)
+from core.feature_importance import (
+    blend_meta_weights,
+    record_trade_outcome,
+    snapshot as feature_importance_snapshot,
+)
+from core.confidence_calibrator import (
+    apply_to_ensemble_confidence,
+    observe as calibrator_observe,
+    should_reject_for_calibration_error,
+    snapshot as calibrator_snapshot,
+)
+from core.risk_scoring import risk_weighted_decision
+from core.strategy_performance_tracker import record_trade_result as dynamic_strategy_record_trade
+from core.strategy_performance_tracker import snapshot_all as dynamic_strategy_perf_snapshot
+from core.strategy_registry import legacy_allocation_key
+from core.strategy_selector_engine import note_strategy_entry_executed, select_strategies_for_ensemble
+from core.regime_predictor import predict_forward_regime
+from core.strategy_blender import blend_top_strategies
+from core.strategy_allocator import blended_position_multiplier, compute_capital_allocation
 from core.meta_allocator import compute_allocations
 from core.performance_alerts import check_performance
 from core.response_memory import best_response_summary, get_best_response
@@ -119,6 +144,21 @@ from strategies.strategy_selector import StrategySelector
 
 def _now():
     return datetime.now(timezone.utc).isoformat()
+
+
+def _quick_bar_sharpe(df) -> float:
+    try:
+        from quant.feature_engine import returns_from_closes, sharpe_ratio
+
+        close = df["close"].astype(float).tail(120).tolist()
+        xs = [float(x) for x in close]
+        rets = returns_from_closes(xs, log_returns=True)
+        if len(rets) < 15:
+            return 0.0
+        n = float(len(rets))
+        return float(sharpe_ratio(rets, annualization_factor=n**0.5, rf_per_period=0.0))
+    except Exception:
+        return 0.0
 
 
 def _build_open_positions_snapshot(positions: dict, price_data: dict) -> list[dict]:
@@ -233,10 +273,12 @@ def run_sim_loop(poll_seconds=20):
     last_exchange_sync_ts = 0.0
     exchange_sync_snapshot = {}
     last_pnl_total = 0.0
+    prev_iter_drawdown = 0.0
     alert_last_sent_ts: dict[str, float] = {}
     last_failsafe_trigger_ts = 0.0
     last_failsafe_errors_clear_nonce: int | None = None
     last_confidence_block_ts: dict[str, float] = {}
+    _dynamic_strategy_locks: dict[str, Any] = {}
 
     def sync_failsafe_clear_nonce(state: dict) -> None:
         """Apply user/UI clears immediately; must run again before persist so we don't overwrite DB mid-tick."""
@@ -349,6 +391,7 @@ def run_sim_loop(poll_seconds=20):
         cw = float(runtime_config.get("cumulative_withdrawals", 0) or 0)
         risk_nav = float(equity + gain_pot + cw)
         drawdown = dd_manager.update(risk_nav)
+        drawdown_delta_risk = max(0.0, float(drawdown) - float(prev_iter_drawdown))
         dd_mode = dd_manager.get_mode(drawdown)
         recovery_engine.update(risk_nav)
         recovery_drawdown = recovery_engine.drawdown()
@@ -581,33 +624,146 @@ def run_sim_loop(poll_seconds=20):
                 continue
             structure_conf_mult = 1.0
             df, scenario, conf = prepared[symbol]
-            strategy_allocations = compute_allocations(symbol=symbol, scenario=scenario, strategies=["TREND", "MR"])
-            selected_strategy = select_strategy(symbol=symbol, scenario=scenario).upper()
-            raw_votes = []
-            for strategy_name in ["TREND", "MR"]:
-                sig_obj = selector.select_by_name(strategy_name, df)
-                standardized = standardize_signal(
-                    strategy_name=strategy_name,
-                    side=(sig_obj.side if sig_obj else None),
-                    confidence=(sig_obj.confidence if sig_obj else 0.0),
+            latest = df.iloc[-1]
+            ts_raw = latest["timestamp"]
+            ck = ts_raw.isoformat() if hasattr(ts_raw, "isoformat") else str(ts_raw)
+            price = float(latest["close"])
+            volatility = float(latest.get("volatility", 0.0) or 0.0) if latest.get("volatility") is not None else 0.0
+            candle_volume = float(latest.get("volume", 0.0)) if latest.get("volume") is not None else 0.0
+            candle_volume_notional = max(price * max(candle_volume, 0.0), 1e-12)
+            regime_info = classify_regime(df)
+            mia_regime = str(regime_info.get("regime", "TREND"))
+            dyn_meta: dict[str, Any] = {}
+            features = extract_features(df)
+            if bool(runtime_config.get("regime_predict_enabled", True)):
+                forward_regime = predict_forward_regime(df, features)
+            else:
+                forward_regime = {
+                    "predicted_regime": mia_regime,
+                    "confidence": 0.25,
+                    "details": {},
+                    "reasoning": ["regime_predict_enabled false"],
+                }
+            bar_sharpe = _quick_bar_sharpe(df)
+            strategy_capital_mult = 1.0
+            raw_votes: list = []
+            if bool(runtime_config.get("dynamic_strategy_enabled", True)):
+                dv, dm = select_strategies_for_ensemble(
+                    df=df,
+                    features=features,
+                    scenario=str(scenario),
+                    mia_regime=mia_regime,
+                    symbol=symbol,
+                    lock_state=_dynamic_strategy_locks,
+                    runtime_config=runtime_config,
+                    wr_global=wr_global,
+                    drawdown_delta=float(drawdown_delta_risk),
+                    predicted_regime=str(forward_regime.get("predicted_regime") or mia_regime),
+                    regime_predict_confidence=float(forward_regime.get("confidence") or 0.0),
                 )
-                standardized.performance_weight = float(strategy_allocations.get(strategy_name, 0.5))
-                raw_votes.append(standardized)
+                dyn_meta = dm
+                raw_votes = list(dv)
+            if not raw_votes:
+                dyn_meta = dict(dyn_meta or {})
+                dyn_meta["fallback_legacy"] = True
+                strategy_allocations = compute_allocations(symbol=symbol, scenario=scenario, strategies=["TREND", "MR"])
+                selected_strategy = select_strategy(symbol=symbol, scenario=scenario).upper()
+                raw_votes = []
+                for strategy_name in ["TREND", "MR"]:
+                    sig_obj = selector.select_by_name(strategy_name, df)
+                    standardized = standardize_signal(
+                        strategy_name=strategy_name,
+                        side=(sig_obj.side if sig_obj else None),
+                        confidence=(sig_obj.confidence if sig_obj else 0.0),
+                    )
+                    w0 = float(strategy_allocations.get(strategy_name, 0.5))
+                    if strategy_name == "TREND":
+                        w0 *= regime_momentum_bias(mia_regime)
+                    else:
+                        w0 *= regime_mr_bias(mia_regime)
+                    standardized.performance_weight = w0
+                    raw_votes.append(standardized)
+            else:
+                strategy_allocations = compute_allocations(symbol=symbol, scenario=scenario, strategies=["TREND", "MR"])
+                selected_strategy = select_strategy(symbol=symbol, scenario=scenario).upper()
+            if (
+                raw_votes
+                and dyn_meta.get("dynamic")
+                and bool(runtime_config.get("strategy_blending_enabled", True))
+            ):
+                _bs = dyn_meta.get("raw_scores") or {}
+                if not _bs:
+                    _bs = {k: float(v) * 100.0 for k, v in (dyn_meta.get("scores") or {}).items()}
+                _br = blend_top_strategies(
+                    raw_votes,
+                    _bs,
+                    top_k=int(runtime_config.get("blend_top_k", 3)),
+                    signal_disagreement=float(runtime_config.get("blend_disagreement_threshold", 1.0)),
+                    opposing_signal_threshold=float(runtime_config.get("blend_opposing_signal_threshold", 0.18)),
+                )
+                raw_votes = list(_br.votes)
+                dyn_meta["blend"] = _br.meta
+            if (
+                dyn_meta.get("blend")
+                and dyn_meta["blend"].get("strategies_used")
+                and not dyn_meta.get("fallback_legacy")
+                and bool(runtime_config.get("strategy_allocator_enabled", True))
+            ):
+                try:
+                    _alloc = compute_capital_allocation(
+                        list(dyn_meta["blend"]["strategies_used"]),
+                        dyn_meta.get("strategy_confidences") or {},
+                        current_regime=mia_regime,
+                        predicted_regime=str(forward_regime.get("predicted_regime") or mia_regime),
+                        predict_confidence=float(forward_regime.get("confidence") or 0.0),
+                        bar_sharpe=bar_sharpe,
+                        blend_weights=dyn_meta["blend"].get("capital_weights"),
+                    )
+                    strategy_capital_mult = blended_position_multiplier(
+                        _alloc,
+                        dyn_meta["blend"].get("capital_weights"),
+                    )
+                    dyn_meta["capital_allocation"] = _alloc
+                except Exception:
+                    strategy_capital_mult = 1.0
+            if (
+                str(forward_regime.get("predicted_regime") or "") != str(mia_regime)
+                and float(forward_regime.get("confidence") or 0.0) > 0.52
+            ):
+                strategy_capital_mult *= float(runtime_config.get("regime_mismatch_size_factor", 0.88))
             cal = dict(ensemble_calibration_engine.thresholds())
             if str(execution_mode).upper() == "SIM":
                 cal["buy_threshold"] = min(float(cal.get("buy_threshold", 0.18)), 0.11)
                 cal["sell_threshold"] = max(float(cal.get("sell_threshold", -0.14)), -0.09)
-            ensemble = combine_ensemble(raw_votes, scenario=scenario, calibration=cal)
+            ensemble = combine_ensemble(raw_votes, scenario=scenario, calibration=cal, market_regime=mia_regime)
             align = dual_timeframe_alignment(symbol, df, engine)
             ensemble = apply_alignment_to_ensemble(ensemble, align)
-            features = extract_features(df)
             mw = runtime_config.get("meta_weights")
             if not isinstance(mw, dict):
                 mw = default_meta_weights()
-            ensemble = apply_meta_to_ensemble(ensemble, features, mw, wr_global)
+            mw_use = blend_meta_weights(mw)
+            ensemble = apply_meta_to_ensemble(ensemble, features, mw_use, wr_global)
+            ensemble = apply_to_ensemble_confidence(ensemble)
             md = mtf_decisions.get(symbol)
             if md is not None:
                 ensemble = apply_multi_tf_to_ensemble(ensemble, md)
+            ensemble = risk_weighted_decision(
+                ensemble,
+                expected_return=float(ensemble.get("final_signal", 0.0) or 0.0),
+                confidence=float(ensemble.get("confidence", 0.0) or 0.0),
+                volatility=max(volatility, 1e-6),
+                drawdown_risk=max(float(drawdown), 1e-6),
+                sharpe=bar_sharpe,
+                regime=mia_regime,
+                drawdown_delta=float(drawdown_delta_risk),
+            )
+            if dyn_meta.get("blend", {}).get("disagreement_no_trade"):
+                ensemble = dict(ensemble)
+                ensemble["action"] = "WAIT"
+                ensemble["final_signal"] = 0.0
+                ensemble["confidence"] = min(float(ensemble.get("confidence", 0.0) or 0.0), 0.08)
+                ensemble["risk_adjusted_score"] = 0.0
+                ensemble["disagreement_filter"] = True
             raw_action = str(ensemble.get("action", "WAIT")).upper()
             pos_gate = positions.get(symbol)
             # Long-only book: SELL with no open position must not open a short — execution + UI treat as WAIT.
@@ -616,7 +772,11 @@ def run_sim_loop(poll_seconds=20):
             else:
                 sig_side = "long" if raw_action == "BUY" else "short" if raw_action == "SELL" else None
             effective_action = "WAIT" if (pos_gate is None and raw_action == "SELL") else raw_action
-            selected_for_signal = str(ensemble.get("dominant_strategy") or selected_strategy).upper()
+            dom_ens = str(ensemble.get("dominant_strategy") or selected_strategy or "TREND").upper()
+            selected_for_signal = legacy_allocation_key(
+                str(dyn_meta.get("strategy") or "") if dyn_meta.get("dynamic") else None,
+                dom_ens,
+            )
             selected_weight = float(strategy_allocations.get(selected_for_signal, 0.5))
             ensemble_conf = float(ensemble.get("confidence", 0.0) or 0.0)
             market_regime = detect_market_regime(df, volatility)
@@ -677,6 +837,14 @@ def run_sim_loop(poll_seconds=20):
                 },
                 "entry_agent": entry_decision,
                 "entry_risk_masked": entry_masked,
+                "mia_regime": regime_info,
+                "forward_regime": forward_regime,
+                "strategy_capital_multiplier": float(strategy_capital_mult),
+                "disagreement_filter": bool(ensemble.get("disagreement_filter", False)),
+                "dynamic_strategy": dyn_meta,
+                "dynamic_strategy_performance": dynamic_strategy_perf_snapshot(),
+                "risk_adjusted_score": float(ensemble.get("risk_adjusted_score", 0.0) or 0.0),
+                "confidence_calibration": ensemble.get("confidence_calibration"),
                 "signals": [
                     {
                         "strategy": vote.strategy,
@@ -687,14 +855,6 @@ def run_sim_loop(poll_seconds=20):
                     for vote in raw_votes
                 ],
             }
-
-            latest = df.iloc[-1]
-            ts_raw = latest["timestamp"]
-            ck = ts_raw.isoformat() if hasattr(ts_raw, "isoformat") else str(ts_raw)
-            price = float(latest["close"])
-            volatility = float(latest.get("volatility", 0.0)) if latest.get("volatility") is not None else 0.0
-            candle_volume = float(latest.get("volume", 0.0)) if latest.get("volume") is not None else 0.0
-            candle_volume_notional = max(price * max(candle_volume, 0.0), 1e-12)
 
             log_step(
                 {
@@ -851,6 +1011,33 @@ def run_sim_loop(poll_seconds=20):
                 conf = max(0.0, min(1.0, (conf + ensemble_conf) / 2.0))
                 conf *= float(structure_conf_mult)
                 conf = max(0.0, min(1.0, conf))
+                if bool(runtime_config.get("calibration_error_block_enabled", True)):
+                    _cmax = float(runtime_config.get("calibration_error_max", 0.22))
+                    _cmin_n = int(runtime_config.get("calibration_error_min_bucket_n", 12))
+                    rej_cal, cal_gate = should_reject_for_calibration_error(
+                        conf, _cmax, min_samples=_cmin_n
+                    )
+                    if rej_cal:
+                        _cb_key = f"calibration_err:{symbol}:{cal_gate.get('bucket_index')}"
+                        _tnow = time.time()
+                        if (_tnow - float(last_confidence_block_ts.get(_cb_key, 0.0))) >= 120.0:
+                            last_confidence_block_ts[_cb_key] = _tnow
+                            log_step(
+                                {
+                                    "time": _now(),
+                                    "symbol": symbol,
+                                    "price": price,
+                                    "scenario": scenario,
+                                    "strategy": strat,
+                                    "action": "BLOCK",
+                                    "reason": (
+                                        f"Calibration error {float(cal_gate.get('error', 0.0)):.2f} "
+                                        f"> {_cmax:.2f} (raw={float(cal_gate.get('raw', conf)):.2f} "
+                                        f"win_rate={cal_gate.get('bucket_win_rate')}, n={cal_gate.get('bucket_n')})"
+                                    ),
+                                }
+                            )
+                        continue
                 confidence_threshold = dynamic_conf_floor
                 recovery_size_mult = 1.0
                 if recovery_mode == "CAUTIOUS":
@@ -906,7 +1093,8 @@ def run_sim_loop(poll_seconds=20):
                     equity,
                     max_exposure,
                     conf,
-                    positions
+                    positions,
+                    capital_multiplier=float(strategy_capital_mult),
                 )
                 if base_size <= 0:
                     log_step({"time": _now(), "symbol": symbol, "price": price, "scenario": scenario, "strategy": strat, "action": "BLOCK", "reason": "Base size <= 0"})
@@ -925,6 +1113,7 @@ def run_sim_loop(poll_seconds=20):
                 elif dd_mode == "CRITICAL":
                     size_usd *= 0.25
                 size_usd *= recovery_size_mult
+                size_usd *= position_size_multiplier(mia_regime)
                 # News sentiment sizing penalty
                 if market_sentiment == "RISK_OFF":
                     size_usd *= 0.7
@@ -1087,7 +1276,10 @@ def run_sim_loop(poll_seconds=20):
                     "highest_price": round2(_fp_open) if _mgmt_on and _is_long else None,
                     "opened_at_unix": time.time(),
                     "min_unrealized_pnl_usd": 0.0,
+                    "registry_strategy": (str(dyn_meta.get("strategy")) if dyn_meta.get("dynamic") else None),
+                    "entry_mia_regime": str(mia_regime),
                 }
+                note_strategy_entry_executed(symbol, _dynamic_strategy_locks)
                 log_step(
                     {
                         "time": _now(),
@@ -1477,6 +1669,16 @@ def run_sim_loop(poll_seconds=20):
                         }
                     )
                 insert_sim_trade(trade)
+                _reg_st = pos.get("registry_strategy")
+                if _reg_st:
+                    try:
+                        dynamic_strategy_record_trade(
+                            str(_reg_st),
+                            str(pos.get("entry_mia_regime") or "TREND"),
+                            float(pnl),
+                        )
+                    except Exception:
+                        pass
                 runtime_config = append_rl_trade_return(
                     runtime_config,
                     float(pnl),
@@ -1642,6 +1844,9 @@ def run_sim_loop(poll_seconds=20):
         ensemble_snapshot = dict(latest_ensemble_by_symbol.get(primary_symbol, {}))
         ensemble_snapshot["calibration"] = ensemble_calibration_engine.snapshot()
         ensemble_snapshot["meta_weights"] = runtime_config.get("meta_weights") or default_meta_weights()
+        ensemble_snapshot["meta_weights_blended"] = blend_meta_weights(runtime_config.get("meta_weights"))
+        ensemble_snapshot["feature_importance"] = feature_importance_snapshot()
+        ensemble_snapshot["confidence_calibrator"] = calibrator_snapshot()
         auto_response_snapshot = {
             "active": bool(
                 (not bool(runtime_config.get("trading_enabled", True)))
@@ -1755,6 +1960,7 @@ def run_sim_loop(poll_seconds=20):
                 peak_equity=dd_manager.peak_equity,
                 **_persist_common,
             )
+        prev_iter_drawdown = float(drawdown)
         time.sleep(poll_seconds)
 
 

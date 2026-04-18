@@ -4,29 +4,22 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
+from core.regime_engine import classify_regime
+
 Regime = Literal["TREND", "RANGE", "HIGH_VOL"]
 
 
 def detect_market_regime(df: Any, bar_volatility: float) -> Regime:
     """
-    HIGH_VOL: elevated recent volatility.
-    RANGE: flat price action (low absolute momentum).
-    TREND: default directional environment.
+    Delegates to core.regime_engine (trend strength, MA slope, z dispersion) with a
+    hard HIGH_VOL override from bar volatility.
     """
     bv = abs(float(bar_volatility))
-    if bv > 0.025:
+    if bv > 0.028:
         return "HIGH_VOL"
-    if df is None or len(df) < 25:
-        return "TREND"
-    close = df["close"].astype(float)
-    c0 = float(close.iloc[-1])
-    c20 = float(close.iloc[-20])
-    if abs(c20) > 1e-12:
-        mom = abs(c0 / c20 - 1.0)
-    else:
-        mom = 0.0
-    if mom < 0.004:
-        return "RANGE"
+    label = str(classify_regime(df).get("regime", "TREND")).upper()
+    if label in ("TREND", "RANGE", "HIGH_VOL"):
+        return label  # type: ignore[return-value]
     return "TREND"
 
 
