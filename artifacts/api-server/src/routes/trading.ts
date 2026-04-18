@@ -120,7 +120,7 @@ router.post("/run", async (req, res) => {
   }
 
   const maxPos = config?.maxPositionSize || 10000;
-  const quantity = reqQty ?? Math.max(1, Math.floor((maxPos * confidence) / price));
+  let quantity = reqQty ?? Math.max(1, Math.floor((maxPos * confidence) / price));
 
   let pnl: number | null = null;
   let effectiveSignal: "BUY" | "SELL" | "HOLD" = signal;
@@ -136,21 +136,24 @@ router.post("/run", async (req, res) => {
       reasoning = [`No open ${symbol} position to sell — skipping`, ...reasoning];
     }
   } else if (signal === "BUY") {
+    const MAX_QTY_PER_SYMBOL = 10;
     const existing = await db.select().from(positionsTable)
       .where(and(eq(positionsTable.symbol, symbol), eq(positionsTable.mode, "live")));
-    const currentValue = existing[0] ? existing[0].quantity * price : 0;
-    if (existing[0] && currentValue >= maxPos) {
+    const currentQty = existing[0]?.quantity ?? 0;
+    if (currentQty >= MAX_QTY_PER_SYMBOL) {
       effectiveSignal = "HOLD";
-      reasoning = [`Position cap reached for ${symbol}: holding $${currentValue.toFixed(2)} ≥ max $${maxPos.toFixed(2)} — no further BUYs`, ...reasoning];
-    } else if (existing[0]) {
-      const remainingRoom = Math.max(0, maxPos - currentValue);
-      const cappedQty = Math.max(1, Math.min(quantity, Math.floor(remainingRoom / price)));
-      const totalQty = existing[0].quantity + cappedQty;
-      const avgCost = (existing[0].quantity * existing[0].avgCost + cappedQty * price) / totalQty;
-      await db.update(positionsTable).set({ quantity: totalQty, avgCost })
-        .where(and(eq(positionsTable.symbol, symbol), eq(positionsTable.mode, "live")));
+      reasoning = [`Position cap reached for ${symbol}: holding ${currentQty} ≥ max ${MAX_QTY_PER_SYMBOL} units — no further BUYs`, ...reasoning];
     } else {
-      await db.insert(positionsTable).values({ symbol, quantity, avgCost: price, mode: "live" });
+      const cappedQty = Math.min(quantity, MAX_QTY_PER_SYMBOL - currentQty);
+      quantity = cappedQty;
+      if (existing[0]) {
+        const totalQty = existing[0].quantity + cappedQty;
+        const avgCost = (existing[0].quantity * existing[0].avgCost + cappedQty * price) / totalQty;
+        await db.update(positionsTable).set({ quantity: totalQty, avgCost })
+          .where(and(eq(positionsTable.symbol, symbol), eq(positionsTable.mode, "live")));
+      } else {
+        await db.insert(positionsTable).values({ symbol, quantity: cappedQty, avgCost: price, mode: "live" });
+      }
     }
   }
 
@@ -276,7 +279,7 @@ router.post("/run-all", async (req, res) => {
       ({ signal, confidence, reasoning } = generateTradingSignal(symbol, strategy, indicators, price));
     }
 
-    const quantity = Math.max(1, Math.floor((maxPos * confidence) / price));
+    let quantity = Math.max(1, Math.floor((maxPos * confidence) / price));
     let pnl: number | null = null;
     let effectiveSignal: "BUY" | "SELL" | "HOLD" = signal;
     if (signal === "SELL") {
@@ -291,21 +294,24 @@ router.post("/run-all", async (req, res) => {
         reasoning = [`No open ${symbol} position to sell — skipping`, ...reasoning];
       }
     } else if (signal === "BUY") {
+      const MAX_QTY_PER_SYMBOL = 10;
       const existing = await db.select().from(positionsTable)
         .where(and(eq(positionsTable.symbol, symbol), eq(positionsTable.mode, "live")));
-      const currentValue = existing[0] ? existing[0].quantity * price : 0;
-      if (existing[0] && currentValue >= maxPos) {
+      const currentQty = existing[0]?.quantity ?? 0;
+      if (currentQty >= MAX_QTY_PER_SYMBOL) {
         effectiveSignal = "HOLD";
-        reasoning = [`Position cap reached for ${symbol}: holding $${currentValue.toFixed(2)} ≥ max $${maxPos.toFixed(2)} — no further BUYs`, ...reasoning];
-      } else if (existing[0]) {
-        const remainingRoom = Math.max(0, maxPos - currentValue);
-        const cappedQty = Math.max(1, Math.min(quantity, Math.floor(remainingRoom / price)));
-        const totalQty = existing[0].quantity + cappedQty;
-        const avgCost = (existing[0].quantity * existing[0].avgCost + cappedQty * price) / totalQty;
-        await db.update(positionsTable).set({ quantity: totalQty, avgCost })
-          .where(and(eq(positionsTable.symbol, symbol), eq(positionsTable.mode, "live")));
+        reasoning = [`Position cap reached for ${symbol}: holding ${currentQty} ≥ max ${MAX_QTY_PER_SYMBOL} units — no further BUYs`, ...reasoning];
       } else {
-        await db.insert(positionsTable).values({ symbol, quantity, avgCost: price, mode: "live" });
+        const cappedQty = Math.min(quantity, MAX_QTY_PER_SYMBOL - currentQty);
+        quantity = cappedQty;
+        if (existing[0]) {
+          const totalQty = existing[0].quantity + cappedQty;
+          const avgCost = (existing[0].quantity * existing[0].avgCost + cappedQty * price) / totalQty;
+          await db.update(positionsTable).set({ quantity: totalQty, avgCost })
+            .where(and(eq(positionsTable.symbol, symbol), eq(positionsTable.mode, "live")));
+        } else {
+          await db.insert(positionsTable).values({ symbol, quantity: cappedQty, avgCost: price, mode: "live" });
+        }
       }
     }
 
