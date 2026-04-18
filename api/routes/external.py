@@ -21,7 +21,7 @@ router = APIRouter(prefix="/api/external", tags=["external"])
 
 @router.post("/decision")
 async def post_external_decision(request: Request) -> JSONResponse:
-    """Accept external market snapshot; return BUY | SELL | WAIT + confidence + reasoning."""
+    """Accept external market snapshot; return BUY | SELL | HOLD + confidence + reasoning."""
     raw: dict = {}
     try:
         body = await request.json()
@@ -36,7 +36,7 @@ async def post_external_decision(request: Request) -> JSONResponse:
             return JSONResponse(
                 status_code=200,
                 content={
-                    "signal": "WAIT",
+                    "signal": "HOLD",
                     "confidence": 0.0,
                     "reasoning": ["Unauthorized: set header X-Mia-Token to match MIA_EXTERNAL_DECISION_TOKEN."],
                 },
@@ -57,7 +57,7 @@ async def post_external_decision(request: Request) -> JSONResponse:
         return JSONResponse(
             status_code=200,
             content={
-                "signal": "WAIT",
+                "signal": "HOLD",
                 "confidence": 0.0,
                 "reasoning": ["Fallback: error in decision engine"],
             },

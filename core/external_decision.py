@@ -1,7 +1,7 @@
 """
 Stateless decision from external market snapshot (no DB, no OHLCV fetch).
 
-Maps HTTP payload → Brain + indicator heuristics → BUY | SELL | WAIT + confidence + reasoning.
+Maps HTTP payload → Brain + indicator heuristics → BUY | SELL | HOLD + confidence + reasoning.
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ from core.explainer import explain_trade
 logger = logging.getLogger(__name__)
 
 _FALLBACK = {
-    "signal": "WAIT",
+    "signal": "HOLD",
     "confidence": 0.0,
     "reasoning": ["Fallback: error in decision engine"],
 }
@@ -42,13 +42,13 @@ def compute_external_decision(payload: dict[str, Any]) -> dict[str, Any]:
     """
     Pure function: external snapshot → { signal, confidence, reasoning }.
 
-    Never raises; on bad input returns WAIT with explanation (not _FALLBACK unless internal error).
+    Never raises; on bad input returns HOLD with explanation (not _FALLBACK unless internal error).
     """
     reasoning: list[str] = []
     try:
         if not isinstance(payload, dict):
             return {
-                "signal": "WAIT",
+                "signal": "HOLD",
                 "confidence": 0.0,
                 "reasoning": ["Invalid payload: expected JSON object."],
             }
@@ -57,7 +57,7 @@ def compute_external_decision(payload: dict[str, Any]) -> dict[str, Any]:
         price = _num(payload.get("price"))
         if price is None or price <= 0:
             return {
-                "signal": "WAIT",
+                "signal": "HOLD",
                 "confidence": 0.0,
                 "reasoning": ["Missing or invalid price; provide positive numeric price."],
             }
@@ -159,10 +159,10 @@ def compute_external_decision(payload: dict[str, Any]) -> dict[str, Any]:
         elif score < -0.2:
             signal = "SELL"
         else:
-            signal = "WAIT"
+            signal = "HOLD"
 
         confidence = _clamp01(abs(score) * 1.15 + 0.12)
-        if signal == "WAIT":
+        if signal == "HOLD":
             confidence = _clamp01(max(0.15, confidence * 0.65))
 
         filters = {"correlation_block": False, "risk_block": False}
@@ -202,9 +202,11 @@ def safe_external_decision(payload: dict[str, Any]) -> dict[str, Any]:
         out = compute_external_decision(payload)
         if not isinstance(out, dict):
             return dict(_FALLBACK)
-        sig = str(out.get("signal", "WAIT")).upper()
-        if sig not in {"BUY", "SELL", "WAIT"}:
-            sig = "WAIT"
+        sig = str(out.get("signal", "HOLD")).upper()
+        if sig == "WAIT":
+            sig = "HOLD"
+        if sig not in {"BUY", "SELL", "HOLD"}:
+            sig = "HOLD"
         conf = _num(out.get("confidence"), 0.0)
         if conf is None:
             conf = 0.0
