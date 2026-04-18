@@ -126,12 +126,16 @@ router.post("/run", async (req, res) => {
 
   const indicators = getLatestIndicators(symbol);
   const price = getCurrentPrice(symbol);
-  const { signal, confidence, reasoning } = generateTradingSignal(symbol, strategy, indicators, price);
+  const sig = generateTradingSignal(symbol, strategy, indicators, price);
+  const signal = sig.signal;
+  const confidence = sig.confidence;
+  let reasoning = sig.reasoning;
 
   const maxPos = config?.maxPositionSize || 10000;
   const quantity = reqQty ?? Math.max(1, Math.floor((maxPos * confidence) / price));
 
   let pnl: number | null = null;
+  let effectiveSignal: "BUY" | "SELL" | "HOLD" = signal;
   if (signal === "SELL") {
     const positions = await db.select().from(positionsTable)
       .where(and(eq(positionsTable.symbol, symbol), eq(positionsTable.mode, "paper")));
@@ -139,6 +143,9 @@ router.post("/run", async (req, res) => {
       pnl = Math.round((price - positions[0].avgCost) * positions[0].quantity * 100) / 100;
       await db.delete(positionsTable)
         .where(and(eq(positionsTable.symbol, symbol), eq(positionsTable.mode, "paper")));
+    } else {
+      effectiveSignal = "HOLD";
+      reasoning = [`No open ${symbol} position to sell — skipping`, ...reasoning];
     }
   } else if (signal === "BUY") {
     const existing = await db.select().from(positionsTable)
@@ -155,8 +162,8 @@ router.post("/run", async (req, res) => {
 
   const [trade] = await db.insert(tradesTable).values({
     symbol,
-    action: signal,
-    quantity: signal === "HOLD" ? 0 : quantity,
+    action: effectiveSignal,
+    quantity: effectiveSignal === "HOLD" ? 0 : quantity,
     price,
     confidence,
     pnl,
@@ -191,10 +198,14 @@ router.post("/run-all", async (req, res) => {
   for (const symbol of symbols) {
     const indicators = getLatestIndicators(symbol);
     const price = getCurrentPrice(symbol);
-    const { signal, confidence, reasoning } = generateTradingSignal(symbol, strategy, indicators, price);
+    const sig = generateTradingSignal(symbol, strategy, indicators, price);
+    const signal = sig.signal;
+    const confidence = sig.confidence;
+    let reasoning = sig.reasoning;
     const quantity = Math.max(1, Math.floor((maxPos * confidence) / price));
 
     let pnl: number | null = null;
+    let effectiveSignal: "BUY" | "SELL" | "HOLD" = signal;
     if (signal === "SELL") {
       const positions = await db.select().from(positionsTable)
         .where(and(eq(positionsTable.symbol, symbol), eq(positionsTable.mode, "paper")));
@@ -202,6 +213,9 @@ router.post("/run-all", async (req, res) => {
         pnl = Math.round((price - positions[0].avgCost) * positions[0].quantity * 100) / 100;
         await db.delete(positionsTable)
           .where(and(eq(positionsTable.symbol, symbol), eq(positionsTable.mode, "paper")));
+      } else {
+        effectiveSignal = "HOLD";
+        reasoning = [`No open ${symbol} position to sell — skipping`, ...reasoning];
       }
     } else if (signal === "BUY") {
       const existing = await db.select().from(positionsTable)
@@ -217,8 +231,8 @@ router.post("/run-all", async (req, res) => {
     }
 
     const [trade] = await db.insert(tradesTable).values({
-      symbol, action: signal,
-      quantity: signal === "HOLD" ? 0 : quantity,
+      symbol, action: effectiveSignal,
+      quantity: effectiveSignal === "HOLD" ? 0 : quantity,
       price, confidence, pnl, strategy,
       reasoning: "[PAPER] " + reasoning.join(" | "),
       mode: "paper",
