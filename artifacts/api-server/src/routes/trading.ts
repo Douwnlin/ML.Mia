@@ -5,6 +5,7 @@ import {
   tradesTable,
   positionsTable,
   portfolioSnapshotsTable,
+  securedEarningsTable,
 } from "@workspace/db";
 import { eq, desc, sql, and } from "drizzle-orm";
 import {
@@ -159,6 +160,12 @@ router.post("/run", async (req, res) => {
     mode: "live",
   }).returning();
 
+  if (effectiveSignal === "SELL" && pnl !== null && pnl > 0) {
+    await db.insert(securedEarningsTable).values({
+      mode: "live", amount: pnl, symbol, source: "agent-sell", tradeId: trade.id,
+    });
+  }
+
   const tradeId = `TRD-${String(trade.id).padStart(6, "0")}`;
 
   return res.json({
@@ -220,6 +227,14 @@ router.post("/run-all", async (req, res) => {
       reasoning: triggerReason,
       mode: "live",
     }).returning();
+
+    if (pnl > 0) {
+      await db.insert(securedEarningsTable).values({
+        mode: "live", amount: pnl, symbol: pos.symbol,
+        source: triggerReason.startsWith("Take-profit") ? "take-profit" : "stop-loss",
+        tradeId: trade.id,
+      });
+    }
 
     tpSlClosed.add(pos.symbol);
     trades.push({
@@ -289,6 +304,12 @@ router.post("/run-all", async (req, res) => {
       reasoning: reasoning.join(" | "),
       mode: "live",
     }).returning();
+
+    if (effectiveSignal === "SELL" && pnl !== null && pnl > 0) {
+      await db.insert(securedEarningsTable).values({
+        mode: "live", amount: pnl, symbol, source: "agent-sell", tradeId: trade.id,
+      });
+    }
 
     trades.push({
       tradeId: `TRD-${String(trade.id).padStart(6, "0")}`,

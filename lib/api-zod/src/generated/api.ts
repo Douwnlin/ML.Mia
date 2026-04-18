@@ -242,6 +242,7 @@ export const GetTradeHistoryResponse = zod.array(GetTradeHistoryResponseItem);
  */
 export const GetPortfolioOverviewResponse = zod.object({
   cashBalance: zod.number(),
+  securedEarnings: zod.number().optional(),
   totalValue: zod.number(),
   totalPnl: zod.number(),
   totalPnlPercent: zod.number(),
@@ -289,6 +290,23 @@ export const GetPositionsResponseItem = zod.object({
   openedAt: zod.string(),
 });
 export const GetPositionsResponse = zod.array(GetPositionsResponseItem);
+
+/**
+ * @summary Get secured earnings ledger (live)
+ */
+export const GetSecuredEarningsResponse = zod.object({
+  total: zod.number(),
+  entries: zod.array(
+    zod.object({
+      id: zod.number(),
+      symbol: zod.string(),
+      amount: zod.number(),
+      source: zod.string(),
+      tradeId: zod.number().nullish(),
+      createdAt: zod.string(),
+    }),
+  ),
+});
 
 /**
  * @summary Get portfolio performance over time
@@ -442,6 +460,7 @@ export const GetTechnicalIndicatorsResponse = zod.object({
  */
 export const GetSimulatorOverviewResponse = zod.object({
   cashBalance: zod.number(),
+  securedEarnings: zod.number().optional(),
   totalValue: zod.number(),
   totalPnl: zod.number(),
   totalPnlPercent: zod.number(),
@@ -452,6 +471,23 @@ export const GetSimulatorOverviewResponse = zod.object({
   openPositions: zod.number(),
   sharpeRatio: zod.number(),
   maxDrawdown: zod.number(),
+});
+
+/**
+ * @summary Get secured earnings ledger (paper)
+ */
+export const GetSimulatorEarningsResponse = zod.object({
+  total: zod.number(),
+  entries: zod.array(
+    zod.object({
+      id: zod.number(),
+      symbol: zod.string(),
+      amount: zod.number(),
+      source: zod.string(),
+      tradeId: zod.number().nullish(),
+      createdAt: zod.string(),
+    }),
+  ),
 });
 
 /**

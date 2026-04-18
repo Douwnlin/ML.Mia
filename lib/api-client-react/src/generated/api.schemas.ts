@@ -262,8 +262,23 @@ export interface Trade {
   reasoning: string;
 }
 
+export interface SecuredEarningEntry {
+  id: number;
+  symbol: string;
+  amount: number;
+  source: string;
+  tradeId?: number | null;
+  createdAt: string;
+}
+
+export interface SecuredEarningsResponse {
+  total: number;
+  entries: SecuredEarningEntry[];
+}
+
 export interface PortfolioOverview {
   cashBalance: number;
+  securedEarnings?: number;
   totalValue: number;
   totalPnl: number;
   totalPnlPercent: number;

@@ -177,6 +177,9 @@ export default function Dashboard() {
               <>
                 <div className="text-2xl font-bold">{formatCurrency(portfolio?.totalValue || 0)}</div>
                 <div className="text-xs text-muted-foreground mt-1">Cash: {formatCurrency(portfolio?.cashBalance || 0)}</div>
+                <div className="text-xs text-emerald-400 mt-0.5" title="Realized profits set aside — not used for new trades">
+                  🔒 Secured: {formatCurrency(portfolio?.securedEarnings || 0)}
+                </div>
               </>
             )}
           </CardContent>

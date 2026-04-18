@@ -43,6 +43,16 @@ export const positionsTable = pgTable("positions", {
   openedAt: timestamp("opened_at").defaultNow().notNull(),
 });
 
+export const securedEarningsTable = pgTable("secured_earnings", {
+  id: serial("id").primaryKey(),
+  mode: text("mode").notNull(),
+  amount: real("amount").notNull(),
+  symbol: text("symbol").notNull(),
+  source: text("source").notNull(),
+  tradeId: integer("trade_id"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
 export const portfolioSnapshotsTable = pgTable("portfolio_snapshots", {
   id: serial("id").primaryKey(),
   date: text("date").notNull(),
@@ -59,3 +69,4 @@ export type Trade = typeof tradesTable.$inferSelect;
 export type Position = typeof positionsTable.$inferSelect;
 export type AgentConfig = typeof agentConfigTable.$inferSelect;
 export type PortfolioSnapshot = typeof portfolioSnapshotsTable.$inferSelect;
+export type SecuredEarning = typeof securedEarningsTable.$inferSelect;

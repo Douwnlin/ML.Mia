@@ -8,6 +8,7 @@
 
 export interface PortfolioOverview {
   cashBalance: number;
+  securedEarnings?: number;
   totalValue: number;
   totalPnl: number;
   totalPnlPercent: number;

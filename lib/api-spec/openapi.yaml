@@ -186,6 +186,19 @@ paths:
                 items:
                   $ref: "#/components/schemas/Position"
 
+  /portfolio/earnings:
+    get:
+      operationId: getSecuredEarnings
+      tags: [portfolio]
+      summary: Get secured earnings ledger (live)
+      responses:
+        "200":
+          description: Secured earnings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SecuredEarningsResponse"
+
   /portfolio/performance:
     get:
       operationId: getPerformanceHistory
@@ -340,6 +353,19 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PortfolioOverview"
+
+  /simulator/earnings:
+    get:
+      operationId: getSimulatorEarnings
+      tags: [simulator]
+      summary: Get secured earnings ledger (paper)
+      responses:
+        "200":
+          description: Secured earnings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SecuredEarningsResponse"
 
   /simulator/positions:
     get:
@@ -704,10 +730,41 @@ components:
           type: string
       required: [id, symbol, action, quantity, price, confidence, strategy, timestamp, reasoning]
 
+    SecuredEarningEntry:
+      type: object
+      properties:
+        id:
+          type: integer
+        symbol:
+          type: string
+        amount:
+          type: number
+        source:
+          type: string
+        tradeId:
+          type: integer
+          nullable: true
+        createdAt:
+          type: string
+      required: [id, symbol, amount, source, createdAt]
+
+    SecuredEarningsResponse:
+      type: object
+      properties:
+        total:
+          type: number
+        entries:
+          type: array
+          items:
+            $ref: "#/components/schemas/SecuredEarningEntry"
+      required: [total, entries]
+
     PortfolioOverview:
       type: object
       properties:
         cashBalance:
+          type: number
+        securedEarnings:
           type: number
         totalValue:
           type: number

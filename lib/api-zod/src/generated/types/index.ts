@@ -30,6 +30,8 @@ export * from "./portfolioOverview";
 export * from "./position";
 export * from "./priceCandle";
 export * from "./runAgentBody";
+export * from "./securedEarningEntry";
+export * from "./securedEarningsResponse";
 export * from "./selectedSymbolsResult";
 export * from "./sellOrderBody";
 export * from "./sendFundsBody";

@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { db } from "@workspace/db";
-import { agentConfigTable, tradesTable, positionsTable } from "@workspace/db";
+import { agentConfigTable, tradesTable, positionsTable, securedEarningsTable } from "@workspace/db";
 import { eq, desc, and } from "drizzle-orm";
 import {
   getLatestIndicators,
@@ -12,7 +12,7 @@ const router = Router();
 
 const PAPER_INITIAL_CASH = 100000;
 
-function calcPaperOverview(trades: typeof tradesTable.$inferSelect[], positions: typeof positionsTable.$inferSelect[]) {
+function calcPaperOverview(trades: typeof tradesTable.$inferSelect[], positions: typeof positionsTable.$inferSelect[], securedEarnings: number) {
   let positionValue = 0;
   let unrealizedPnl = 0;
   for (const pos of positions) {
@@ -24,9 +24,9 @@ function calcPaperOverview(trades: typeof tradesTable.$inferSelect[], positions:
   const closedPnl = trades.reduce((sum, t) => sum + (t.pnl || 0), 0);
   const buyCost = trades.filter(t => t.action === "BUY").reduce((s, t) => s + t.price * t.quantity, 0);
   const sellReceipts = trades.filter(t => t.action === "SELL").reduce((s, t) => s + t.price * t.quantity, 0);
-  const cashBalance = Math.round((PAPER_INITIAL_CASH - buyCost + sellReceipts) * 100) / 100;
+  const cashBalance = Math.round((PAPER_INITIAL_CASH - buyCost + sellReceipts - securedEarnings) * 100) / 100;
 
-  const totalValue = Math.round((cashBalance + positionValue) * 100) / 100;
+  const totalValue = Math.round((cashBalance + positionValue + securedEarnings) * 100) / 100;
   const totalPnl = Math.round((closedPnl + unrealizedPnl) * 100) / 100;
   const totalPnlPercent = Math.round((totalPnl / PAPER_INITIAL_CASH) * 10000) / 100;
 
@@ -50,6 +50,7 @@ function calcPaperOverview(trades: typeof tradesTable.$inferSelect[], positions:
 
   return {
     cashBalance,
+    securedEarnings: Math.round(securedEarnings * 100) / 100,
     totalValue,
     totalPnl,
     totalPnlPercent,
@@ -67,7 +68,28 @@ function calcPaperOverview(trades: typeof tradesTable.$inferSelect[], positions:
 router.get("/overview", async (_req, res) => {
   const trades = await db.select().from(tradesTable).where(eq(tradesTable.mode, "paper")).orderBy(desc(tradesTable.timestamp));
   const positions = await db.select().from(positionsTable).where(eq(positionsTable.mode, "paper"));
-  return res.json(calcPaperOverview(trades, positions));
+  const earningsRows = await db.select().from(securedEarningsTable).where(eq(securedEarningsTable.mode, "paper"));
+  const securedEarnings = earningsRows.reduce((s, e) => s + e.amount, 0);
+  return res.json(calcPaperOverview(trades, positions, securedEarnings));
+});
+
+// GET /api/simulator/earnings — secured earnings ledger (paper)
+router.get("/earnings", async (_req, res) => {
+  const rows = await db.select().from(securedEarningsTable)
+    .where(eq(securedEarningsTable.mode, "paper"))
+    .orderBy(desc(securedEarningsTable.createdAt));
+  const total = Math.round(rows.reduce((s, e) => s + e.amount, 0) * 100) / 100;
+  return res.json({
+    total,
+    entries: rows.map(r => ({
+      id: r.id,
+      symbol: r.symbol,
+      amount: r.amount,
+      source: r.source,
+      tradeId: r.tradeId,
+      createdAt: r.createdAt.toISOString(),
+    })),
+  });
 });
 
 // GET /api/simulator/positions
@@ -231,6 +253,14 @@ router.post("/run-all", async (req, res) => {
       mode: "paper",
     }).returning();
 
+    if (pnl > 0) {
+      await db.insert(securedEarningsTable).values({
+        mode: "paper", amount: pnl, symbol: pos.symbol,
+        source: triggerReason.startsWith("Take-profit") ? "take-profit" : "stop-loss",
+        tradeId: trade.id,
+      });
+    }
+
     tpSlClosed.add(pos.symbol);
     trades.push({
       tradeId: `SIM-${String(trade.id).padStart(6, "0")}`,
@@ -289,6 +319,12 @@ router.post("/run-all", async (req, res) => {
       reasoning: "[PAPER] " + reasoning.join(" | "),
       mode: "paper",
     }).returning();
+
+    if (effectiveSignal === "SELL" && pnl !== null && pnl > 0) {
+      await db.insert(securedEarningsTable).values({
+        mode: "paper", amount: pnl, symbol, source: "agent-sell", tradeId: trade.id,
+      });
+    }
 
     trades.push({
       tradeId: `SIM-${String(trade.id).padStart(6, "0")}`,
@@ -349,6 +385,12 @@ router.post("/sell", async (req, res) => {
     reasoning: `[PAPER MANUAL] User sold ${sellQty} ${symbol} @ ${price}`,
     mode: "paper",
   }).returning();
+
+  if (pnl > 0) {
+    await db.insert(securedEarningsTable).values({
+      mode: "paper", amount: pnl, symbol, source: "manual-sell", tradeId: trade.id,
+    });
+  }
 
   return res.json({
     tradeId: `SIM-${String(trade.id).padStart(6, "0")}`,

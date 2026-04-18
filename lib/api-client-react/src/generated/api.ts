@@ -33,6 +33,7 @@ import type {
   Position,
   PriceCandle,
   RunAgentBody,
+  SecuredEarningsResponse,
   SelectedSymbolsResult,
   SellOrderBody,
   SendFundsBody,
@@ -886,6 +887,81 @@ export function useGetPositions<
 }
 
 /**
+ * @summary Get secured earnings ledger (live)
+ */
+export const getGetSecuredEarningsUrl = () => {
+  return `/api/portfolio/earnings`;
+};
+
+export const getSecuredEarnings = async (
+  options?: RequestInit,
+): Promise<SecuredEarningsResponse> => {
+  return customFetch<SecuredEarningsResponse>(getGetSecuredEarningsUrl(), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetSecuredEarningsQueryKey = () => {
+  return [`/api/portfolio/earnings`] as const;
+};
+
+export const getGetSecuredEarningsQueryOptions = <
+  TData = Awaited<ReturnType<typeof getSecuredEarnings>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getSecuredEarnings>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetSecuredEarningsQueryKey();
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getSecuredEarnings>>
+  > = ({ signal }) => getSecuredEarnings({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getSecuredEarnings>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetSecuredEarningsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getSecuredEarnings>>
+>;
+export type GetSecuredEarningsQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Get secured earnings ledger (live)
+ */
+
+export function useGetSecuredEarnings<
+  TData = Awaited<ReturnType<typeof getSecuredEarnings>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getSecuredEarnings>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetSecuredEarningsQueryOptions(options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
  * @summary Get portfolio performance over time
  */
 export const getGetPerformanceHistoryUrl = () => {
@@ -1617,6 +1693,81 @@ export function useGetSimulatorOverview<
   request?: SecondParameter<typeof customFetch>;
 }): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
   const queryOptions = getGetSimulatorOverviewQueryOptions(options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Get secured earnings ledger (paper)
+ */
+export const getGetSimulatorEarningsUrl = () => {
+  return `/api/simulator/earnings`;
+};
+
+export const getSimulatorEarnings = async (
+  options?: RequestInit,
+): Promise<SecuredEarningsResponse> => {
+  return customFetch<SecuredEarningsResponse>(getGetSimulatorEarningsUrl(), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetSimulatorEarningsQueryKey = () => {
+  return [`/api/simulator/earnings`] as const;
+};
+
+export const getGetSimulatorEarningsQueryOptions = <
+  TData = Awaited<ReturnType<typeof getSimulatorEarnings>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getSimulatorEarnings>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetSimulatorEarningsQueryKey();
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getSimulatorEarnings>>
+  > = ({ signal }) => getSimulatorEarnings({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getSimulatorEarnings>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetSimulatorEarningsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getSimulatorEarnings>>
+>;
+export type GetSimulatorEarningsQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Get secured earnings ledger (paper)
+ */
+
+export function useGetSimulatorEarnings<
+  TData = Awaited<ReturnType<typeof getSimulatorEarnings>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getSimulatorEarnings>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetSimulatorEarningsQueryOptions(options);
 
   const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
     queryKey: QueryKey;

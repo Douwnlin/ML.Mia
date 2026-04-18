@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { db } from "@workspace/db";
-import { tradesTable, positionsTable, portfolioSnapshotsTable } from "@workspace/db";
+import { tradesTable, positionsTable, portfolioSnapshotsTable, securedEarningsTable } from "@workspace/db";
 import { desc, eq, and } from "drizzle-orm";
 import { getCurrentPrice } from "../lib/trading-engine.js";
 
@@ -27,7 +27,11 @@ router.get("/overview", async (req, res) => {
   const closedPnl = trades.reduce((sum, t) => sum + (t.pnl || 0), 0);
   const buyCost = trades.filter(t => t.action === "BUY").reduce((s, t) => s + t.price * t.quantity, 0);
   const sellReceipts = trades.filter(t => t.action === "SELL").reduce((s, t) => s + t.price * t.quantity, 0);
-  const cashBalance = Math.round((INITIAL_CASH - buyCost + sellReceipts) * 100) / 100;
+
+  const earningsRows = await db.select().from(securedEarningsTable).where(eq(securedEarningsTable.mode, "live"));
+  const securedEarnings = Math.round(earningsRows.reduce((s, e) => s + e.amount, 0) * 100) / 100;
+
+  const cashBalance = Math.round((INITIAL_CASH - buyCost + sellReceipts - securedEarnings) * 100) / 100;
 
   const totalValue = Math.round((cashBalance + positionValue) * 100) / 100;
   const totalPnl = Math.round((closedPnl + unrealizedPnl) * 100) / 100;
@@ -53,7 +57,8 @@ router.get("/overview", async (req, res) => {
 
   return res.json({
     cashBalance,
-    totalValue,
+    securedEarnings,
+    totalValue: Math.round((totalValue + securedEarnings) * 100) / 100,
     totalPnl,
     totalPnlPercent,
     dayPnl,
@@ -63,6 +68,25 @@ router.get("/overview", async (req, res) => {
     openPositions: positions.length,
     sharpeRatio: isFinite(sharpeRatio) ? sharpeRatio : 0,
     maxDrawdown: Math.round(maxDrawdown * 100) / 100,
+  });
+});
+
+// GET /api/portfolio/earnings — secured earnings ledger (live)
+router.get("/earnings", async (_req, res) => {
+  const rows = await db.select().from(securedEarningsTable)
+    .where(eq(securedEarningsTable.mode, "live"))
+    .orderBy(desc(securedEarningsTable.createdAt));
+  const total = Math.round(rows.reduce((s, e) => s + e.amount, 0) * 100) / 100;
+  return res.json({
+    total,
+    entries: rows.map(r => ({
+      id: r.id,
+      symbol: r.symbol,
+      amount: r.amount,
+      source: r.source,
+      tradeId: r.tradeId,
+      createdAt: r.createdAt.toISOString(),
+    })),
   });
 });
 
@@ -146,6 +170,12 @@ router.post("/sell", async (req, res) => {
     reasoning: `[MANUAL] User sold ${sellQty} ${symbol} @ ${price}`,
     mode: "live",
   }).returning();
+
+  if (pnl > 0) {
+    await db.insert(securedEarningsTable).values({
+      mode: "live", amount: pnl, symbol, source: "manual-sell", tradeId: trade.id,
+    });
+  }
 
   return res.json({
     tradeId: `TRD-${String(trade.id).padStart(6, "0")}`,
