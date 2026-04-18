@@ -4,6 +4,7 @@ import {
   useGetWatchlist,
   useRunSimulatorAgentAll,
   useGetAgentConfig,
+  useHealthCheck,
   useWithdrawFunds,
   useSendFunds,
 } from "@workspace/api-client-react";
@@ -41,6 +42,7 @@ export default function Simulator() {
   const { data: positions, isLoading: positionsLoading } = useGetSimulatorPositions({ query: { refetchInterval: 30000 } });
   const { data: watchlist, isLoading: watchlistLoading } = useGetWatchlist({ query: { refetchInterval: 30000 } });
   const { data: config } = useGetAgentConfig();
+  const { data: health } = useHealthCheck();
   const runAgent = useRunSimulatorAgentAll();
   const withdrawFunds = useWithdrawFunds();
   const sendFunds = useSendFunds();
@@ -149,6 +151,13 @@ export default function Simulator() {
           <div className="flex items-center gap-2 bg-card border border-border px-3 py-1.5 rounded-md">
             <span className="text-sm text-muted-foreground">Strategy:</span>
             <span className="text-sm font-semibold capitalize">{config?.strategy?.replace("_", " ") || "Loading..."}</span>
+          </div>
+          <div className="flex items-center gap-2 bg-card border border-border px-3 py-1.5 rounded-md">
+            <span className="text-sm text-muted-foreground">Engine:</span>
+            <div className="flex items-center gap-1.5">
+              <div className={`w-2 h-2 rounded-full ${health?.status === "ok" ? "bg-emerald-500" : "bg-red-500"}`} />
+              <span className="text-sm font-semibold uppercase">{health?.status || "Unknown"}</span>
+            </div>
           </div>
           <Button
             onClick={handleToggleAgent}
