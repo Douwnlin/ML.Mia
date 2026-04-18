@@ -162,7 +162,7 @@ export default function Dashboard() {
             className="bg-sky-500 text-white hover:bg-sky-600"
           >
             {runAgent.isPending ? <Activity className="w-4 h-4 mr-2 animate-spin" /> : <Play className="w-4 h-4 mr-2 fill-current" />}
-            Run Agent ({selectedSymbols.length})
+            Run ({selectedSymbols.length})
           </Button>
         </div>
       </div>
