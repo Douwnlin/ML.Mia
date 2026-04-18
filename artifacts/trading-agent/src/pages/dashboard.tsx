@@ -99,7 +99,7 @@ export default function Dashboard() {
       <div className="flex items-center justify-between">
         <div>
           <div className="flex items-center gap-3">
-            <h1 className="text-3xl font-bold tracking-tight">Trading Overview</h1>
+            <h1 className="text-3xl font-bold tracking-tight">Overview</h1>
             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-bold uppercase tracking-wider bg-sky-400/10 text-sky-300 border border-sky-400/20">
               <Activity className="w-3.5 h-3.5" />
               Live Trading
@@ -158,7 +158,6 @@ export default function Dashboard() {
           </Button>
         </div>
       </div>
-
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
         <Card>
           <CardHeader className="pb-2">
@@ -220,7 +219,6 @@ export default function Dashboard() {
           </CardContent>
         </Card>
       </div>
-
       <h2 className="text-xl font-bold mt-8 mb-4 tracking-tight">Market Assets</h2>
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         {watchlistLoading
@@ -258,7 +256,6 @@ export default function Dashboard() {
             </Link>
           ))}
       </div>
-
       {/* Withdraw Modal */}
       <Dialog open={modal === "withdraw"} onOpenChange={(o) => !o && setModal(null)}>
         <DialogContent className="sm:max-w-md">
@@ -296,7 +293,6 @@ export default function Dashboard() {
           </div>
         </DialogContent>
       </Dialog>
-
       {/* Send Modal */}
       <Dialog open={modal === "send"} onOpenChange={(o) => !o && setModal(null)}>
         <DialogContent className="sm:max-w-md">
