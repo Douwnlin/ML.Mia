@@ -261,7 +261,7 @@ export default function Dashboard() {
             </div>
           </CardHeader>
           <CardContent className="pt-0">
-            <TradingViewChart symbol={chartSymbol ?? selectedSymbols[0]} height={200} />
+            <TradingViewChart symbol={chartSymbol ?? selectedSymbols[0]} height={1000} />
           </CardContent>
         </Card>
       )}
