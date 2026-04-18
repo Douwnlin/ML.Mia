@@ -8,7 +8,6 @@ import { MainLayout } from "@/components/layout/main-layout";
 import Dashboard from "@/pages/dashboard";
 import Simulator from "@/pages/simulator";
 import ChartView from "@/pages/chart";
-import Trades from "@/pages/trades";
 import Portfolio from "@/pages/portfolio";
 import Config from "@/pages/config";
 
@@ -21,7 +20,6 @@ function Router() {
         <Route path="/" component={Dashboard} />
         <Route path="/simulator" component={Simulator} />
         <Route path="/chart/:symbol" component={ChartView} />
-        <Route path="/trades" component={Trades} />
         <Route path="/portfolio" component={Portfolio} />
         <Route path="/config" component={Config} />
         <Route component={NotFound} />
