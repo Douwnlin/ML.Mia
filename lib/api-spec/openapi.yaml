@@ -454,6 +454,24 @@ paths:
               schema:
                 $ref: "#/components/schemas/TradeDecision"
 
+  /simulator/reset:
+    post:
+      operationId: resetSimulator
+      tags: [simulator]
+      summary: Reset paper portfolio (clears trades, positions, secured earnings; cash returns to $100k)
+      responses:
+        "200":
+          description: Reset confirmation
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, message, cashBalance]
+                properties:
+                  success: { type: boolean }
+                  message: { type: string }
+                  cashBalance: { type: number }
+
   /funds/withdraw:
     post:
       operationId: withdrawFunds

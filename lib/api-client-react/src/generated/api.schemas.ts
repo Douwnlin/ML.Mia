@@ -454,3 +454,9 @@ export type GetTechnicalIndicatorsParams = {
 export type GetSimulatorTradesParams = {
   limit?: number;
 };
+
+export type ResetSimulator200 = {
+  success: boolean;
+  message: string;
+  cashBalance: number;
+};

@@ -6,12 +6,16 @@ import {
   useHealthCheck,
   useWithdrawFunds,
   useSendFunds,
+  useResetSimulator,
+  getGetSimulatorOverviewQueryKey,
+  getGetSimulatorPositionsQueryKey,
 } from "@workspace/api-client-react";
+import { useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Link } from "wouter";
 import {
-  Activity, Play, Square, TrendingDown, TrendingUp, ArrowDownToLine, Send, FlaskConical, Briefcase, Settings2
+  Activity, Play, Square, TrendingDown, TrendingUp, ArrowDownToLine, Send, FlaskConical, Briefcase, Settings2, RotateCcw
 } from "lucide-react";
 import { useAgentRunner } from "@/contexts/agent-runner-context";
 import { SymbolPicker } from "@/components/symbol-picker";
@@ -45,6 +49,24 @@ export default function Simulator() {
   const continuous = useAgentRunner("paper");
   const withdrawFunds = useWithdrawFunds();
   const sendFunds = useSendFunds();
+  const resetSimulator = useResetSimulator();
+  const queryClient = useQueryClient();
+  const [resetOpen, setResetOpen] = useState(false);
+
+  const handleReset = () => {
+    if (continuous.isRunning) continuous.toggle();
+    resetSimulator.mutate(undefined, {
+      onSuccess: (result) => {
+        toast({ title: "Simulator Reset", description: result.message });
+        queryClient.invalidateQueries({ queryKey: getGetSimulatorOverviewQueryKey() });
+        queryClient.invalidateQueries({ queryKey: getGetSimulatorPositionsQueryKey() });
+        setResetOpen(false);
+      },
+      onError: (err: any) => {
+        toast({ title: "Reset failed", description: err?.message ?? "Unknown error", variant: "destructive" });
+      },
+    });
+  };
 
   const [pickerOpen, setPickerOpen] = useState(false);
   const [sellOpen, setSellOpen] = useState(false);
@@ -99,6 +121,15 @@ export default function Simulator() {
         </div>
 
         <div className="flex items-center gap-3">
+          <Button
+            variant="outline"
+            size="sm"
+            className="border-amber-500/30 text-amber-400 hover:bg-amber-500/10 hover:text-amber-300"
+            onClick={() => setResetOpen(true)}
+          >
+            <RotateCcw className="w-4 h-4 mr-1.5" />
+            Reset
+          </Button>
           <Button
             variant="outline"
             size="sm"
@@ -456,6 +487,33 @@ export default function Simulator() {
         }))}
         mode="paper"
       />
+      {/* Reset Confirmation Modal */}
+      <Dialog open={resetOpen} onOpenChange={(o) => !o && setResetOpen(false)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <RotateCcw className="w-4 h-4 text-amber-400" />
+              Reset Paper Simulator
+            </DialogTitle>
+            <DialogDescription>
+              This will permanently delete all paper trades, positions, and secured earnings,
+              and reset your paper cash balance to <span className="font-semibold text-emerald-400">$100,000</span>.
+              {continuous.isRunning && " The agent will also be stopped."}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex gap-2 justify-end pt-2">
+            <Button variant="ghost" onClick={() => setResetOpen(false)} disabled={resetSimulator.isPending}>Cancel</Button>
+            <Button
+              onClick={handleReset}
+              disabled={resetSimulator.isPending}
+              className="bg-amber-600 text-white hover:bg-amber-700"
+            >
+              {resetSimulator.isPending ? "Resetting..." : "Reset Everything"}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
       {/* Withdraw Modal */}
       <Dialog open={modal === "withdraw"} onOpenChange={(o) => !o && setModal(null)}>
         <DialogContent className="sm:max-w-md">

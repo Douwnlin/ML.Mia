@@ -32,6 +32,7 @@ import type {
   PortfolioOverview,
   Position,
   PriceCandle,
+  ResetSimulator200,
   RunAgentBody,
   SecuredEarningsResponse,
   SelectedSymbolsResult,
@@ -2199,6 +2200,87 @@ export const useSellSimulatorPosition = <
   TContext
 > => {
   return useMutation(getSellSimulatorPositionMutationOptions(options));
+};
+
+/**
+ * @summary Reset paper portfolio (clears trades, positions, secured earnings; cash returns to $100k)
+ */
+export const getResetSimulatorUrl = () => {
+  return `/api/simulator/reset`;
+};
+
+export const resetSimulator = async (
+  options?: RequestInit,
+): Promise<ResetSimulator200> => {
+  return customFetch<ResetSimulator200>(getResetSimulatorUrl(), {
+    ...options,
+    method: "POST",
+  });
+};
+
+export const getResetSimulatorMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof resetSimulator>>,
+    TError,
+    void,
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof resetSimulator>>,
+  TError,
+  void,
+  TContext
+> => {
+  const mutationKey = ["resetSimulator"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof resetSimulator>>,
+    void
+  > = () => {
+    return resetSimulator(requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ResetSimulatorMutationResult = NonNullable<
+  Awaited<ReturnType<typeof resetSimulator>>
+>;
+
+export type ResetSimulatorMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Reset paper portfolio (clears trades, positions, secured earnings; cash returns to $100k)
+ */
+export const useResetSimulator = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof resetSimulator>>,
+    TError,
+    void,
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof resetSimulator>>,
+  TError,
+  void,
+  TContext
+> => {
+  return useMutation(getResetSimulatorMutationOptions(options));
 };
 
 /**

@@ -414,4 +414,16 @@ router.post("/sell", async (req, res) => {
   });
 });
 
+// POST /api/simulator/reset — wipe all paper trades, positions, and secured earnings
+router.post("/reset", async (_req, res) => {
+  await db.delete(tradesTable).where(eq(tradesTable.mode, "paper"));
+  await db.delete(positionsTable).where(eq(positionsTable.mode, "paper"));
+  await db.delete(securedEarningsTable).where(eq(securedEarningsTable.mode, "paper"));
+  return res.json({
+    success: true,
+    message: `Paper portfolio reset. Cash restored to $${PAPER_INITIAL_CASH.toLocaleString()}.`,
+    cashBalance: PAPER_INITIAL_CASH,
+  });
+});
+
 export default router;

@@ -595,6 +595,15 @@ export const SellSimulatorPositionResponse = zod.object({
 });
 
 /**
+ * @summary Reset paper portfolio (clears trades, positions, secured earnings; cash returns to $100k)
+ */
+export const ResetSimulatorResponse = zod.object({
+  success: zod.boolean(),
+  message: zod.string(),
+  cashBalance: zod.number(),
+});
+
+/**
  * @summary Withdraw funds (paper or live via Coinbase)
  */
 export const WithdrawFundsBody = zod.object({

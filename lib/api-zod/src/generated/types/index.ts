@@ -29,6 +29,7 @@ export * from "./performancePoint";
 export * from "./portfolioOverview";
 export * from "./position";
 export * from "./priceCandle";
+export * from "./resetSimulator200";
 export * from "./runAgentBody";
 export * from "./securedEarningEntry";
 export * from "./securedEarningsResponse";
