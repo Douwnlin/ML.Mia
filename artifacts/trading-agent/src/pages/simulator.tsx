@@ -214,7 +214,7 @@ export default function Simulator() {
       </div>
 
       {/* Watchlist */}
-      <h2 className="text-xl font-bold mt-8 mb-4 tracking-tight">Live Signals — Paper Execution</h2>
+      <h2 className="text-xl font-bold mt-8 mb-4 tracking-tight">Market Assets</h2>
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         {watchlistLoading
           ? Array(3).fill(0).map((_, i) => (
