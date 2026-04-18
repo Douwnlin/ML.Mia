@@ -18,6 +18,8 @@ import type {
 
 import type {
   AgentConfig,
+  AutoSelectResult,
+  BatchTradeResult,
   FundsOperationBody,
   FundsOperationResult,
   GetPriceHistoryParams,
@@ -31,6 +33,7 @@ import type {
   Position,
   PriceCandle,
   RunAgentBody,
+  SelectedSymbolsResult,
   SendFundsBody,
   SymbolInfo,
   SystemHealth,
@@ -39,6 +42,7 @@ import type {
   TradeDecision,
   TradingSignal,
   UpdateAgentConfigBody,
+  UpdateSelectedSymbolsBody,
 } from "./api.schemas";
 
 import { customFetch } from "../custom-fetch";
@@ -306,6 +310,87 @@ export const useRunTradingAgent = <
   TContext
 > => {
   return useMutation(getRunTradingAgentMutationOptions(options));
+};
+
+/**
+ * @summary Run the live trading agent on all selected symbols
+ */
+export const getRunTradingAgentAllUrl = () => {
+  return `/api/trading/run-all`;
+};
+
+export const runTradingAgentAll = async (
+  options?: RequestInit,
+): Promise<BatchTradeResult> => {
+  return customFetch<BatchTradeResult>(getRunTradingAgentAllUrl(), {
+    ...options,
+    method: "POST",
+  });
+};
+
+export const getRunTradingAgentAllMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof runTradingAgentAll>>,
+    TError,
+    void,
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof runTradingAgentAll>>,
+  TError,
+  void,
+  TContext
+> => {
+  const mutationKey = ["runTradingAgentAll"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof runTradingAgentAll>>,
+    void
+  > = () => {
+    return runTradingAgentAll(requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type RunTradingAgentAllMutationResult = NonNullable<
+  Awaited<ReturnType<typeof runTradingAgentAll>>
+>;
+
+export type RunTradingAgentAllMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Run the live trading agent on all selected symbols
+ */
+export const useRunTradingAgentAll = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof runTradingAgentAll>>,
+    TError,
+    void,
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof runTradingAgentAll>>,
+  TError,
+  void,
+  TContext
+> => {
+  return useMutation(getRunTradingAgentAllMutationOptions(options));
 };
 
 /**
@@ -958,6 +1043,249 @@ export function useGetWatchlist<
 }
 
 /**
+ * @summary Get the full universe of available tradeable symbols
+ */
+export const getGetAllSymbolsCatalogUrl = () => {
+  return `/api/market/all-symbols`;
+};
+
+export const getAllSymbolsCatalog = async (
+  options?: RequestInit,
+): Promise<SymbolInfo[]> => {
+  return customFetch<SymbolInfo[]>(getGetAllSymbolsCatalogUrl(), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetAllSymbolsCatalogQueryKey = () => {
+  return [`/api/market/all-symbols`] as const;
+};
+
+export const getGetAllSymbolsCatalogQueryOptions = <
+  TData = Awaited<ReturnType<typeof getAllSymbolsCatalog>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getAllSymbolsCatalog>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetAllSymbolsCatalogQueryKey();
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getAllSymbolsCatalog>>
+  > = ({ signal }) => getAllSymbolsCatalog({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getAllSymbolsCatalog>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetAllSymbolsCatalogQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getAllSymbolsCatalog>>
+>;
+export type GetAllSymbolsCatalogQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Get the full universe of available tradeable symbols
+ */
+
+export function useGetAllSymbolsCatalog<
+  TData = Awaited<ReturnType<typeof getAllSymbolsCatalog>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getAllSymbolsCatalog>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetAllSymbolsCatalogQueryOptions(options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Update the user's selected symbols (max 5)
+ */
+export const getUpdateSelectedSymbolsUrl = () => {
+  return `/api/market/selected-symbols`;
+};
+
+export const updateSelectedSymbols = async (
+  updateSelectedSymbolsBody: UpdateSelectedSymbolsBody,
+  options?: RequestInit,
+): Promise<SelectedSymbolsResult> => {
+  return customFetch<SelectedSymbolsResult>(getUpdateSelectedSymbolsUrl(), {
+    ...options,
+    method: "PUT",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(updateSelectedSymbolsBody),
+  });
+};
+
+export const getUpdateSelectedSymbolsMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateSelectedSymbols>>,
+    TError,
+    { data: BodyType<UpdateSelectedSymbolsBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateSelectedSymbols>>,
+  TError,
+  { data: BodyType<UpdateSelectedSymbolsBody> },
+  TContext
+> => {
+  const mutationKey = ["updateSelectedSymbols"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateSelectedSymbols>>,
+    { data: BodyType<UpdateSelectedSymbolsBody> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return updateSelectedSymbols(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UpdateSelectedSymbolsMutationResult = NonNullable<
+  Awaited<ReturnType<typeof updateSelectedSymbols>>
+>;
+export type UpdateSelectedSymbolsMutationBody =
+  BodyType<UpdateSelectedSymbolsBody>;
+export type UpdateSelectedSymbolsMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Update the user's selected symbols (max 5)
+ */
+export const useUpdateSelectedSymbols = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateSelectedSymbols>>,
+    TError,
+    { data: BodyType<UpdateSelectedSymbolsBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof updateSelectedSymbols>>,
+  TError,
+  { data: BodyType<UpdateSelectedSymbolsBody> },
+  TContext
+> => {
+  return useMutation(getUpdateSelectedSymbolsMutationOptions(options));
+};
+
+/**
+ * @summary Let the agent auto-pick the top 5 best-performing symbols
+ */
+export const getAutoSelectSymbolsUrl = () => {
+  return `/api/market/auto-select`;
+};
+
+export const autoSelectSymbols = async (
+  options?: RequestInit,
+): Promise<AutoSelectResult> => {
+  return customFetch<AutoSelectResult>(getAutoSelectSymbolsUrl(), {
+    ...options,
+    method: "POST",
+  });
+};
+
+export const getAutoSelectSymbolsMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof autoSelectSymbols>>,
+    TError,
+    void,
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof autoSelectSymbols>>,
+  TError,
+  void,
+  TContext
+> => {
+  const mutationKey = ["autoSelectSymbols"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof autoSelectSymbols>>,
+    void
+  > = () => {
+    return autoSelectSymbols(requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AutoSelectSymbolsMutationResult = NonNullable<
+  Awaited<ReturnType<typeof autoSelectSymbols>>
+>;
+
+export type AutoSelectSymbolsMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Let the agent auto-pick the top 5 best-performing symbols
+ */
+export const useAutoSelectSymbols = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof autoSelectSymbols>>,
+    TError,
+    void,
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof autoSelectSymbols>>,
+  TError,
+  void,
+  TContext
+> => {
+  return useMutation(getAutoSelectSymbolsMutationOptions(options));
+};
+
+/**
  * @summary Get system health status for all ML brain components
  */
 export const getGetSystemHealthUrl = () => {
@@ -1381,6 +1709,87 @@ export function useGetSimulatorTrades<
 
   return { ...query, queryKey: queryOptions.queryKey };
 }
+
+/**
+ * @summary Run the paper trading agent on all selected symbols
+ */
+export const getRunSimulatorAgentAllUrl = () => {
+  return `/api/simulator/run-all`;
+};
+
+export const runSimulatorAgentAll = async (
+  options?: RequestInit,
+): Promise<BatchTradeResult> => {
+  return customFetch<BatchTradeResult>(getRunSimulatorAgentAllUrl(), {
+    ...options,
+    method: "POST",
+  });
+};
+
+export const getRunSimulatorAgentAllMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof runSimulatorAgentAll>>,
+    TError,
+    void,
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof runSimulatorAgentAll>>,
+  TError,
+  void,
+  TContext
+> => {
+  const mutationKey = ["runSimulatorAgentAll"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof runSimulatorAgentAll>>,
+    void
+  > = () => {
+    return runSimulatorAgentAll(requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type RunSimulatorAgentAllMutationResult = NonNullable<
+  Awaited<ReturnType<typeof runSimulatorAgentAll>>
+>;
+
+export type RunSimulatorAgentAllMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Run the paper trading agent on all selected symbols
+ */
+export const useRunSimulatorAgentAll = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof runSimulatorAgentAll>>,
+    TError,
+    void,
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof runSimulatorAgentAll>>,
+  TError,
+  void,
+  TContext
+> => {
+  return useMutation(getRunSimulatorAgentAllMutationOptions(options));
+};
 
 /**
  * @summary Run paper trading agent

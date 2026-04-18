@@ -72,6 +72,41 @@ export interface TradeDecision {
   pnl?: number | null;
 }
 
+export interface BatchTradeResult {
+  symbols: string[];
+  executed: number;
+  trades: TradeDecision[];
+}
+
+export interface SelectedSymbolsResult {
+  selected: string[];
+  max: number;
+}
+
+export type AutoSelectRationaleSignal =
+  (typeof AutoSelectRationaleSignal)[keyof typeof AutoSelectRationaleSignal];
+
+export const AutoSelectRationaleSignal = {
+  BUY: "BUY",
+  SELL: "SELL",
+  HOLD: "HOLD",
+} as const;
+
+export interface AutoSelectRationale {
+  symbol: string;
+  name: string;
+  changePercent: number;
+  confidence: number;
+  signal: AutoSelectRationaleSignal;
+  score: number;
+}
+
+export interface AutoSelectResult {
+  selected: string[];
+  max: number;
+  rationale: AutoSelectRationale[];
+}
+
 export type AgentConfigStrategy =
   (typeof AgentConfigStrategy)[keyof typeof AgentConfigStrategy];
 
@@ -350,6 +385,10 @@ export const GetPriceHistoryPeriod = {
   "1mo": "1mo",
   "3mo": "3mo",
 } as const;
+
+export type UpdateSelectedSymbolsBody = {
+  symbols: string[];
+};
 
 export type GetTechnicalIndicatorsParams = {
   symbol: string;

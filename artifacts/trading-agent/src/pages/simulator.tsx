@@ -2,7 +2,7 @@ import {
   useGetSimulatorOverview,
   useGetSimulatorPositions,
   useGetWatchlist,
-  useRunSimulatorAgent,
+  useRunSimulatorAgentAll,
   useGetAgentConfig,
   useWithdrawFunds,
   useSendFunds,
@@ -11,8 +11,9 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Link } from "wouter";
 import {
-  Activity, Play, TrendingDown, TrendingUp, ArrowDownToLine, Send, FlaskConical, Briefcase
+  Activity, Play, TrendingDown, TrendingUp, ArrowDownToLine, Send, FlaskConical, Briefcase, Settings2
 } from "lucide-react";
+import { SymbolPicker } from "@/components/symbol-picker";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
@@ -37,21 +38,24 @@ export default function Simulator() {
   const { data: positions, isLoading: positionsLoading } = useGetSimulatorPositions({ query: { refetchInterval: 30000 } });
   const { data: watchlist, isLoading: watchlistLoading } = useGetWatchlist({ query: { refetchInterval: 30000 } });
   const { data: config } = useGetAgentConfig();
-  const runAgent = useRunSimulatorAgent();
+  const runAgent = useRunSimulatorAgentAll();
   const withdrawFunds = useWithdrawFunds();
   const sendFunds = useSendFunds();
 
-  const [selectedSymbol, setSelectedSymbol] = useState("AAPL");
+  const [pickerOpen, setPickerOpen] = useState(false);
   const [modal, setModal] = useState<ModalType>(null);
   const [amount, setAmount] = useState("");
   const [toAddress, setToAddress] = useState("");
 
+  const selectedSymbols = watchlist?.map(w => w.symbol) ?? [];
+
   const handleRunAgent = () => {
-    runAgent.mutate({ data: { symbol: selectedSymbol } }, {
+    runAgent.mutate(undefined, {
       onSuccess: (result) => {
+        const summary = result.trades.map(t => `${t.symbol}: ${t.action}`).join(" · ");
         toast({
-          title: "[PAPER] Agent Execution Complete",
-          description: `Action: ${result.action} | Confidence: ${Math.round(result.confidence * 100)}% | No real funds used.`,
+          title: `[PAPER] Agent Ran on ${result.symbols.length} asset${result.symbols.length > 1 ? "s" : ""}`,
+          description: `${result.executed} executed${result.executed > 0 ? " — " : ""}${summary} · No real funds used.`,
         });
       },
       onError: () => {
@@ -123,23 +127,13 @@ export default function Simulator() {
             <span className="text-sm text-muted-foreground">Strategy:</span>
             <span className="text-sm font-semibold capitalize">{config?.strategy?.replace("_", " ") || "Loading..."}</span>
           </div>
-          <div className="flex items-center gap-2 bg-card border border-border px-3 py-1.5 rounded-md">
-            <select
-              className="bg-transparent text-sm border-none outline-none focus:ring-0"
-              value={selectedSymbol}
-              onChange={(e) => setSelectedSymbol(e.target.value)}
-            >
-              {watchlist?.map((w) => <option key={w.symbol} value={w.symbol}>{w.symbol}</option>)}
-              {!watchlist && <option value="AAPL">AAPL</option>}
-            </select>
-          </div>
           <Button
             onClick={handleRunAgent}
-            disabled={runAgent.isPending}
+            disabled={runAgent.isPending || selectedSymbols.length === 0}
             className="bg-emerald-600 text-white hover:bg-emerald-700"
           >
             {runAgent.isPending ? <Activity className="w-4 h-4 mr-2 animate-spin" /> : <Play className="w-4 h-4 mr-2 fill-current" />}
-            Run Paper Agent
+            Run Paper Agent ({selectedSymbols.length})
           </Button>
         </div>
       </div>
@@ -214,7 +208,20 @@ export default function Simulator() {
       </div>
 
       {/* Watchlist */}
-      <h2 className="text-xl font-bold mt-8 mb-4 tracking-tight">Market Assets</h2>
+      <div className="flex items-center justify-between mt-8 mb-4">
+        <h2 className="text-xl font-bold tracking-tight">
+          Market Assets <span className="text-sm font-normal text-muted-foreground">({selectedSymbols.length}/5)</span>
+        </h2>
+        <Button
+          variant="outline"
+          size="sm"
+          className="border-emerald-500/30 text-emerald-400 hover:bg-emerald-500/10 hover:text-emerald-300"
+          onClick={() => setPickerOpen(true)}
+        >
+          <Settings2 className="w-4 h-4 mr-1.5" />
+          Manage Assets
+        </Button>
+      </div>
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         {watchlistLoading
           ? Array(3).fill(0).map((_, i) => (
@@ -343,6 +350,12 @@ export default function Simulator() {
         </CardContent>
       </Card>
 
+      <SymbolPicker
+        open={pickerOpen}
+        onOpenChange={setPickerOpen}
+        initialSelected={selectedSymbols}
+        accent="emerald"
+      />
       {/* Withdraw Modal */}
       <Dialog open={modal === "withdraw"} onOpenChange={(o) => !o && setModal(null)}>
         <DialogContent className="sm:max-w-md">

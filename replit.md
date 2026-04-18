@@ -44,7 +44,17 @@ pnpm workspace monorepo using TypeScript. Each package manages its own dependenc
 
 ## Trading Engine (`artifacts/api-server/src/lib/trading-engine.ts`)
 - Generates simulated OHLCV price data with technical indicators
+- 32-symbol universe (stocks, ETFs, crypto)
 - Strategies: momentum, mean_reversion, trend_following, breakout
 - Signal generation based on RSI, MACD, Bollinger Bands, SMA crossovers
+
+## Selectable Market Assets (max 5)
+- `agentConfigTable.selectedSymbols` (jsonb) stores user's pick
+- `GET /api/market/symbols` (watchlist) returns only selected (default 5)
+- `GET /api/market/all-symbols` returns the full universe for the picker
+- `PUT /api/market/selected-symbols` saves selection (max 5)
+- `POST /api/market/auto-select` agent-picks top 5 by combined change% + signal confidence
+- `POST /api/trading/run-all` & `POST /api/simulator/run-all` execute the agent on all selected symbols simultaneously
+- Frontend: `components/symbol-picker.tsx` dialog used from Dashboard (sky accent) and Simulator (emerald accent)
 
 See the `pnpm-workspace` skill for workspace structure, TypeScript setup, and package details.

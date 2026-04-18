@@ -71,6 +71,19 @@ paths:
               schema:
                 $ref: "#/components/schemas/TradeDecision"
 
+  /trading/run-all:
+    post:
+      operationId: runTradingAgentAll
+      tags: [trading]
+      summary: Run the live trading agent on all selected symbols
+      responses:
+        "200":
+          description: Batch trade results
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BatchTradeResult"
+
   /trading/config:
     get:
       operationId: getAgentConfig
@@ -211,6 +224,59 @@ paths:
                 items:
                   $ref: "#/components/schemas/SymbolInfo"
 
+  /market/all-symbols:
+    get:
+      operationId: getAllSymbolsCatalog
+      tags: [market]
+      summary: Get the full universe of available tradeable symbols
+      responses:
+        "200":
+          description: All symbols with current snapshot
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/SymbolInfo"
+
+  /market/selected-symbols:
+    put:
+      operationId: updateSelectedSymbols
+      tags: [market]
+      summary: Update the user's selected symbols (max 5)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                symbols:
+                  type: array
+                  items:
+                    type: string
+              required: [symbols]
+      responses:
+        "200":
+          description: Saved selection
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SelectedSymbolsResult"
+
+  /market/auto-select:
+    post:
+      operationId: autoSelectSymbols
+      tags: [market]
+      summary: Let the agent auto-pick the top 5 best-performing symbols
+      responses:
+        "200":
+          description: Auto-selected symbols with rationale
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AutoSelectResult"
+
   /system/health:
     get:
       operationId: getSystemHealth
@@ -291,6 +357,19 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/Trade"
+
+  /simulator/run-all:
+    post:
+      operationId: runSimulatorAgentAll
+      tags: [simulator]
+      summary: Run the paper trading agent on all selected symbols
+      responses:
+        "200":
+          description: Batch paper trade results
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BatchTradeResult"
 
   /simulator/run:
     post:
@@ -416,6 +495,56 @@ components:
           type: number
           nullable: true
       required: [tradeId, symbol, action, quantity, price, confidence, reasoning, timestamp]
+
+    BatchTradeResult:
+      type: object
+      properties:
+        symbols:
+          type: array
+          items:
+            type: string
+        executed:
+          type: integer
+        trades:
+          type: array
+          items:
+            $ref: "#/components/schemas/TradeDecision"
+      required: [symbols, executed, trades]
+
+    SelectedSymbolsResult:
+      type: object
+      properties:
+        selected:
+          type: array
+          items:
+            type: string
+        max:
+          type: integer
+      required: [selected, max]
+
+    AutoSelectRationale:
+      type: object
+      properties:
+        symbol: { type: string }
+        name: { type: string }
+        changePercent: { type: number }
+        confidence: { type: number }
+        signal: { type: string, enum: [BUY, SELL, HOLD] }
+        score: { type: number }
+      required: [symbol, name, changePercent, confidence, signal, score]
+
+    AutoSelectResult:
+      type: object
+      properties:
+        selected:
+          type: array
+          items: { type: string }
+        max: { type: integer }
+        rationale:
+          type: array
+          items:
+            $ref: "#/components/schemas/AutoSelectRationale"
+      required: [selected, max, rationale]
 
     AgentConfig:
       type: object

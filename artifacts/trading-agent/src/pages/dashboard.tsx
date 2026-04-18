@@ -1,12 +1,14 @@
 import {
   useGetPortfolioOverview,
   useGetWatchlist,
-  useRunTradingAgent,
+  useRunTradingAgentAll,
   useGetAgentConfig,
   useHealthCheck,
   useWithdrawFunds,
   useSendFunds,
 } from "@workspace/api-client-react";
+import { SymbolPicker } from "@/components/symbol-picker";
+import { Settings2 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Link } from "wouter";
@@ -38,21 +40,24 @@ export default function Dashboard() {
   const { data: config } = useGetAgentConfig();
   const { data: health } = useHealthCheck();
 
-  const runAgent = useRunTradingAgent();
+  const runAgent = useRunTradingAgentAll();
   const withdrawFunds = useWithdrawFunds();
   const sendFunds = useSendFunds();
 
-  const [selectedSymbol, setSelectedSymbol] = useState("AAPL");
+  const [pickerOpen, setPickerOpen] = useState(false);
   const [modal, setModal] = useState<ModalType>(null);
   const [amount, setAmount] = useState("");
   const [toAddress, setToAddress] = useState("");
 
+  const selectedSymbols = watchlist?.map(w => w.symbol) ?? [];
+
   const handleRunAgent = () => {
-    runAgent.mutate({ data: { symbol: selectedSymbol } }, {
+    runAgent.mutate(undefined, {
       onSuccess: (result) => {
+        const summary = result.trades.map(t => `${t.symbol}: ${t.action}`).join(" · ");
         toast({
-          title: "Agent Execution Complete",
-          description: `Action: ${result.action} | Confidence: ${Math.round(result.confidence * 100)}% | Reasoning: ${result.reasoning[0]}`,
+          title: `Live Agent Ran on ${result.symbols.length} asset${result.symbols.length > 1 ? "s" : ""}`,
+          description: `${result.executed} executed${result.executed > 0 ? " — " : ""}${summary}`,
         });
       },
       onError: () => {
@@ -138,23 +143,13 @@ export default function Dashboard() {
               <span className="text-sm font-semibold uppercase">{health?.status || "Unknown"}</span>
             </div>
           </div>
-          <div className="flex items-center gap-2 bg-card border border-border px-3 py-1.5 rounded-md">
-            <select
-              className="bg-transparent text-sm border-none outline-none focus:ring-0"
-              value={selectedSymbol}
-              onChange={(e) => setSelectedSymbol(e.target.value)}
-            >
-              {watchlist?.map((w) => <option key={w.symbol} value={w.symbol}>{w.symbol}</option>)}
-              {!watchlist && <option value="AAPL">AAPL</option>}
-            </select>
-          </div>
           <Button
             onClick={handleRunAgent}
-            disabled={runAgent.isPending}
+            disabled={runAgent.isPending || selectedSymbols.length === 0}
             className="bg-sky-500 text-white hover:bg-sky-600"
           >
             {runAgent.isPending ? <Activity className="w-4 h-4 mr-2 animate-spin" /> : <Play className="w-4 h-4 mr-2 fill-current" />}
-            Run Agent
+            Run Agent ({selectedSymbols.length})
           </Button>
         </div>
       </div>
@@ -219,7 +214,20 @@ export default function Dashboard() {
           </CardContent>
         </Card>
       </div>
-      <h2 className="text-xl font-bold mt-8 mb-4 tracking-tight">Market Assets</h2>
+      <div className="flex items-center justify-between mt-8 mb-4">
+        <h2 className="text-xl font-bold tracking-tight">
+          Market Assets <span className="text-sm font-normal text-muted-foreground">({selectedSymbols.length}/5)</span>
+        </h2>
+        <Button
+          variant="outline"
+          size="sm"
+          className="border-sky-400/30 text-sky-300 hover:bg-sky-400/10 hover:text-sky-200"
+          onClick={() => setPickerOpen(true)}
+        >
+          <Settings2 className="w-4 h-4 mr-1.5" />
+          Manage Assets
+        </Button>
+      </div>
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         {watchlistLoading
           ? Array(3).fill(0).map((_, i) => (
@@ -256,6 +264,12 @@ export default function Dashboard() {
             </Link>
           ))}
       </div>
+      <SymbolPicker
+        open={pickerOpen}
+        onOpenChange={setPickerOpen}
+        initialSelected={selectedSymbols}
+        accent="sky"
+      />
       {/* Withdraw Modal */}
       <Dialog open={modal === "withdraw"} onOpenChange={(o) => !o && setModal(null)}>
         <DialogContent className="sm:max-w-md">

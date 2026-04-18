@@ -165,6 +165,80 @@ router.post("/run", async (req, res) => {
   });
 });
 
+// POST /api/trading/run-all  (run live agent on all selected symbols)
+router.post("/run-all", async (req, res) => {
+  const configs = await db.select().from(agentConfigTable).limit(1);
+  const config = configs[0];
+  const strategy = config?.strategy || "momentum";
+  const externalModelUrl = config?.externalModelUrl;
+  const maxPos = config?.maxPositionSize || 10000;
+  const selected = (config?.selectedSymbols as string[] | undefined) ?? [];
+  const symbols = selected.length > 0 ? selected : ["AAPL", "TSLA", "NVDA", "MSFT", "SPY"];
+
+  const trades = [];
+  for (const symbol of symbols) {
+    const indicators = getLatestIndicators(symbol);
+    const price = getCurrentPrice(symbol);
+    let signal: "BUY" | "SELL" | "HOLD"; let confidence: number; let reasoning: string[];
+
+    if (externalModelUrl) {
+      const result = await callExternalModel(externalModelUrl, symbol, price, indicators);
+      if (result) {
+        ({ signal, confidence, reasoning } = result);
+        reasoning = [`[External Model] ${reasoning[0]}`, ...reasoning.slice(1)];
+      } else {
+        const fb = generateTradingSignal(symbol, strategy, indicators, price);
+        signal = fb.signal; confidence = fb.confidence;
+        reasoning = ["[External Model unavailable — using built-in fallback]", ...fb.reasoning];
+      }
+    } else {
+      ({ signal, confidence, reasoning } = generateTradingSignal(symbol, strategy, indicators, price));
+    }
+
+    const quantity = Math.max(1, Math.floor((maxPos * confidence) / price));
+    let pnl: number | null = null;
+    if (signal === "SELL") {
+      const positions = await db.select().from(positionsTable)
+        .where(and(eq(positionsTable.symbol, symbol), eq(positionsTable.mode, "live")));
+      if (positions[0]) {
+        pnl = Math.round((price - positions[0].avgCost) * positions[0].quantity * 100) / 100;
+        await db.delete(positionsTable)
+          .where(and(eq(positionsTable.symbol, symbol), eq(positionsTable.mode, "live")));
+      }
+    } else if (signal === "BUY") {
+      const existing = await db.select().from(positionsTable)
+        .where(and(eq(positionsTable.symbol, symbol), eq(positionsTable.mode, "live")));
+      if (existing[0]) {
+        const totalQty = existing[0].quantity + quantity;
+        const avgCost = (existing[0].quantity * existing[0].avgCost + quantity * price) / totalQty;
+        await db.update(positionsTable).set({ quantity: totalQty, avgCost })
+          .where(and(eq(positionsTable.symbol, symbol), eq(positionsTable.mode, "live")));
+      } else {
+        await db.insert(positionsTable).values({ symbol, quantity, avgCost: price, mode: "live" });
+      }
+    }
+
+    const [trade] = await db.insert(tradesTable).values({
+      symbol, action: signal,
+      quantity: signal === "HOLD" ? 0 : quantity,
+      price, confidence, pnl, strategy,
+      reasoning: reasoning.join(" | "),
+      mode: "live",
+    }).returning();
+
+    trades.push({
+      tradeId: `TRD-${String(trade.id).padStart(6, "0")}`,
+      symbol: trade.symbol, action: trade.action,
+      quantity: trade.quantity, price: trade.price,
+      confidence: trade.confidence, reasoning,
+      timestamp: trade.timestamp.toISOString(),
+      pnl: trade.pnl ?? null,
+    });
+  }
+
+  return res.json({ symbols, trades, executed: trades.filter(t => t.action !== "HOLD").length });
+});
+
 // GET /api/trading/config
 router.get("/config", async (req, res) => {
   const configs = await db.select().from(agentConfigTable).limit(1);

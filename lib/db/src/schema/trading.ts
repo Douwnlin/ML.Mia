@@ -14,6 +14,7 @@ export const agentConfigTable = pgTable("agent_config", {
   externalModelUrl: text("external_model_url"),
   coinbaseApiKey: text("coinbase_api_key"),
   coinbaseApiSecret: text("coinbase_api_secret"),
+  selectedSymbols: jsonb("selected_symbols").$type<string[]>().notNull().default([]),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
 

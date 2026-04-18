@@ -178,4 +178,64 @@ router.post("/run", async (req, res) => {
   });
 });
 
+// POST /api/simulator/run-all  (run paper agent on all selected symbols)
+router.post("/run-all", async (req, res) => {
+  const configs = await db.select().from(agentConfigTable).limit(1);
+  const config = configs[0];
+  const strategy = config?.strategy || "momentum";
+  const maxPos = config?.maxPositionSize || 10000;
+  const selected = (config?.selectedSymbols as string[] | undefined) ?? [];
+  const symbols = selected.length > 0 ? selected : ["AAPL", "TSLA", "NVDA", "MSFT", "SPY"];
+
+  const trades = [];
+  for (const symbol of symbols) {
+    const indicators = getLatestIndicators(symbol);
+    const price = getCurrentPrice(symbol);
+    const { signal, confidence, reasoning } = generateTradingSignal(symbol, strategy, indicators, price);
+    const quantity = Math.max(1, Math.floor((maxPos * confidence) / price));
+
+    let pnl: number | null = null;
+    if (signal === "SELL") {
+      const positions = await db.select().from(positionsTable)
+        .where(and(eq(positionsTable.symbol, symbol), eq(positionsTable.mode, "paper")));
+      if (positions[0]) {
+        pnl = Math.round((price - positions[0].avgCost) * positions[0].quantity * 100) / 100;
+        await db.delete(positionsTable)
+          .where(and(eq(positionsTable.symbol, symbol), eq(positionsTable.mode, "paper")));
+      }
+    } else if (signal === "BUY") {
+      const existing = await db.select().from(positionsTable)
+        .where(and(eq(positionsTable.symbol, symbol), eq(positionsTable.mode, "paper")));
+      if (existing[0]) {
+        const totalQty = existing[0].quantity + quantity;
+        const avgCost = (existing[0].quantity * existing[0].avgCost + quantity * price) / totalQty;
+        await db.update(positionsTable).set({ quantity: totalQty, avgCost })
+          .where(and(eq(positionsTable.symbol, symbol), eq(positionsTable.mode, "paper")));
+      } else {
+        await db.insert(positionsTable).values({ symbol, quantity, avgCost: price, mode: "paper" });
+      }
+    }
+
+    const [trade] = await db.insert(tradesTable).values({
+      symbol, action: signal,
+      quantity: signal === "HOLD" ? 0 : quantity,
+      price, confidence, pnl, strategy,
+      reasoning: "[PAPER] " + reasoning.join(" | "),
+      mode: "paper",
+    }).returning();
+
+    trades.push({
+      tradeId: `SIM-${String(trade.id).padStart(6, "0")}`,
+      symbol: trade.symbol, action: trade.action,
+      quantity: trade.quantity, price: trade.price,
+      confidence: trade.confidence,
+      reasoning: ["[PAPER] ", ...reasoning],
+      timestamp: trade.timestamp.toISOString(),
+      pnl: trade.pnl ?? null,
+    });
+  }
+
+  return res.json({ symbols, trades, executed: trades.filter(t => t.action !== "HOLD").length });
+});
+
 export default router;

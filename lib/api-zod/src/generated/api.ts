@@ -67,6 +67,27 @@ export const RunTradingAgentResponse = zod.object({
 });
 
 /**
+ * @summary Run the live trading agent on all selected symbols
+ */
+export const RunTradingAgentAllResponse = zod.object({
+  symbols: zod.array(zod.string()),
+  executed: zod.number(),
+  trades: zod.array(
+    zod.object({
+      tradeId: zod.string(),
+      symbol: zod.string(),
+      action: zod.enum(["BUY", "SELL", "HOLD"]),
+      quantity: zod.number(),
+      price: zod.number(),
+      confidence: zod.number(),
+      reasoning: zod.array(zod.string()),
+      timestamp: zod.string(),
+      pnl: zod.number().nullish(),
+    }),
+  ),
+});
+
+/**
  * @summary Get agent configuration
  */
 export const GetAgentConfigResponse = zod.object({
@@ -271,6 +292,53 @@ export const GetWatchlistResponseItem = zod.object({
 export const GetWatchlistResponse = zod.array(GetWatchlistResponseItem);
 
 /**
+ * @summary Get the full universe of available tradeable symbols
+ */
+export const GetAllSymbolsCatalogResponseItem = zod.object({
+  symbol: zod.string(),
+  name: zod.string(),
+  currentPrice: zod.number(),
+  change: zod.number(),
+  changePercent: zod.number(),
+  volume: zod.number(),
+  marketCap: zod.number().nullish(),
+  signal: zod.enum(["BUY", "SELL", "HOLD"]),
+});
+export const GetAllSymbolsCatalogResponse = zod.array(
+  GetAllSymbolsCatalogResponseItem,
+);
+
+/**
+ * @summary Update the user's selected symbols (max 5)
+ */
+export const UpdateSelectedSymbolsBody = zod.object({
+  symbols: zod.array(zod.string()),
+});
+
+export const UpdateSelectedSymbolsResponse = zod.object({
+  selected: zod.array(zod.string()),
+  max: zod.number(),
+});
+
+/**
+ * @summary Let the agent auto-pick the top 5 best-performing symbols
+ */
+export const AutoSelectSymbolsResponse = zod.object({
+  selected: zod.array(zod.string()),
+  max: zod.number(),
+  rationale: zod.array(
+    zod.object({
+      symbol: zod.string(),
+      name: zod.string(),
+      changePercent: zod.number(),
+      confidence: zod.number(),
+      signal: zod.enum(["BUY", "SELL", "HOLD"]),
+      score: zod.number(),
+    }),
+  ),
+});
+
+/**
  * @summary Get system health status for all ML brain components
  */
 export const GetSystemHealthResponse = zod.object({
@@ -370,6 +438,27 @@ export const GetSimulatorTradesResponseItem = zod.object({
 export const GetSimulatorTradesResponse = zod.array(
   GetSimulatorTradesResponseItem,
 );
+
+/**
+ * @summary Run the paper trading agent on all selected symbols
+ */
+export const RunSimulatorAgentAllResponse = zod.object({
+  symbols: zod.array(zod.string()),
+  executed: zod.number(),
+  trades: zod.array(
+    zod.object({
+      tradeId: zod.string(),
+      symbol: zod.string(),
+      action: zod.enum(["BUY", "SELL", "HOLD"]),
+      quantity: zod.number(),
+      price: zod.number(),
+      confidence: zod.number(),
+      reasoning: zod.array(zod.string()),
+      timestamp: zod.string(),
+      pnl: zod.number().nullish(),
+    }),
+  ),
+});
 
 /**
  * @summary Run paper trading agent
