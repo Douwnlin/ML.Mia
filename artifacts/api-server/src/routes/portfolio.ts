@@ -6,7 +6,7 @@ import { getCurrentPrice } from "../lib/trading-engine.js";
 
 const router = Router();
 
-const INITIAL_CASH = 100000;
+const INITIAL_CASH = 0;
 
 // GET /api/portfolio/overview
 router.get("/overview", async (req, res) => {
