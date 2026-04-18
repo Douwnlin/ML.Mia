@@ -18,7 +18,10 @@ import type {
 
 import type {
   AgentConfig,
+  FundsOperationBody,
+  FundsOperationResult,
   GetPriceHistoryParams,
+  GetSimulatorTradesParams,
   GetTechnicalIndicatorsParams,
   GetTradeHistoryParams,
   GetTradingSignalParams,
@@ -28,6 +31,7 @@ import type {
   Position,
   PriceCandle,
   RunAgentBody,
+  SendFundsBody,
   SymbolInfo,
   SystemHealth,
   TechnicalIndicators,
@@ -1130,3 +1134,508 @@ export function useGetTechnicalIndicators<
 
   return { ...query, queryKey: queryOptions.queryKey };
 }
+
+/**
+ * @summary Get paper trading portfolio overview
+ */
+export const getGetSimulatorOverviewUrl = () => {
+  return `/api/simulator/overview`;
+};
+
+export const getSimulatorOverview = async (
+  options?: RequestInit,
+): Promise<PortfolioOverview> => {
+  return customFetch<PortfolioOverview>(getGetSimulatorOverviewUrl(), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetSimulatorOverviewQueryKey = () => {
+  return [`/api/simulator/overview`] as const;
+};
+
+export const getGetSimulatorOverviewQueryOptions = <
+  TData = Awaited<ReturnType<typeof getSimulatorOverview>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getSimulatorOverview>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetSimulatorOverviewQueryKey();
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getSimulatorOverview>>
+  > = ({ signal }) => getSimulatorOverview({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getSimulatorOverview>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetSimulatorOverviewQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getSimulatorOverview>>
+>;
+export type GetSimulatorOverviewQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Get paper trading portfolio overview
+ */
+
+export function useGetSimulatorOverview<
+  TData = Awaited<ReturnType<typeof getSimulatorOverview>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getSimulatorOverview>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetSimulatorOverviewQueryOptions(options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Get open paper trading positions
+ */
+export const getGetSimulatorPositionsUrl = () => {
+  return `/api/simulator/positions`;
+};
+
+export const getSimulatorPositions = async (
+  options?: RequestInit,
+): Promise<Position[]> => {
+  return customFetch<Position[]>(getGetSimulatorPositionsUrl(), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetSimulatorPositionsQueryKey = () => {
+  return [`/api/simulator/positions`] as const;
+};
+
+export const getGetSimulatorPositionsQueryOptions = <
+  TData = Awaited<ReturnType<typeof getSimulatorPositions>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getSimulatorPositions>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetSimulatorPositionsQueryKey();
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getSimulatorPositions>>
+  > = ({ signal }) => getSimulatorPositions({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getSimulatorPositions>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetSimulatorPositionsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getSimulatorPositions>>
+>;
+export type GetSimulatorPositionsQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Get open paper trading positions
+ */
+
+export function useGetSimulatorPositions<
+  TData = Awaited<ReturnType<typeof getSimulatorPositions>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getSimulatorPositions>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetSimulatorPositionsQueryOptions(options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Get paper trade history
+ */
+export const getGetSimulatorTradesUrl = (params?: GetSimulatorTradesParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : value.toString());
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/simulator/trades?${stringifiedParams}`
+    : `/api/simulator/trades`;
+};
+
+export const getSimulatorTrades = async (
+  params?: GetSimulatorTradesParams,
+  options?: RequestInit,
+): Promise<Trade[]> => {
+  return customFetch<Trade[]>(getGetSimulatorTradesUrl(params), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetSimulatorTradesQueryKey = (
+  params?: GetSimulatorTradesParams,
+) => {
+  return [`/api/simulator/trades`, ...(params ? [params] : [])] as const;
+};
+
+export const getGetSimulatorTradesQueryOptions = <
+  TData = Awaited<ReturnType<typeof getSimulatorTrades>>,
+  TError = ErrorType<unknown>,
+>(
+  params?: GetSimulatorTradesParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getSimulatorTrades>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getGetSimulatorTradesQueryKey(params);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getSimulatorTrades>>
+  > = ({ signal }) => getSimulatorTrades(params, { signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getSimulatorTrades>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetSimulatorTradesQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getSimulatorTrades>>
+>;
+export type GetSimulatorTradesQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Get paper trade history
+ */
+
+export function useGetSimulatorTrades<
+  TData = Awaited<ReturnType<typeof getSimulatorTrades>>,
+  TError = ErrorType<unknown>,
+>(
+  params?: GetSimulatorTradesParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getSimulatorTrades>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetSimulatorTradesQueryOptions(params, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Run paper trading agent
+ */
+export const getRunSimulatorAgentUrl = () => {
+  return `/api/simulator/run`;
+};
+
+export const runSimulatorAgent = async (
+  runAgentBody: RunAgentBody,
+  options?: RequestInit,
+): Promise<TradeDecision> => {
+  return customFetch<TradeDecision>(getRunSimulatorAgentUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(runAgentBody),
+  });
+};
+
+export const getRunSimulatorAgentMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof runSimulatorAgent>>,
+    TError,
+    { data: BodyType<RunAgentBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof runSimulatorAgent>>,
+  TError,
+  { data: BodyType<RunAgentBody> },
+  TContext
+> => {
+  const mutationKey = ["runSimulatorAgent"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof runSimulatorAgent>>,
+    { data: BodyType<RunAgentBody> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return runSimulatorAgent(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type RunSimulatorAgentMutationResult = NonNullable<
+  Awaited<ReturnType<typeof runSimulatorAgent>>
+>;
+export type RunSimulatorAgentMutationBody = BodyType<RunAgentBody>;
+export type RunSimulatorAgentMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Run paper trading agent
+ */
+export const useRunSimulatorAgent = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof runSimulatorAgent>>,
+    TError,
+    { data: BodyType<RunAgentBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof runSimulatorAgent>>,
+  TError,
+  { data: BodyType<RunAgentBody> },
+  TContext
+> => {
+  return useMutation(getRunSimulatorAgentMutationOptions(options));
+};
+
+/**
+ * @summary Withdraw funds (paper or live via Coinbase)
+ */
+export const getWithdrawFundsUrl = () => {
+  return `/api/funds/withdraw`;
+};
+
+export const withdrawFunds = async (
+  fundsOperationBody: FundsOperationBody,
+  options?: RequestInit,
+): Promise<FundsOperationResult> => {
+  return customFetch<FundsOperationResult>(getWithdrawFundsUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(fundsOperationBody),
+  });
+};
+
+export const getWithdrawFundsMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof withdrawFunds>>,
+    TError,
+    { data: BodyType<FundsOperationBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof withdrawFunds>>,
+  TError,
+  { data: BodyType<FundsOperationBody> },
+  TContext
+> => {
+  const mutationKey = ["withdrawFunds"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof withdrawFunds>>,
+    { data: BodyType<FundsOperationBody> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return withdrawFunds(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type WithdrawFundsMutationResult = NonNullable<
+  Awaited<ReturnType<typeof withdrawFunds>>
+>;
+export type WithdrawFundsMutationBody = BodyType<FundsOperationBody>;
+export type WithdrawFundsMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Withdraw funds (paper or live via Coinbase)
+ */
+export const useWithdrawFunds = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof withdrawFunds>>,
+    TError,
+    { data: BodyType<FundsOperationBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof withdrawFunds>>,
+  TError,
+  { data: BodyType<FundsOperationBody> },
+  TContext
+> => {
+  return useMutation(getWithdrawFundsMutationOptions(options));
+};
+
+/**
+ * @summary Send funds to an address (paper or live via Coinbase)
+ */
+export const getSendFundsUrl = () => {
+  return `/api/funds/send`;
+};
+
+export const sendFunds = async (
+  sendFundsBody: SendFundsBody,
+  options?: RequestInit,
+): Promise<FundsOperationResult> => {
+  return customFetch<FundsOperationResult>(getSendFundsUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(sendFundsBody),
+  });
+};
+
+export const getSendFundsMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof sendFunds>>,
+    TError,
+    { data: BodyType<SendFundsBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof sendFunds>>,
+  TError,
+  { data: BodyType<SendFundsBody> },
+  TContext
+> => {
+  const mutationKey = ["sendFunds"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof sendFunds>>,
+    { data: BodyType<SendFundsBody> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return sendFunds(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type SendFundsMutationResult = NonNullable<
+  Awaited<ReturnType<typeof sendFunds>>
+>;
+export type SendFundsMutationBody = BodyType<SendFundsBody>;
+export type SendFundsMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Send funds to an address (paper or live via Coinbase)
+ */
+export const useSendFunds = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof sendFunds>>,
+    TError,
+    { data: BodyType<SendFundsBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof sendFunds>>,
+  TError,
+  { data: BodyType<SendFundsBody> },
+  TContext
+> => {
+  return useMutation(getSendFundsMutationOptions(options));
+};

@@ -15,6 +15,10 @@ tags:
     description: Portfolio management
   - name: market
     description: Market data
+  - name: simulator
+    description: Paper trading simulator
+  - name: funds
+    description: Fund operations
 paths:
   /healthz:
     get:
@@ -238,6 +242,112 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/TechnicalIndicators"
+
+  /simulator/overview:
+    get:
+      operationId: getSimulatorOverview
+      tags: [simulator]
+      summary: Get paper trading portfolio overview
+      responses:
+        "200":
+          description: Paper portfolio overview
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortfolioOverview"
+
+  /simulator/positions:
+    get:
+      operationId: getSimulatorPositions
+      tags: [simulator]
+      summary: Get open paper trading positions
+      responses:
+        "200":
+          description: Paper positions
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Position"
+
+  /simulator/trades:
+    get:
+      operationId: getSimulatorTrades
+      tags: [simulator]
+      summary: Get paper trade history
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 50
+      responses:
+        "200":
+          description: Paper trade history
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Trade"
+
+  /simulator/run:
+    post:
+      operationId: runSimulatorAgent
+      tags: [simulator]
+      summary: Run paper trading agent
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RunAgentBody"
+      responses:
+        "200":
+          description: Paper trade decision
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TradeDecision"
+
+  /funds/withdraw:
+    post:
+      operationId: withdrawFunds
+      tags: [funds]
+      summary: Withdraw funds (paper or live via Coinbase)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FundsOperationBody"
+      responses:
+        "200":
+          description: Withdrawal result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FundsOperationResult"
+
+  /funds/send:
+    post:
+      operationId: sendFunds
+      tags: [funds]
+      summary: Send funds to an address (paper or live via Coinbase)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SendFundsBody"
+      responses:
+        "200":
+          description: Send result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FundsOperationResult"
 
 components:
   schemas:
@@ -546,6 +656,52 @@ components:
         checkedAt:
           type: string
       required: [overall, components, checkedAt]
+
+    FundsOperationBody:
+      type: object
+      properties:
+        amount:
+          type: number
+        mode:
+          type: string
+          enum: [live, paper]
+        address:
+          type: string
+      required: [amount, mode]
+
+    SendFundsBody:
+      type: object
+      properties:
+        amount:
+          type: number
+        mode:
+          type: string
+          enum: [live, paper]
+        toAddress:
+          type: string
+        asset:
+          type: string
+      required: [amount, mode]
+
+    FundsOperationResult:
+      type: object
+      properties:
+        success:
+          type: boolean
+        mode:
+          type: string
+        amount:
+          type: number
+          nullable: true
+        message:
+          type: string
+        transactionId:
+          type: string
+          nullable: true
+        requiresCoinbase:
+          type: boolean
+          nullable: true
+      required: [success, mode, message]
 
     TechnicalIndicators:
       type: object

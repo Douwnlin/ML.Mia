@@ -1,0 +1,181 @@
+import { Router } from "express";
+import { db } from "@workspace/db";
+import { agentConfigTable, tradesTable, positionsTable } from "@workspace/db";
+import { eq, desc, and } from "drizzle-orm";
+import {
+  getLatestIndicators,
+  generateTradingSignal,
+  getCurrentPrice,
+} from "../lib/trading-engine.js";
+
+const router = Router();
+
+const PAPER_INITIAL_CASH = 100000;
+
+function calcPaperOverview(trades: typeof tradesTable.$inferSelect[], positions: typeof positionsTable.$inferSelect[]) {
+  let positionValue = 0;
+  let unrealizedPnl = 0;
+  for (const pos of positions) {
+    const price = getCurrentPrice(pos.symbol);
+    positionValue += price * pos.quantity;
+    unrealizedPnl += (price - pos.avgCost) * pos.quantity;
+  }
+
+  const closedPnl = trades.reduce((sum, t) => sum + (t.pnl || 0), 0);
+  const buyCost = trades.filter(t => t.action === "BUY").reduce((s, t) => s + t.price * t.quantity, 0);
+  const sellReceipts = trades.filter(t => t.action === "SELL").reduce((s, t) => s + t.price * t.quantity, 0);
+  const cashBalance = Math.round((PAPER_INITIAL_CASH - buyCost + sellReceipts) * 100) / 100;
+
+  const totalValue = Math.round((cashBalance + positionValue) * 100) / 100;
+  const totalPnl = Math.round((closedPnl + unrealizedPnl) * 100) / 100;
+  const totalPnlPercent = Math.round((totalPnl / PAPER_INITIAL_CASH) * 10000) / 100;
+
+  const todayTrades = trades.filter(t => {
+    const d = new Date(t.timestamp);
+    return d.toDateString() === new Date().toDateString();
+  });
+  const dayPnl = Math.round(todayTrades.reduce((s, t) => s + (t.pnl || 0), 0) * 100) / 100;
+  const dayPnlPercent = Math.round((dayPnl / PAPER_INITIAL_CASH) * 10000) / 100;
+
+  const closedTrades = trades.filter(t => t.pnl !== null);
+  const winRate = closedTrades.length > 0
+    ? Math.round((closedTrades.filter(t => (t.pnl ?? 0) > 0).length / closedTrades.length) * 10000) / 100
+    : 0;
+
+  const returns = closedTrades.map(t => ((t.pnl ?? 0) / (t.price * t.quantity)) || 0);
+  const avgReturn = returns.length > 0 ? returns.reduce((a, b) => a + b, 0) / returns.length : 0;
+  const stdReturn = returns.length > 1 ? Math.sqrt(returns.reduce((a, b) => a + Math.pow(b - avgReturn, 2), 0) / returns.length) : 0.01;
+  const sharpeRatio = Math.round((avgReturn / stdReturn) * Math.sqrt(252) * 100) / 100;
+  const maxDrawdown = Math.max(0, -Math.min(totalPnlPercent, 0));
+
+  return {
+    cashBalance,
+    totalValue,
+    totalPnl,
+    totalPnlPercent,
+    dayPnl,
+    dayPnlPercent,
+    winRate,
+    totalTrades: trades.filter(t => t.action !== "HOLD").length,
+    openPositions: positions.length,
+    sharpeRatio: isFinite(sharpeRatio) ? sharpeRatio : 0,
+    maxDrawdown: Math.round(maxDrawdown * 100) / 100,
+  };
+}
+
+// GET /api/simulator/overview
+router.get("/overview", async (_req, res) => {
+  const trades = await db.select().from(tradesTable).where(eq(tradesTable.mode, "paper")).orderBy(desc(tradesTable.timestamp));
+  const positions = await db.select().from(positionsTable).where(eq(positionsTable.mode, "paper"));
+  return res.json(calcPaperOverview(trades, positions));
+});
+
+// GET /api/simulator/positions
+router.get("/positions", async (_req, res) => {
+  const positions = await db.select().from(positionsTable).where(eq(positionsTable.mode, "paper"));
+  const result = positions.map(pos => {
+    const price = getCurrentPrice(pos.symbol);
+    const marketValue = Math.round(price * pos.quantity * 100) / 100;
+    const unrealizedPnl = Math.round((price - pos.avgCost) * pos.quantity * 100) / 100;
+    const unrealizedPnlPercent = Math.round(((price - pos.avgCost) / pos.avgCost) * 10000) / 100;
+    return {
+      id: pos.id,
+      symbol: pos.symbol,
+      quantity: pos.quantity,
+      avgCost: pos.avgCost,
+      currentPrice: price,
+      marketValue,
+      unrealizedPnl,
+      unrealizedPnlPercent,
+      openedAt: pos.openedAt.toISOString(),
+    };
+  });
+  return res.json(result);
+});
+
+// GET /api/simulator/trades
+router.get("/trades", async (req, res) => {
+  const { limit = "50" } = req.query as { limit?: string };
+  const lim = Math.min(parseInt(limit) || 50, 200);
+  const trades = await db.select().from(tradesTable)
+    .where(eq(tradesTable.mode, "paper"))
+    .orderBy(desc(tradesTable.timestamp))
+    .limit(lim);
+  return res.json(trades.map(t => ({
+    id: t.id,
+    symbol: t.symbol,
+    action: t.action,
+    quantity: t.quantity,
+    price: t.price,
+    confidence: t.confidence,
+    pnl: t.pnl ?? null,
+    strategy: t.strategy,
+    timestamp: t.timestamp.toISOString(),
+    reasoning: t.reasoning,
+  })));
+});
+
+// POST /api/simulator/run
+router.post("/run", async (req, res) => {
+  const { symbol, quantity: reqQty } = req.body as { symbol: string; quantity?: number };
+  if (!symbol) return res.status(400).json({ error: "symbol is required" });
+
+  const configs = await db.select().from(agentConfigTable).limit(1);
+  const config = configs[0];
+  const strategy = config?.strategy || "momentum";
+
+  const indicators = getLatestIndicators(symbol);
+  const price = getCurrentPrice(symbol);
+  const { signal, confidence, reasoning } = generateTradingSignal(symbol, strategy, indicators, price);
+
+  const maxPos = config?.maxPositionSize || 10000;
+  const quantity = reqQty ?? Math.max(1, Math.floor((maxPos * confidence) / price));
+
+  let pnl: number | null = null;
+  if (signal === "SELL") {
+    const positions = await db.select().from(positionsTable)
+      .where(and(eq(positionsTable.symbol, symbol), eq(positionsTable.mode, "paper")));
+    if (positions[0]) {
+      pnl = Math.round((price - positions[0].avgCost) * positions[0].quantity * 100) / 100;
+      await db.delete(positionsTable)
+        .where(and(eq(positionsTable.symbol, symbol), eq(positionsTable.mode, "paper")));
+    }
+  } else if (signal === "BUY") {
+    const existing = await db.select().from(positionsTable)
+      .where(and(eq(positionsTable.symbol, symbol), eq(positionsTable.mode, "paper")));
+    if (existing[0]) {
+      const totalQty = existing[0].quantity + quantity;
+      const avgCost = (existing[0].quantity * existing[0].avgCost + quantity * price) / totalQty;
+      await db.update(positionsTable).set({ quantity: totalQty, avgCost })
+        .where(and(eq(positionsTable.symbol, symbol), eq(positionsTable.mode, "paper")));
+    } else {
+      await db.insert(positionsTable).values({ symbol, quantity, avgCost: price, mode: "paper" });
+    }
+  }
+
+  const [trade] = await db.insert(tradesTable).values({
+    symbol,
+    action: signal,
+    quantity: signal === "HOLD" ? 0 : quantity,
+    price,
+    confidence,
+    pnl,
+    strategy,
+    reasoning: ["[PAPER] " + reasoning.join(" | ")],
+    mode: "paper",
+  }).returning();
+
+  return res.json({
+    tradeId: `SIM-${String(trade.id).padStart(6, "0")}`,
+    symbol: trade.symbol,
+    action: trade.action,
+    quantity: trade.quantity,
+    price: trade.price,
+    confidence: trade.confidence,
+    reasoning: ["[PAPER] ", ...reasoning],
+    timestamp: trade.timestamp.toISOString(),
+    pnl: trade.pnl ?? null,
+  });
+});
+
+export default router;

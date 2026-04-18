@@ -281,6 +281,44 @@ export interface SystemHealth {
   checkedAt: string;
 }
 
+export type FundsOperationBodyMode =
+  (typeof FundsOperationBodyMode)[keyof typeof FundsOperationBodyMode];
+
+export const FundsOperationBodyMode = {
+  live: "live",
+  paper: "paper",
+} as const;
+
+export interface FundsOperationBody {
+  amount: number;
+  mode: FundsOperationBodyMode;
+  address?: string;
+}
+
+export type SendFundsBodyMode =
+  (typeof SendFundsBodyMode)[keyof typeof SendFundsBodyMode];
+
+export const SendFundsBodyMode = {
+  live: "live",
+  paper: "paper",
+} as const;
+
+export interface SendFundsBody {
+  amount: number;
+  mode: SendFundsBodyMode;
+  toAddress?: string;
+  asset?: string;
+}
+
+export interface FundsOperationResult {
+  success: boolean;
+  mode: string;
+  amount?: number | null;
+  message: string;
+  transactionId?: string | null;
+  requiresCoinbase?: boolean | null;
+}
+
 export type GetTradingSignalParams = {
   symbol: string;
 };
@@ -307,4 +345,8 @@ export const GetPriceHistoryPeriod = {
 
 export type GetTechnicalIndicatorsParams = {
   symbol: string;
+};
+
+export type GetSimulatorTradesParams = {
+  limit?: number;
 };

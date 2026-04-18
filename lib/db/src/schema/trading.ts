@@ -25,6 +25,7 @@ export const tradesTable = pgTable("trades", {
   pnl: real("pnl"),
   strategy: text("strategy").notNull(),
   reasoning: text("reasoning").notNull(),
+  mode: text("mode").notNull().default("live"),
   timestamp: timestamp("timestamp").defaultNow().notNull(),
 });
 
@@ -33,6 +34,7 @@ export const positionsTable = pgTable("positions", {
   symbol: text("symbol").notNull(),
   quantity: real("quantity").notNull(),
   avgCost: real("avg_cost").notNull(),
+  mode: text("mode").notNull().default("live"),
   openedAt: timestamp("opened_at").defaultNow().notNull(),
 });
 

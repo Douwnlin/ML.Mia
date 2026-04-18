@@ -286,3 +286,120 @@ export const GetTechnicalIndicatorsResponse = zod.object({
   volume: zod.number().nullish(),
   volumeSma: zod.number().nullish(),
 });
+
+/**
+ * @summary Get paper trading portfolio overview
+ */
+export const GetSimulatorOverviewResponse = zod.object({
+  cashBalance: zod.number(),
+  totalValue: zod.number(),
+  totalPnl: zod.number(),
+  totalPnlPercent: zod.number(),
+  dayPnl: zod.number(),
+  dayPnlPercent: zod.number(),
+  winRate: zod.number(),
+  totalTrades: zod.number(),
+  openPositions: zod.number(),
+  sharpeRatio: zod.number(),
+  maxDrawdown: zod.number(),
+});
+
+/**
+ * @summary Get open paper trading positions
+ */
+export const GetSimulatorPositionsResponseItem = zod.object({
+  id: zod.number(),
+  symbol: zod.string(),
+  quantity: zod.number(),
+  avgCost: zod.number(),
+  currentPrice: zod.number(),
+  marketValue: zod.number(),
+  unrealizedPnl: zod.number(),
+  unrealizedPnlPercent: zod.number(),
+  openedAt: zod.string(),
+});
+export const GetSimulatorPositionsResponse = zod.array(
+  GetSimulatorPositionsResponseItem,
+);
+
+/**
+ * @summary Get paper trade history
+ */
+export const getSimulatorTradesQueryLimitDefault = 50;
+
+export const GetSimulatorTradesQueryParams = zod.object({
+  limit: zod.coerce.number().default(getSimulatorTradesQueryLimitDefault),
+});
+
+export const GetSimulatorTradesResponseItem = zod.object({
+  id: zod.number(),
+  symbol: zod.string(),
+  action: zod.enum(["BUY", "SELL", "HOLD"]),
+  quantity: zod.number(),
+  price: zod.number(),
+  confidence: zod.number(),
+  pnl: zod.number().nullish(),
+  strategy: zod.string(),
+  timestamp: zod.string(),
+  reasoning: zod.string(),
+});
+export const GetSimulatorTradesResponse = zod.array(
+  GetSimulatorTradesResponseItem,
+);
+
+/**
+ * @summary Run paper trading agent
+ */
+export const RunSimulatorAgentBody = zod.object({
+  symbol: zod.string(),
+  quantity: zod.number().optional(),
+});
+
+export const RunSimulatorAgentResponse = zod.object({
+  tradeId: zod.string(),
+  symbol: zod.string(),
+  action: zod.enum(["BUY", "SELL", "HOLD"]),
+  quantity: zod.number(),
+  price: zod.number(),
+  confidence: zod.number(),
+  reasoning: zod.array(zod.string()),
+  timestamp: zod.string(),
+  pnl: zod.number().nullish(),
+});
+
+/**
+ * @summary Withdraw funds (paper or live via Coinbase)
+ */
+export const WithdrawFundsBody = zod.object({
+  amount: zod.number(),
+  mode: zod.enum(["live", "paper"]),
+  address: zod.string().optional(),
+});
+
+export const WithdrawFundsResponse = zod.object({
+  success: zod.boolean(),
+  mode: zod.string(),
+  amount: zod.number().nullish(),
+  message: zod.string(),
+  transactionId: zod.string().nullish(),
+  requiresCoinbase: zod.boolean().nullish(),
+});
+
+/**
+ * @summary Send funds to an address (paper or live via Coinbase)
+ */
+export const SendFundsBody = zod.object({
+  amount: zod.number(),
+  mode: zod.enum(["live", "paper"]),
+  toAddress: zod.string().optional(),
+  asset: zod.string().optional(),
+});
+
+export const SendFundsResponse = zod.object({
+  success: zod.boolean(),
+  mode: zod.string(),
+  amount: zod.number().nullish(),
+  message: zod.string(),
+  transactionId: zod.string().nullish(),
+  requiresCoinbase: zod.boolean().nullish(),
+});

@@ -1,9 +1,10 @@
 import { Link, useLocation } from "wouter";
-import { Activity, LayoutDashboard, LineChart, List, Settings } from "lucide-react";
+import { Activity, LayoutDashboard, LineChart, List, Settings, FlaskConical } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const NAV_ITEMS = [
   { href: "/", label: "Dashboard", icon: LayoutDashboard },
+  { href: "/simulator", label: "Simulator", icon: FlaskConical },
   { href: "/portfolio", label: "Portfolio", icon: Activity },
   { href: "/trades", label: "Trade History", icon: List },
   { href: "/config", label: "Configuration", icon: Settings },
