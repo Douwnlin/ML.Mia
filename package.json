@@ -4,8 +4,6 @@
   "scripts": {
     "dev:api": "python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000 --reload --reload-dir backend --reload-dir core --reload-dir api --reload-dir pipeline",
     "dev:api:public": "python -m uvicorn backend.main:app --host 0.0.0.0 --port 8000 --reload --reload-dir backend --reload-dir core --reload-dir api --reload-dir pipeline",
-    "dev:web": "npm run dev --prefix web",
-    "dev:full": "concurrently -n api,web -c blue,magenta \"npm run dev:api\" \"npm run dev:web\"",
     "public:url": "concurrently -k -n api,tunnel -c blue,cyan \"npm run dev:api:public\" \"npx lt --port 8000\"",
     "public:url:lean": "cross-env MIA_API_ONLY=1 concurrently -k -n api,tunnel -c blue,cyan \"npm run dev:api:public\" \"npx lt --port 8000\""
   },

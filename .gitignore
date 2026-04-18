@@ -12,9 +12,6 @@ venv/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
-web/node_modules/
-web/.next/
-web/tsconfig.tsbuildinfo
 runtime/*.db
 *.log
 .DS_Store

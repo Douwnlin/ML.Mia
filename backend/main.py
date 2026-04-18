@@ -40,7 +40,7 @@ app.add_middleware(
 app.include_router(router)
 app.include_router(external_router)
 
-# Existing routes remain available for compatibility with web/mobile clients.
+# Sim / metrics / orders for local Docker stack and integrations.
 app.include_router(sim_router, prefix="/sim", tags=["sim"])
 app.include_router(metrics_router, tags=["metrics"])
 app.include_router(orders_router, tags=["orders"])
