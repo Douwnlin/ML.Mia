@@ -24,6 +24,7 @@ import {
   getGetSimulatorTradesQueryKey,
 } from "@workspace/api-client-react";
 import { Activity, TrendingDown } from "lucide-react";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 export type SellTarget = {
   symbol: string;
@@ -35,7 +36,8 @@ export type SellTarget = {
 interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  target: SellTarget | null;
+  target?: SellTarget | null;
+  holdings?: SellTarget[];
   mode: "live" | "paper";
 }
 
@@ -43,7 +45,7 @@ function formatCurrency(value: number) {
   return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(value);
 }
 
-export function SellDialog({ open, onOpenChange, target, mode }: Props) {
+export function SellDialog({ open, onOpenChange, target, holdings, mode }: Props) {
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const sellLive = useSellPosition();
@@ -51,19 +53,61 @@ export function SellDialog({ open, onOpenChange, target, mode }: Props) {
   const isPending = sellLive.isPending || sellPaper.isPending;
 
   const [qty, setQty] = useState<string>("0");
+  const [selectedSymbol, setSelectedSymbol] = useState<string>("");
+
+  // The active target: explicit prop wins, else look up from holdings list by selected symbol.
+  const active: SellTarget | null = target
+    ?? holdings?.find(h => h.symbol === selectedSymbol)
+    ?? null;
 
   useEffect(() => {
-    if (open && target) {
+    if (!open) return;
+    if (target) {
+      setSelectedSymbol(target.symbol);
       setQty(String(target.quantity));
+    } else if (holdings && holdings.length > 0) {
+      const first = holdings[0];
+      setSelectedSymbol(first.symbol);
+      setQty(String(first.quantity));
+    } else {
+      setSelectedSymbol("");
+      setQty("0");
     }
-  }, [open, target]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
 
-  if (!target) return null;
+  // When user changes selected symbol from the dropdown, default qty to that holding's full amount.
+  useEffect(() => {
+    if (!target && holdings) {
+      const h = holdings.find(x => x.symbol === selectedSymbol);
+      if (h) setQty(String(h.quantity));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedSymbol]);
 
-  const max = target.quantity;
+  // Empty-holdings UI for card-level button when nothing is held
+  if (!active) {
+    return (
+      <Dialog open={open} onOpenChange={onOpenChange}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Sell Holding</DialogTitle>
+            <DialogDescription>
+              You have no {mode === "paper" ? "paper " : ""}positions to sell.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button onClick={() => onOpenChange(false)}>Close</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    );
+  }
+
+  const max = active.quantity;
   const numericQty = Math.max(0, Math.min(max, Number(qty) || 0));
-  const proceeds = numericQty * target.currentPrice;
-  const estPnl = (target.currentPrice - target.avgCost) * numericQty;
+  const proceeds = numericQty * active.currentPrice;
+  const estPnl = (active.currentPrice - active.avgCost) * numericQty;
   const accent = mode === "paper" ? "emerald" : "sky";
 
   const setPercent = (pct: number) => {
@@ -80,14 +124,14 @@ export function SellDialog({ open, onOpenChange, target, mode }: Props) {
       return;
     }
     if (numericQty > max) {
-      toast({ title: "Too much", description: `You only hold ${max} ${target.symbol}.`, variant: "destructive" });
+      toast({ title: "Too much", description: `You only hold ${max} ${active.symbol}.`, variant: "destructive" });
       return;
     }
 
     const onSuccess = (data: { quantity: number; price: number; pnl?: number | null }) => {
       const realized = data.pnl ?? 0;
       toast({
-        title: `${mode === "paper" ? "Paper sold" : "Sold"} ${data.quantity} ${target.symbol}`,
+        title: `${mode === "paper" ? "Paper sold" : "Sold"} ${data.quantity} ${active.symbol}`,
         description: `${formatCurrency(data.quantity * data.price)} proceeds · Realized PnL ${realized >= 0 ? "+" : ""}${formatCurrency(realized)}`,
       });
       if (mode === "live") {
@@ -108,7 +152,7 @@ export function SellDialog({ open, onOpenChange, target, mode }: Props) {
       variant: "destructive",
     });
 
-    const body = { data: { symbol: target.symbol, quantity: numericQty } };
+    const body = { data: { symbol: active.symbol, quantity: numericQty } };
     if (mode === "live") {
       sellLive.mutate(body, { onSuccess, onError });
     } else {
@@ -122,7 +166,7 @@ export function SellDialog({ open, onOpenChange, target, mode }: Props) {
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <TrendingDown className={`w-5 h-5 ${accent === "emerald" ? "text-emerald-500" : "text-sky-500"}`} />
-            Sell {target.symbol}
+            Sell {target ? active.symbol : "Holding"}
             {mode === "paper" && (
               <span className="text-[10px] uppercase tracking-wider px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">
                 Paper
@@ -130,11 +174,34 @@ export function SellDialog({ open, onOpenChange, target, mode }: Props) {
             )}
           </DialogTitle>
           <DialogDescription>
-            Holding {max} @ avg cost {formatCurrency(target.avgCost)} · current {formatCurrency(target.currentPrice)}
+            Holding {max} @ avg cost {formatCurrency(active.avgCost)} · current {formatCurrency(active.currentPrice)}
           </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-4 py-2">
+          {!target && holdings && holdings.length > 0 && (
+            <div className="space-y-2">
+              <Label htmlFor="sell-symbol">Symbol</Label>
+              <Select value={selectedSymbol} onValueChange={setSelectedSymbol}>
+                <SelectTrigger id="sell-symbol" className="font-mono">
+                  <SelectValue placeholder="Select a holding" />
+                </SelectTrigger>
+                <SelectContent>
+                  {holdings.map(h => (
+                    <SelectItem key={h.symbol} value={h.symbol} className="font-mono">
+                      <div className="flex items-center justify-between gap-4 w-full">
+                        <span className="font-bold">{h.symbol}</span>
+                        <span className="text-xs text-muted-foreground">
+                          {h.quantity} @ {formatCurrency(h.currentPrice)}
+                        </span>
+                      </div>
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
+
           <div className="space-y-2">
             <Label htmlFor="sell-qty">Quantity to sell</Label>
             <Input
@@ -196,7 +263,7 @@ export function SellDialog({ open, onOpenChange, target, mode }: Props) {
               : "bg-sky-500 text-white hover:bg-sky-600"}
           >
             {isPending ? <Activity className="w-4 h-4 mr-1.5 animate-spin" /> : <TrendingDown className="w-4 h-4 mr-1.5" />}
-            {isPending ? "Selling…" : `Sell ${numericQty} ${target.symbol}`}
+            {isPending ? "Selling…" : `Sell ${numericQty} ${active.symbol}`}
           </Button>
         </DialogFooter>
       </DialogContent>

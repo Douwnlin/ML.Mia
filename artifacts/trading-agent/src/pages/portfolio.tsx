@@ -112,7 +112,18 @@ export default function Portfolio() {
 
       <Card>
         <CardHeader>
-          <CardTitle>Current Holdings</CardTitle>
+          <div className="flex items-center justify-between">
+            <CardTitle>Current Holdings</CardTitle>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={!positions || positions.length === 0}
+              onClick={() => { setSellTarget(null); setSellOpen(true); }}
+            >
+              <TrendingDown className="w-3.5 h-3.5 mr-1" />
+              Sell Holding
+            </Button>
+          </div>
         </CardHeader>
         <CardContent>
           {positionsLoading ? (
@@ -168,7 +179,18 @@ export default function Portfolio() {
         </CardContent>
       </Card>
 
-      <SellDialog open={sellOpen} onOpenChange={setSellOpen} target={sellTarget} mode="live" />
+      <SellDialog
+        open={sellOpen}
+        onOpenChange={setSellOpen}
+        target={sellTarget}
+        holdings={positions?.map(p => ({
+          symbol: p.symbol,
+          quantity: p.quantity,
+          avgCost: p.avgCost,
+          currentPrice: p.currentPrice,
+        }))}
+        mode="live"
+      />
     </div>
   );
 }

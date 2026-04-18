@@ -279,11 +279,26 @@ export default function Simulator() {
                 Paper
               </span>
             </div>
-            {positions && positions.length > 0 && (
-              <span className="text-sm text-muted-foreground">
-                {positions.length} open position{positions.length !== 1 ? "s" : ""}
-              </span>
-            )}
+            <div className="flex items-center gap-3">
+              {positions && positions.length > 0 && (
+                <span className="text-sm text-muted-foreground">
+                  {positions.length} open position{positions.length !== 1 ? "s" : ""}
+                </span>
+              )}
+              <Button
+                size="sm"
+                variant="outline"
+                className="border-emerald-500/40 hover:bg-emerald-500/10 hover:text-emerald-400"
+                disabled={!positions || positions.length === 0}
+                onClick={() => {
+                  setSellTarget(null);
+                  setSellOpen(true);
+                }}
+              >
+                <TrendingDown className="w-3.5 h-3.5 mr-1" />
+                Sell Holding
+              </Button>
+            </div>
           </div>
         </CardHeader>
         <CardContent>
@@ -379,7 +394,18 @@ export default function Simulator() {
         initialSelected={selectedSymbols}
         accent="emerald"
       />
-      <SellDialog open={sellOpen} onOpenChange={setSellOpen} target={sellTarget} mode="paper" />
+      <SellDialog
+        open={sellOpen}
+        onOpenChange={setSellOpen}
+        target={sellTarget}
+        holdings={positions?.map(p => ({
+          symbol: p.symbol,
+          quantity: p.quantity,
+          avgCost: p.avgCost,
+          currentPrice: p.currentPrice,
+        }))}
+        mode="paper"
+      />
       {/* Withdraw Modal */}
       <Dialog open={modal === "withdraw"} onOpenChange={(o) => !o && setModal(null)}>
         <DialogContent className="sm:max-w-md">
