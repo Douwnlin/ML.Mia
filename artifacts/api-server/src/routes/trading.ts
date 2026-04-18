@@ -189,7 +189,54 @@ router.post("/run-all", async (req, res) => {
   const stopLossPct = config?.stopLossPercent ?? null;
 
   const trades = [];
+
+  // Risk-management sweep: check TP/SL on EVERY open live position, regardless of selection / cap
+  const allHeld = await db.select().from(positionsTable).where(eq(positionsTable.mode, "live"));
+  const tpSlClosed = new Set<string>();
+  for (const pos of allHeld) {
+    if (pos.avgCost <= 0) continue;
+    const price = getCurrentPrice(pos.symbol);
+    const pnlPct = ((price - pos.avgCost) / pos.avgCost) * 100;
+    let triggerReason: string | null = null;
+    if (takeProfitPct !== null && pnlPct >= takeProfitPct) {
+      triggerReason = `Take-profit hit: PnL ${pnlPct.toFixed(2)}% ≥ target ${takeProfitPct}% — closing position`;
+    } else if (stopLossPct !== null && pnlPct <= -stopLossPct) {
+      triggerReason = `Stop-loss hit: PnL ${pnlPct.toFixed(2)}% ≤ -${stopLossPct}% — closing position`;
+    }
+    if (!triggerReason) continue;
+
+    const pnl = Math.round((price - pos.avgCost) * pos.quantity * 100) / 100;
+    await db.delete(positionsTable)
+      .where(and(eq(positionsTable.symbol, pos.symbol), eq(positionsTable.mode, "live")));
+
+    const [trade] = await db.insert(tradesTable).values({
+      symbol: pos.symbol,
+      action: "SELL",
+      quantity: pos.quantity,
+      price,
+      confidence: 1,
+      pnl,
+      strategy,
+      reasoning: triggerReason,
+      mode: "live",
+    }).returning();
+
+    tpSlClosed.add(pos.symbol);
+    trades.push({
+      tradeId: `TRD-${String(trade.id).padStart(6, "0")}`,
+      symbol: trade.symbol,
+      action: trade.action,
+      quantity: trade.quantity,
+      price: trade.price,
+      confidence: trade.confidence,
+      reasoning: [triggerReason],
+      timestamp: trade.timestamp.toISOString(),
+      pnl: trade.pnl ?? null,
+    });
+  }
+
   for (const symbol of symbols) {
+    if (tpSlClosed.has(symbol)) continue;
     const indicators = getLatestIndicators(symbol);
     const price = getCurrentPrice(symbol);
     let signal: "BUY" | "SELL" | "HOLD"; let confidence: number; let reasoning: string[];
@@ -206,23 +253,6 @@ router.post("/run-all", async (req, res) => {
       }
     } else {
       ({ signal, confidence, reasoning } = generateTradingSignal(symbol, strategy, indicators, price));
-    }
-
-    // Risk-management override: force SELL if PnL% breaches TP / SL
-    const heldRows = await db.select().from(positionsTable)
-      .where(and(eq(positionsTable.symbol, symbol), eq(positionsTable.mode, "live")));
-    const held = heldRows[0];
-    if (held && held.avgCost > 0) {
-      const pnlPct = ((price - held.avgCost) / held.avgCost) * 100;
-      if (takeProfitPct !== null && pnlPct >= takeProfitPct) {
-        signal = "SELL";
-        confidence = 1;
-        reasoning = [`Take-profit hit: PnL ${pnlPct.toFixed(2)}% ≥ target ${takeProfitPct}% — closing position`];
-      } else if (stopLossPct !== null && pnlPct <= -stopLossPct) {
-        signal = "SELL";
-        confidence = 1;
-        reasoning = [`Stop-loss hit: PnL ${pnlPct.toFixed(2)}% ≤ -${stopLossPct}% — closing position`];
-      }
     }
 
     const quantity = Math.max(1, Math.floor((maxPos * confidence) / price));
