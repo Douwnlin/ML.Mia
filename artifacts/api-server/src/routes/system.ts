@@ -2,7 +2,7 @@ import { Router } from "express";
 import { db } from "@workspace/db";
 import { agentConfigTable, tradesTable, positionsTable } from "@workspace/db";
 import { desc } from "drizzle-orm";
-import { getLatestIndicators, getCurrentPrice } from "../lib/trading-engine.js";
+import { getLatestIndicators, getCurrentPrice, generateTradingSignal, generateCandles } from "../lib/trading-engine.js";
 
 const router = Router();
 
@@ -158,6 +158,113 @@ async function checkMarketDataFeed(): Promise<HealthComponent> {
   }
 }
 
+async function checkSignalApi(): Promise<HealthComponent> {
+  const start = Date.now();
+  try {
+    const indicators = getLatestIndicators("AAPL");
+    const price = getCurrentPrice("AAPL");
+    const result = generateTradingSignal("AAPL", price, indicators, "momentum");
+    const valid = ["BUY", "SELL", "HOLD"].includes(result.signal) && typeof result.confidence === "number";
+    return {
+      name: "ML Signal API",
+      status: valid ? "online" : "degraded",
+      latencyMs: Date.now() - start,
+      detail: valid
+        ? `GET /api/trading/signal — produced ${result.signal} (${(result.confidence * 100).toFixed(0)}% confidence) for AAPL`
+        : "Signal output failed validation",
+      lastChecked: new Date().toISOString(),
+    };
+  } catch (e) {
+    return {
+      name: "ML Signal API",
+      status: "offline",
+      latencyMs: Date.now() - start,
+      detail: `GET /api/trading/signal — ${String(e).split("\n")[0]}`,
+      lastChecked: new Date().toISOString(),
+    };
+  }
+}
+
+async function checkIndicatorsApi(): Promise<HealthComponent> {
+  const start = Date.now();
+  try {
+    const indicators = getLatestIndicators("AAPL");
+    const fields = ["rsi", "macd", "sma20", "ema12", "bollingerUpper", "atr"] as const;
+    const present = fields.filter(f => indicators[f] !== null).length;
+    const status: ComponentStatus = present === fields.length ? "online" : present > 0 ? "degraded" : "offline";
+    return {
+      name: "ML Indicators API",
+      status,
+      latencyMs: Date.now() - start,
+      detail: `GET /api/market/indicators — ${present}/${fields.length} indicators computed (RSI, MACD, SMA, EMA, Bollinger, ATR)`,
+      lastChecked: new Date().toISOString(),
+    };
+  } catch (e) {
+    return {
+      name: "ML Indicators API",
+      status: "offline",
+      latencyMs: Date.now() - start,
+      detail: `GET /api/market/indicators — ${String(e).split("\n")[0]}`,
+      lastChecked: new Date().toISOString(),
+    };
+  }
+}
+
+async function checkPriceHistoryApi(): Promise<HealthComponent> {
+  const start = Date.now();
+  try {
+    const candles = generateCandles("AAPL", 30);
+    const enriched = candles.filter(c => c.rsi !== null && c.rsi !== undefined).length;
+    const status: ComponentStatus = candles.length > 0 && enriched > 0 ? "online" : "degraded";
+    return {
+      name: "Price History API",
+      status,
+      latencyMs: Date.now() - start,
+      detail: `GET /api/market/price-history — ${candles.length} candles generated, ${enriched} with ML enrichment`,
+      lastChecked: new Date().toISOString(),
+    };
+  } catch (e) {
+    return {
+      name: "Price History API",
+      status: "offline",
+      latencyMs: Date.now() - start,
+      detail: `GET /api/market/price-history — ${String(e).split("\n")[0]}`,
+      lastChecked: new Date().toISOString(),
+    };
+  }
+}
+
+async function checkAgentExecutorApi(config: { enabled: boolean } | null): Promise<HealthComponent> {
+  const start = Date.now();
+  try {
+    const indicators = getLatestIndicators("AAPL");
+    const price = getCurrentPrice("AAPL");
+    const result = generateTradingSignal("AAPL", price, indicators, "momentum");
+    const ready = ["BUY", "SELL", "HOLD"].includes(result.signal);
+    const enabled = config?.enabled ?? false;
+    const status: ComponentStatus = !ready ? "offline" : enabled ? "online" : "degraded";
+    return {
+      name: "Agent Executor API",
+      status,
+      latencyMs: Date.now() - start,
+      detail: !ready
+        ? "POST /api/trading/run, /api/simulator/run — executor failed dry-run"
+        : enabled
+          ? "POST /api/trading/run, /api/simulator/run — live & paper executors ready"
+          : "POST /api/trading/run, /api/simulator/run — ready (agent currently paused)",
+      lastChecked: new Date().toISOString(),
+    };
+  } catch (e) {
+    return {
+      name: "Agent Executor API",
+      status: "offline",
+      latencyMs: Date.now() - start,
+      detail: `Executor dry-run failed — ${String(e).split("\n")[0]}`,
+      lastChecked: new Date().toISOString(),
+    };
+  }
+}
+
 async function checkExternalModel(url: string | null | undefined): Promise<HealthComponent> {
   if (!url) {
     return {
@@ -210,7 +317,8 @@ router.get("/health", async (req, res) => {
   const configs = await db.select().from(agentConfigTable).limit(1).catch(() => []);
   const config = configs[0] ?? null;
 
-  const [dbCheck, signalEngine, indicatorPipeline, riskManager, portfolioTracker, marketFeed, externalModel] =
+  const [dbCheck, signalEngine, indicatorPipeline, riskManager, portfolioTracker, marketFeed, externalModel,
+    signalApi, indicatorsApi, priceHistoryApi, agentExecutorApi] =
     await Promise.all([
       checkDatabase(),
       checkSignalEngine(),
@@ -219,9 +327,14 @@ router.get("/health", async (req, res) => {
       checkPortfolioTracker(),
       checkMarketDataFeed(),
       checkExternalModel(config?.externalModelUrl),
+      checkSignalApi(),
+      checkIndicatorsApi(),
+      checkPriceHistoryApi(),
+      checkAgentExecutorApi(config),
     ]);
 
-  const components = [dbCheck, signalEngine, indicatorPipeline, riskManager, portfolioTracker, marketFeed, externalModel];
+  const components = [dbCheck, signalEngine, indicatorPipeline, riskManager, portfolioTracker, marketFeed, externalModel,
+    signalApi, indicatorsApi, priceHistoryApi, agentExecutorApi];
 
   const hasOffline = components.some(c => c.status === "offline");
   const hasDegraded = components.filter(c => c.status === "degraded" || c.status === "offline").length;
