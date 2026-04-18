@@ -195,15 +195,35 @@ router.post("/run-all", async (req, res) => {
   const cap = Math.max(1, Math.min(5, config?.maxConcurrentTrades ?? 5));
   const pool = selected.length > 0 ? selected : ["AAPL", "TSLA", "NVDA", "MSFT", "SPY"];
   const symbols = pool.slice(0, cap);
+  const takeProfitPct = config?.takeProfitPercent ?? null;
+  const stopLossPct = config?.stopLossPercent ?? null;
 
   const trades = [];
   for (const symbol of symbols) {
     const indicators = getLatestIndicators(symbol);
     const price = getCurrentPrice(symbol);
     const sig = generateTradingSignal(symbol, strategy, indicators, price);
-    const signal = sig.signal;
-    const confidence = sig.confidence;
+    let signal = sig.signal;
+    let confidence = sig.confidence;
     let reasoning = sig.reasoning;
+
+    // Risk-management override: force SELL if PnL% breaches TP / SL
+    const heldRows = await db.select().from(positionsTable)
+      .where(and(eq(positionsTable.symbol, symbol), eq(positionsTable.mode, "paper")));
+    const held = heldRows[0];
+    if (held && held.avgCost > 0) {
+      const pnlPct = ((price - held.avgCost) / held.avgCost) * 100;
+      if (takeProfitPct !== null && pnlPct >= takeProfitPct) {
+        signal = "SELL";
+        confidence = 1;
+        reasoning = [`Take-profit hit: PnL ${pnlPct.toFixed(2)}% ≥ target ${takeProfitPct}% — closing position`];
+      } else if (stopLossPct !== null && pnlPct <= -stopLossPct) {
+        signal = "SELL";
+        confidence = 1;
+        reasoning = [`Stop-loss hit: PnL ${pnlPct.toFixed(2)}% ≤ -${stopLossPct}% — closing position`];
+      }
+    }
+
     const quantity = Math.max(1, Math.floor((maxPos * confidence) / price));
 
     let pnl: number | null = null;
