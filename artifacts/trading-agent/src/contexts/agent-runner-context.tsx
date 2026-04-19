@@ -16,10 +16,13 @@ import {
 import { useToast } from "@/hooks/use-toast";
 
 const TIMING_MS: Record<string, number> = {
+  "2s": 2_000,
+  "5s": 5_000,
+  "15s": 15_000,
   "1m": 60_000,
   "5m": 300_000,
   "15m": 900_000,
-  auto: 60_000,
+  auto: 5_000,
 };
 
 type Mode = "live" | "paper";

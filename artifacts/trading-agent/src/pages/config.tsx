@@ -270,7 +270,7 @@ export default function Config() {
                 )}
               </div>
               <div className="grid grid-cols-4 gap-2">
-                {(["1m", "5m", "15m", "auto"] as const).map((opt) => {
+                {(["2s", "5s", "15s", "1m", "5m", "15m", "auto"] as const).map((opt) => {
                   const active = (formData.executionTiming ?? "auto") === opt;
                   return (
                     <Button
