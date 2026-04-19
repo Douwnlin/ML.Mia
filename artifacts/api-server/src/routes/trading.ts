@@ -120,7 +120,7 @@ router.post("/run", async (req, res) => {
   }
 
   const maxPos = config?.maxPositionSize || 10000;
-  let quantity = reqQty ?? Math.max(1, Math.floor((maxPos * confidence) / price));
+  let quantity = reqQty ?? Math.max(0.000001, Math.round(((maxPos * confidence) / price) * 1e6) / 1e6);
 
   let pnl: number | null = null;
   let effectiveSignal: "BUY" | "SELL" | "HOLD" = signal;
@@ -279,7 +279,7 @@ router.post("/run-all", async (req, res) => {
       ({ signal, confidence, reasoning } = generateTradingSignal(symbol, strategy, indicators, price));
     }
 
-    let quantity = Math.max(1, Math.floor((maxPos * confidence) / price));
+    let quantity = Math.max(0.000001, Math.round(((maxPos * confidence) / price) * 1e6) / 1e6);
     let pnl: number | null = null;
     let effectiveSignal: "BUY" | "SELL" | "HOLD" = signal;
     if (signal === "SELL") {
