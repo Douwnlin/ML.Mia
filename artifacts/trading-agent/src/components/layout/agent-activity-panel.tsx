@@ -44,7 +44,9 @@ export function AgentActivityPanel() {
           </button>
         )}
       </div>
-      <div className="flex-1 min-h-0 overflow-y-auto px-3 pb-3 space-y-1.5">
+      <div
+        className="flex-1 min-h-0 overflow-y-auto px-3 pb-3 space-y-1.5 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
+      >
         {activity.length === 0 ? (
           <div className="text-xs text-muted-foreground/60 px-1 py-2 italic">
             No agent runs yet.
