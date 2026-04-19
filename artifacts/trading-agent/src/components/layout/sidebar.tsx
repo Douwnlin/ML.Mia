@@ -2,6 +2,7 @@ import { Link, useLocation } from "wouter";
 import { Activity, LayoutDashboard, LineChart, Settings, FlaskConical, Brain } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { CurrencyPicker } from "@/components/currency-picker";
+import { AgentActivityPanel } from "@/components/layout/agent-activity-panel";
 
 const NAV_ITEMS = [
   { href: "/", label: "Dashboard", icon: LayoutDashboard },
@@ -22,7 +23,7 @@ export function Sidebar() {
           <span className="font-bold text-lg tracking-tight text-[#ffffff]">MIA</span>
         </div>
       </div>
-      <nav className="flex-1 p-4 space-y-1 overflow-y-auto">
+      <nav className="p-4 space-y-1 overflow-y-auto">
         <div className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2 px-2">Menu</div>
         {NAV_ITEMS.map((item) => {
           const isActive = location === item.href || (item.href !== "/" && location.startsWith(item.href));
@@ -45,6 +46,7 @@ export function Sidebar() {
           );
         })}
       </nav>
+      <AgentActivityPanel />
       <div className="p-4 border-t border-border space-y-3">
         <CurrencyPicker />
         <div className="flex items-center justify-between text-xs">

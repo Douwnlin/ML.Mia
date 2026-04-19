@@ -27,6 +27,15 @@ const TIMING_MS: Record<string, number> = {
 
 type Mode = "live" | "paper";
 
+export interface AgentActivityEntry {
+  id: string;
+  mode: Mode;
+  at: number;
+  title: string;
+  description: string;
+  variant?: "default" | "destructive";
+}
+
 interface RunnerState {
   isRunning: boolean;
   intervalMs: number;
@@ -37,7 +46,11 @@ interface RunnerState {
 interface CtxShape {
   live: RunnerState;
   paper: RunnerState;
+  activity: AgentActivityEntry[];
+  clearActivity: () => void;
 }
+
+const MAX_ACTIVITY = 20;
 
 const AgentRunnerContext = createContext<CtxShape | null>(null);
 
@@ -54,6 +67,20 @@ export function AgentRunnerProvider({ children }: { children: ReactNode }) {
   const [paperRunning, setPaperRunning] = useState(false);
   const [liveLastRun, setLiveLastRun] = useState<number | null>(null);
   const [paperLastRun, setPaperLastRun] = useState<number | null>(null);
+  const [activity, setActivity] = useState<AgentActivityEntry[]>([]);
+
+  const pushActivity = useCallback((entry: Omit<AgentActivityEntry, "id" | "at">) => {
+    setActivity((prev) => {
+      const next: AgentActivityEntry = {
+        ...entry,
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        at: Date.now(),
+      };
+      return [next, ...prev].slice(0, MAX_ACTIVITY);
+    });
+  }, []);
+
+  const clearActivity = useCallback(() => setActivity([]), []);
 
   const liveTimer = useRef<ReturnType<typeof setInterval> | null>(null);
   const paperTimer = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -77,15 +104,16 @@ export function AgentRunnerProvider({ children }: { children: ReactNode }) {
     runLive.mutate(undefined, {
       onSuccess: (result) => {
         const summary = result.trades.map((t) => `${t.symbol}: ${t.action}`).join(" · ");
-        toast({
-          title: `Live Agent Ran on ${result.symbols.length} asset${result.symbols.length > 1 ? "s" : ""}`,
+        pushActivity({
+          mode: "live",
+          title: `Live Agent ran on ${result.symbols.length} asset${result.symbols.length > 1 ? "s" : ""}`,
           description: `${result.executed} executed${result.executed > 0 ? " — " : ""}${summary}`,
         });
         setLiveLastRun(Date.now());
         invalidateLive();
       },
       onError: () => {
-        toast({ title: "Execution Failed", description: "Live agent stopped.", variant: "destructive" });
+        pushActivity({ mode: "live", title: "Execution failed", description: "Live agent stopped.", variant: "destructive" });
         if (liveTimer.current) {
           clearInterval(liveTimer.current);
           liveTimer.current = null;
@@ -93,21 +121,22 @@ export function AgentRunnerProvider({ children }: { children: ReactNode }) {
         setLiveRunning(false);
       },
     });
-  }, [runLive, toast, invalidateLive]);
+  }, [runLive, pushActivity, invalidateLive]);
 
   const firePaper = useCallback(() => {
     runPaper.mutate(undefined, {
       onSuccess: (result) => {
         const summary = result.trades.map((t) => `${t.symbol}: ${t.action}`).join(" · ");
-        toast({
-          title: `Paper Agent Ran on ${result.symbols.length} asset${result.symbols.length > 1 ? "s" : ""}`,
+        pushActivity({
+          mode: "paper",
+          title: `Paper Agent ran on ${result.symbols.length} asset${result.symbols.length > 1 ? "s" : ""}`,
           description: `${result.executed} executed${result.executed > 0 ? " — " : ""}${summary}`,
         });
         setPaperLastRun(Date.now());
         invalidatePaper();
       },
       onError: () => {
-        toast({ title: "Execution Failed", description: "Paper agent stopped.", variant: "destructive" });
+        pushActivity({ mode: "paper", title: "Execution failed", description: "Paper agent stopped.", variant: "destructive" });
         if (paperTimer.current) {
           clearInterval(paperTimer.current);
           paperTimer.current = null;
@@ -115,7 +144,7 @@ export function AgentRunnerProvider({ children }: { children: ReactNode }) {
         setPaperRunning(false);
       },
     });
-  }, [runPaper, toast, invalidatePaper]);
+  }, [runPaper, pushActivity, invalidatePaper]);
 
   const fireLiveRef = useRef(fireLive);
   const firePaperRef = useRef(firePaper);
@@ -127,34 +156,28 @@ export function AgentRunnerProvider({ children }: { children: ReactNode }) {
       clearInterval(liveTimer.current);
       liveTimer.current = null;
       setLiveRunning(false);
-      toast({ title: "Live Agent Stopped", description: "The trading agent is no longer running." });
+      pushActivity({ mode: "live", title: "Live Agent stopped", description: "The trading agent is no longer running." });
       return;
     }
     setLiveRunning(true);
-    toast({
-      title: "Live Agent Started",
-      description: `Trading every ${Math.round(intervalMs / 1000)}s.`,
-    });
+    pushActivity({ mode: "live", title: "Live Agent started", description: `Trading every ${Math.round(intervalMs / 1000)}s.` });
     fireLiveRef.current();
     liveTimer.current = setInterval(() => fireLiveRef.current(), intervalMs);
-  }, [intervalMs, toast]);
+  }, [intervalMs, pushActivity]);
 
   const togglePaper = useCallback(() => {
     if (paperTimer.current) {
       clearInterval(paperTimer.current);
       paperTimer.current = null;
       setPaperRunning(false);
-      toast({ title: "Paper Agent Stopped", description: "The simulator agent is no longer running." });
+      pushActivity({ mode: "paper", title: "Paper Agent stopped", description: "The simulator agent is no longer running." });
       return;
     }
     setPaperRunning(true);
-    toast({
-      title: "Paper Agent Started",
-      description: `Trading every ${Math.round(intervalMs / 1000)}s.`,
-    });
+    pushActivity({ mode: "paper", title: "Paper Agent started", description: `Trading every ${Math.round(intervalMs / 1000)}s.` });
     firePaperRef.current();
     paperTimer.current = setInterval(() => firePaperRef.current(), intervalMs);
-  }, [intervalMs, toast]);
+  }, [intervalMs, pushActivity]);
 
   // Re-arm intervals if executionTiming changes mid-run
   useEffect(() => {
@@ -177,6 +200,8 @@ export function AgentRunnerProvider({ children }: { children: ReactNode }) {
   const value: CtxShape = {
     live: { isRunning: liveRunning, intervalMs, lastRunAt: liveLastRun, toggle: toggleLive },
     paper: { isRunning: paperRunning, intervalMs, lastRunAt: paperLastRun, toggle: togglePaper },
+    activity,
+    clearActivity,
   };
 
   return <AgentRunnerContext.Provider value={value}>{children}</AgentRunnerContext.Provider>;
@@ -186,4 +211,10 @@ export function useAgentRunner(mode: Mode): RunnerState {
   const ctx = useContext(AgentRunnerContext);
   if (!ctx) throw new Error("useAgentRunner must be used inside AgentRunnerProvider");
   return ctx[mode];
+}
+
+export function useAgentActivity(): { activity: AgentActivityEntry[]; clear: () => void } {
+  const ctx = useContext(AgentRunnerContext);
+  if (!ctx) throw new Error("useAgentActivity must be used inside AgentRunnerProvider");
+  return { activity: ctx.activity, clear: ctx.clearActivity };
 }
