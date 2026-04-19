@@ -3,6 +3,7 @@ import { db } from "@workspace/db";
 import { agentConfigTable, tradesTable, positionsTable, securedEarningsTable } from "@workspace/db";
 import { eq, desc, and } from "drizzle-orm";
 import { resolveStrategy } from "../lib/strategy-picker.js";
+import { computeTradeBudget } from "../lib/trade-budget.js";
 import {
   getLatestIndicators,
   generateTradingSignal,
@@ -174,7 +175,7 @@ router.post("/run", async (req, res) => {
   if (autoNote) reasoning = [autoNote, ...reasoning];
 
   const maxPos = config?.maxPositionSize || 10000;
-  const tradeBudget = config?.tradeSizeUsd && config.tradeSizeUsd > 0 ? config.tradeSizeUsd : null;
+  const tradeBudget = await computeTradeBudget("paper", config);
   const autoQty = tradeBudget !== null
     ? Math.round((tradeBudget / price) * 1e6) / 1e6
     : Math.round(((maxPos * confidence) / price) * 1e6) / 1e6;
@@ -325,7 +326,7 @@ router.post("/run-all", async (req, res) => {
     const confidence = sig.confidence;
     let reasoning = sig.reasoning;
 
-    const tradeBudget = config?.tradeSizeUsd && config.tradeSizeUsd > 0 ? config.tradeSizeUsd : null;
+    const tradeBudget = await computeTradeBudget("paper", config);
     const autoQty = tradeBudget !== null
       ? Math.round((tradeBudget / price) * 1e6) / 1e6
       : Math.round(((maxPos * confidence) / price) * 1e6) / 1e6;

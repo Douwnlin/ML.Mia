@@ -9,6 +9,7 @@ import {
 } from "@workspace/db";
 import { eq, desc, sql, and } from "drizzle-orm";
 import { resolveStrategy } from "../lib/strategy-picker.js";
+import { computeTradeBudget } from "../lib/trade-budget.js";
 import {
   generateCandles,
   getLatestIndicators,
@@ -122,7 +123,7 @@ router.post("/run", async (req, res) => {
   if (autoNote) reasoning = [autoNote, ...reasoning];
 
   const maxPos = config?.maxPositionSize || 10000;
-  const tradeBudget = config?.tradeSizeUsd && config.tradeSizeUsd > 0 ? config.tradeSizeUsd : null;
+  const tradeBudget = await computeTradeBudget("live", config);
   const autoQty = tradeBudget !== null
     ? Math.round((tradeBudget / price) * 1e6) / 1e6
     : Math.round(((maxPos * confidence) / price) * 1e6) / 1e6;
@@ -285,7 +286,7 @@ router.post("/run-all", async (req, res) => {
       ({ signal, confidence, reasoning } = generateTradingSignal(symbol, strategy, indicators, price));
     }
 
-    const tradeBudget = config?.tradeSizeUsd && config.tradeSizeUsd > 0 ? config.tradeSizeUsd : null;
+    const tradeBudget = await computeTradeBudget("live", config);
     const autoQty = tradeBudget !== null
       ? Math.round((tradeBudget / price) * 1e6) / 1e6
       : Math.round(((maxPos * confidence) / price) * 1e6) / 1e6;
@@ -397,7 +398,7 @@ router.get("/config", async (req, res) => {
 router.put("/config", async (req, res) => {
   const configs = await db.select().from(agentConfigTable).limit(1);
   const updates: Partial<typeof req.body> = {};
-  const allowed = ["strategy", "riskTolerance", "maxPositionSize", "stopLossPercent", "takeProfitPercent", "rebalanceInterval", "executionTiming", "enabled", "externalModelUrl", "coinbaseApiKey", "coinbaseApiSecret", "maxConcurrentTrades", "tradeSizeUsd"];
+  const allowed = ["strategy", "riskTolerance", "maxPositionSize", "stopLossPercent", "takeProfitPercent", "rebalanceInterval", "executionTiming", "enabled", "externalModelUrl", "coinbaseApiKey", "coinbaseApiSecret", "maxConcurrentTrades", "tradeSizeUsd", "tradeSizePercent"];
   for (const key of allowed) {
     if (req.body[key] !== undefined) updates[key] = req.body[key];
   }
@@ -430,6 +431,14 @@ router.put("/config", async (req, res) => {
       dbUpdates.tradeSizeUsd = Number.isFinite(n) && n > 0 ? n : null;
     }
   }
+  if ("tradeSizePercent" in updates) {
+    if (updates.tradeSizePercent === null || updates.tradeSizePercent === "" || updates.tradeSizePercent === undefined) {
+      dbUpdates.tradeSizePercent = null;
+    } else {
+      const n = Number(updates.tradeSizePercent);
+      dbUpdates.tradeSizePercent = Number.isFinite(n) && n > 0 ? Math.min(100, n) : null;
+    }
+  }
   dbUpdates.updatedAt = new Date();
 
   const [c] = await db.update(agentConfigTable).set(dbUpdates).where(eq(agentConfigTable.id, configs[0].id)).returning();
@@ -447,6 +456,7 @@ router.put("/config", async (req, res) => {
     coinbaseConnected: !!(c.coinbaseApiKey && c.coinbaseApiSecret),
     maxConcurrentTrades: c.maxConcurrentTrades,
     tradeSizeUsd: c.tradeSizeUsd ?? null,
+    tradeSizePercent: c.tradeSizePercent ?? null,
   });
 });
 

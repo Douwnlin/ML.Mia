@@ -691,7 +691,13 @@ components:
         tradeSizeUsd:
           type: number
           nullable: true
-          description: Per-trade dollar budget. When set, BUY quantity = tradeSizeUsd / price (fractional shares). When null, falls back to maxPositionSize × confidence sizing.
+          description: "(Deprecated) Per-trade dollar budget. Use tradeSizePercent instead."
+        tradeSizePercent:
+          type: number
+          nullable: true
+          minimum: 0
+          maximum: 100
+          description: Per-trade size as a percentage of total portfolio value (0-100). When set, BUY budget = totalValue × (tradeSizePercent / 100), applied to both live and paper modes. When null, falls back to maxPositionSize × confidence sizing.
       required: [strategy, riskTolerance, maxPositionSize, stopLossPercent, takeProfitPercent, rebalanceInterval, enabled, coinbaseConnected, maxConcurrentTrades]
 
     UpdateAgentConfigBody:
@@ -734,6 +740,11 @@ components:
         tradeSizeUsd:
           type: number
           nullable: true
+        tradeSizePercent:
+          type: number
+          nullable: true
+          minimum: 0
+          maximum: 100
 
     Trade:
       type: object

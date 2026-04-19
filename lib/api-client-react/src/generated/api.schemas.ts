@@ -179,8 +179,14 @@ export interface AgentConfig {
    * @maximum 5
    */
   maxConcurrentTrades: number;
-  /** Per-trade dollar budget. When set, BUY quantity = tradeSizeUsd / price (fractional shares). When null, falls back to maxPositionSize × confidence sizing. */
+  /** (Deprecated) Per-trade dollar budget. Use tradeSizePercent instead. */
   tradeSizeUsd?: number | null;
+  /**
+   * Per-trade size as a percentage of total portfolio value (0-100). When set, BUY budget = totalValue × (tradeSizePercent / 100), applied to both live and paper modes. When null, falls back to maxPositionSize × confidence sizing.
+   * @minimum 0
+   * @maximum 100
+   */
+  tradeSizePercent?: number | null;
 }
 
 export type UpdateAgentConfigBodyStrategy =
@@ -242,6 +248,11 @@ export interface UpdateAgentConfigBody {
    */
   maxConcurrentTrades?: number;
   tradeSizeUsd?: number | null;
+  /**
+   * @minimum 0
+   * @maximum 100
+   */
+  tradeSizePercent?: number | null;
 }
 
 export type TradeAction = (typeof TradeAction)[keyof typeof TradeAction];

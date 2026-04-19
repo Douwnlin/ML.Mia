@@ -214,33 +214,57 @@ export default function Config() {
               />
             </div>
 
-            <div className="space-y-2 pt-4">
+            <div className="space-y-3 pt-4">
               <div className="flex items-center justify-between">
-                <Label>Trade Size (USD per BUY) — fractional shares</Label>
-                {formData.tradeSizeUsd ? (
+                <Label>Trade Size (% of Total Portfolio Value)</Label>
+                {formData.tradeSizePercent && formData.tradeSizePercent > 0 ? (
                   <span className="text-xs font-mono font-semibold px-2 py-0.5 rounded border uppercase tracking-wider bg-emerald-500/10 text-emerald-400 border-emerald-500/20">
-                    Fixed budget
+                    {formData.tradeSizePercent}% of total
                   </span>
                 ) : (
                   <span className="text-xs font-mono font-semibold px-2 py-0.5 rounded border uppercase tracking-wider bg-slate-500/10 text-slate-400 border-slate-500/20">
-                    Auto sizing
+                    Auto (confidence × max position)
                   </span>
                 )}
               </div>
-              <Input
-                type="number"
+              <Slider
+                value={[formData.tradeSizePercent ?? 0]}
                 min={0}
-                step="0.01"
-                placeholder="Leave empty to use confidence-based sizing"
-                value={formData.tradeSizeUsd ?? ""}
-                onChange={(e) => {
-                  const v = e.target.value;
-                  setFormData({ ...formData, tradeSizeUsd: v === "" ? null : Number(v) });
-                }}
+                max={100}
+                step={1}
+                onValueChange={([v]) =>
+                  setFormData({ ...formData, tradeSizePercent: v === 0 ? null : v, tradeSizeUsd: null })
+                }
               />
+              <div className="flex items-center gap-2">
+                <Input
+                  type="number"
+                  min={0}
+                  max={100}
+                  step="0.5"
+                  className="w-28"
+                  placeholder="0"
+                  value={formData.tradeSizePercent ?? ""}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    const n = v === "" ? null : Math.max(0, Math.min(100, Number(v)));
+                    setFormData({ ...formData, tradeSizePercent: n, tradeSizeUsd: null });
+                  }}
+                />
+                <span className="text-sm text-muted-foreground">%</span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="ml-auto text-xs"
+                  onClick={() => setFormData({ ...formData, tradeSizePercent: null, tradeSizeUsd: null })}
+                >
+                  Clear (use auto sizing)
+                </Button>
+              </div>
               <p className="text-xs text-muted-foreground">
-                When set, every BUY spends exactly this much (in USD), splitting the asset into fractional shares as needed.
-                Useful for small portfolios where a single full share would exceed available cash.
+                Each BUY spends this percentage of the current total portfolio value (cash + open positions + secured earnings).
+                Applies to both live and paper modes. Set to 0 (or clear) to fall back to confidence-based sizing.
               </p>
             </div>
 

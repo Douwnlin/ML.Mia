@@ -92,6 +92,9 @@ export const RunTradingAgentAllResponse = zod.object({
  */
 export const getAgentConfigResponseMaxConcurrentTradesMax = 5;
 
+export const getAgentConfigResponseTradeSizePercentMin = 0;
+export const getAgentConfigResponseTradeSizePercentMax = 100;
+
 export const GetAgentConfigResponse = zod.object({
   strategy: zod.enum([
     "momentum",
@@ -139,7 +142,15 @@ export const GetAgentConfigResponse = zod.object({
     .number()
     .nullish()
     .describe(
-      "Per-trade dollar budget. When set, BUY quantity = tradeSizeUsd \/ price (fractional shares). When null, falls back to maxPositionSize × confidence sizing.",
+      "(Deprecated) Per-trade dollar budget. Use tradeSizePercent instead.",
+    ),
+  tradeSizePercent: zod
+    .number()
+    .min(getAgentConfigResponseTradeSizePercentMin)
+    .max(getAgentConfigResponseTradeSizePercentMax)
+    .nullish()
+    .describe(
+      "Per-trade size as a percentage of total portfolio value (0-100). When set, BUY budget = totalValue × (tradeSizePercent \/ 100), applied to both live and paper modes. When null, falls back to maxPositionSize × confidence sizing.",
     ),
 });
 
@@ -147,6 +158,9 @@ export const GetAgentConfigResponse = zod.object({
  * @summary Update agent configuration
  */
 export const updateAgentConfigBodyMaxConcurrentTradesMax = 5;
+
+export const updateAgentConfigBodyTradeSizePercentMin = 0;
+export const updateAgentConfigBodyTradeSizePercentMax = 100;
 
 export const UpdateAgentConfigBody = zod.object({
   strategy: zod
@@ -171,9 +185,17 @@ export const UpdateAgentConfigBody = zod.object({
     .max(updateAgentConfigBodyMaxConcurrentTradesMax)
     .optional(),
   tradeSizeUsd: zod.number().nullish(),
+  tradeSizePercent: zod
+    .number()
+    .min(updateAgentConfigBodyTradeSizePercentMin)
+    .max(updateAgentConfigBodyTradeSizePercentMax)
+    .nullish(),
 });
 
 export const updateAgentConfigResponseMaxConcurrentTradesMax = 5;
+
+export const updateAgentConfigResponseTradeSizePercentMin = 0;
+export const updateAgentConfigResponseTradeSizePercentMax = 100;
 
 export const UpdateAgentConfigResponse = zod.object({
   strategy: zod.enum([
@@ -222,7 +244,15 @@ export const UpdateAgentConfigResponse = zod.object({
     .number()
     .nullish()
     .describe(
-      "Per-trade dollar budget. When set, BUY quantity = tradeSizeUsd \/ price (fractional shares). When null, falls back to maxPositionSize × confidence sizing.",
+      "(Deprecated) Per-trade dollar budget. Use tradeSizePercent instead.",
+    ),
+  tradeSizePercent: zod
+    .number()
+    .min(updateAgentConfigResponseTradeSizePercentMin)
+    .max(updateAgentConfigResponseTradeSizePercentMax)
+    .nullish()
+    .describe(
+      "Per-trade size as a percentage of total portfolio value (0-100). When set, BUY budget = totalValue × (tradeSizePercent \/ 100), applied to both live and paper modes. When null, falls back to maxPositionSize × confidence sizing.",
     ),
 });
 
