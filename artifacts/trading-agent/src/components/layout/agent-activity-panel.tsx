@@ -1,7 +1,13 @@
 import { useEffect, useState } from "react";
 import { Activity, X } from "lucide-react";
-import { useAgentActivity } from "@/contexts/agent-runner-context";
+import { useAgentActivity, type AgentActionKind } from "@/contexts/agent-runner-context";
 import { cn } from "@/lib/utils";
+
+function actionClass(action: AgentActionKind): string {
+  if (action === "BUY") return "bg-emerald-500/10 text-emerald-500 border-emerald-500/30";
+  if (action === "SELL") return "bg-red-500/10 text-red-500 border-red-500/30";
+  return "bg-amber-500/10 text-amber-500 border-amber-500/30";
+}
 
 function timeAgo(ts: number, now: number): string {
   const s = Math.max(0, Math.floor((now - ts) / 1000));
@@ -65,6 +71,22 @@ export function AgentActivityPanel() {
               <div className="mt-1 text-muted-foreground leading-snug break-words">
                 {e.description}
               </div>
+              {e.trades && e.trades.length > 0 && (
+                <div className="mt-1.5 flex flex-wrap gap-1">
+                  {e.trades.map((t, i) => (
+                    <span
+                      key={`${t.symbol}-${i}`}
+                      className={cn(
+                        "inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-medium",
+                        actionClass(t.action)
+                      )}
+                    >
+                      <span className="text-foreground/80">{t.symbol}</span>
+                      <span>{t.action}</span>
+                    </span>
+                  ))}
+                </div>
+              )}
             </div>
           ))
         )}

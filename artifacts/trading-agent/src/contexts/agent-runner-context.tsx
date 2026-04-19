@@ -27,12 +27,18 @@ const TIMING_MS: Record<string, number> = {
 
 type Mode = "live" | "paper";
 
+export type AgentActionKind = "BUY" | "SELL" | "HOLD";
+export interface AgentActivityTrade {
+  symbol: string;
+  action: AgentActionKind;
+}
 export interface AgentActivityEntry {
   id: string;
   mode: Mode;
   at: number;
   title: string;
   description: string;
+  trades?: AgentActivityTrade[];
   variant?: "default" | "destructive";
 }
 
@@ -103,11 +109,13 @@ export function AgentRunnerProvider({ children }: { children: ReactNode }) {
   const fireLive = useCallback(() => {
     runLive.mutate(undefined, {
       onSuccess: (result) => {
-        const summary = result.trades.map((t) => `${t.symbol}: ${t.action}`).join(" · ");
+        const trades = result.trades.map((t) => ({ symbol: t.symbol, action: t.action as AgentActionKind }));
+        const sells = trades.filter((t) => t.action === "SELL").length;
         pushActivity({
           mode: "live",
           title: `Live Agent ran on ${result.symbols.length} asset${result.symbols.length > 1 ? "s" : ""}`,
-          description: `${result.executed} executed${result.executed > 0 ? " — " : ""}${summary}`,
+          description: `${result.executed} executed${sells > 0 ? ` · ${sells} SELL${sells > 1 ? "s" : ""}` : ""}`,
+          trades,
         });
         setLiveLastRun(Date.now());
         invalidateLive();
@@ -126,11 +134,13 @@ export function AgentRunnerProvider({ children }: { children: ReactNode }) {
   const firePaper = useCallback(() => {
     runPaper.mutate(undefined, {
       onSuccess: (result) => {
-        const summary = result.trades.map((t) => `${t.symbol}: ${t.action}`).join(" · ");
+        const trades = result.trades.map((t) => ({ symbol: t.symbol, action: t.action as AgentActionKind }));
+        const sells = trades.filter((t) => t.action === "SELL").length;
         pushActivity({
           mode: "paper",
           title: `Paper Agent ran on ${result.symbols.length} asset${result.symbols.length > 1 ? "s" : ""}`,
-          description: `${result.executed} executed${result.executed > 0 ? " — " : ""}${summary}`,
+          description: `${result.executed} executed${sells > 0 ? ` · ${sells} SELL${sells > 1 ? "s" : ""}` : ""}`,
+          trades,
         });
         setPaperLastRun(Date.now());
         invalidatePaper();
