@@ -304,7 +304,9 @@ router.post("/run-all", async (req, res) => {
     const price = getCurrentPrice(pos.symbol);
     const pnlPct = ((price - pos.avgCost) / pos.avgCost) * 100;
     let triggerReason: string | null = null;
-    if (stopLossPct !== null && pnlPct <= -stopLossPct) {
+    if (takeProfitPct !== null && pnlPct >= takeProfitPct) {
+      triggerReason = `Take-profit hit: PnL ${pnlPct.toFixed(2)}% ≥ target ${takeProfitPct}% — closing position`;
+    } else if (stopLossPct !== null && pnlPct <= -stopLossPct) {
       triggerReason = `Stop-loss hit: PnL ${pnlPct.toFixed(2)}% ≤ -${stopLossPct}% — closing position`;
     }
     if (!triggerReason) continue;

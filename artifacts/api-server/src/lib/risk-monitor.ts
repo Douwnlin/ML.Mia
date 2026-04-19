@@ -4,7 +4,7 @@ import { getCurrentPrice, getLatestIndicators } from "./trading-engine.js";
 import { detectRegime, recordOutcome } from "./self-learning.js";
 import { logger } from "./logger.js";
 
-const TICK_MS = 1000;
+const TICK_MS = 250;
 
 let started = false;
 let running = false;
@@ -18,7 +18,9 @@ async function sweepMode(mode: "live" | "paper", takeProfitPct: number | null, s
     const price = getCurrentPrice(pos.symbol);
     const pnlPct = ((price - pos.avgCost) / pos.avgCost) * 100;
     let triggerReason: string | null = null;
-    if (stopLossPct !== null && pnlPct <= -stopLossPct) {
+    if (takeProfitPct !== null && pnlPct >= takeProfitPct) {
+      triggerReason = `Take-profit hit: PnL ${pnlPct.toFixed(2)}% ≥ target ${takeProfitPct}% — closing position`;
+    } else if (stopLossPct !== null && pnlPct <= -stopLossPct) {
       triggerReason = `Stop-loss hit: PnL ${pnlPct.toFixed(2)}% ≤ -${stopLossPct}% — closing position`;
     }
     if (!triggerReason) continue;
