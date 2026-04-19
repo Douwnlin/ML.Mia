@@ -12,6 +12,15 @@ const router = Router();
 
 const PAPER_INITIAL_CASH = 10 / 0.79;
 
+async function getAvailablePaperCash(): Promise<number> {
+  const trades = await db.select().from(tradesTable).where(eq(tradesTable.mode, "paper"));
+  const buyCost = trades.filter(t => t.action === "BUY").reduce((s, t) => s + t.price * t.quantity, 0);
+  const sellReceipts = trades.filter(t => t.action === "SELL").reduce((s, t) => s + t.price * t.quantity, 0);
+  const earnings = await db.select().from(securedEarningsTable).where(eq(securedEarningsTable.mode, "paper"));
+  const securedEarnings = earnings.reduce((s, e) => s + e.amount, 0);
+  return PAPER_INITIAL_CASH - buyCost + sellReceipts - securedEarnings;
+}
+
 function calcPaperOverview(trades: typeof tradesTable.$inferSelect[], positions: typeof positionsTable.$inferSelect[], securedEarnings: number) {
   let positionValue = 0;
   let unrealizedPnl = 0;
@@ -158,7 +167,7 @@ router.post("/run", async (req, res) => {
   const autoQty = tradeBudget !== null
     ? Math.round((tradeBudget / price) * 1e6) / 1e6
     : Math.round(((maxPos * confidence) / price) * 1e6) / 1e6;
-  const quantity = reqQty ?? Math.max(0.000001, autoQty);
+  let quantity = reqQty ?? Math.max(0.000001, autoQty);
 
   let pnl: number | null = null;
   let effectiveSignal: "BUY" | "SELL" | "HOLD" = signal;
@@ -174,15 +183,32 @@ router.post("/run", async (req, res) => {
       reasoning = [`No open ${symbol} position to sell — skipping`, ...reasoning];
     }
   } else if (signal === "BUY") {
-    const existing = await db.select().from(positionsTable)
-      .where(and(eq(positionsTable.symbol, symbol), eq(positionsTable.mode, "paper")));
-    if (existing[0]) {
-      const totalQty = existing[0].quantity + quantity;
-      const avgCost = (existing[0].quantity * existing[0].avgCost + quantity * price) / totalQty;
-      await db.update(positionsTable).set({ quantity: totalQty, avgCost })
-        .where(and(eq(positionsTable.symbol, symbol), eq(positionsTable.mode, "paper")));
+    const cash = await getAvailablePaperCash();
+    if (cash <= 0.01) {
+      effectiveSignal = "HOLD";
+      reasoning = [`Insufficient paper cash ($${cash.toFixed(2)}) — cannot BUY without going negative`, ...reasoning];
     } else {
-      await db.insert(positionsTable).values({ symbol, quantity, avgCost: price, mode: "paper" });
+      const maxAffordableQty = Math.floor((cash / price) * 1e6) / 1e6;
+      if (maxAffordableQty < quantity) {
+        reasoning = [`Trimmed BUY qty from ${quantity} to ${maxAffordableQty} to stay within available cash $${cash.toFixed(2)}`, ...reasoning];
+      }
+      const finalQty = Math.min(quantity, maxAffordableQty);
+      if (finalQty <= 0) {
+        effectiveSignal = "HOLD";
+        reasoning = [`Cash too low to buy any fractional unit at $${price.toFixed(2)}`, ...reasoning];
+      } else {
+        const existing = await db.select().from(positionsTable)
+          .where(and(eq(positionsTable.symbol, symbol), eq(positionsTable.mode, "paper")));
+        if (existing[0]) {
+          const totalQty = existing[0].quantity + finalQty;
+          const avgCost = (existing[0].quantity * existing[0].avgCost + finalQty * price) / totalQty;
+          await db.update(positionsTable).set({ quantity: totalQty, avgCost })
+            .where(and(eq(positionsTable.symbol, symbol), eq(positionsTable.mode, "paper")));
+        } else {
+          await db.insert(positionsTable).values({ symbol, quantity: finalQty, avgCost: price, mode: "paper" });
+        }
+        quantity = finalQty;
+      }
     }
   }
 
@@ -316,15 +342,30 @@ router.post("/run-all", async (req, res) => {
         effectiveSignal = "HOLD";
         reasoning = [`Position cap reached for ${symbol}: holding ${currentQty} ≥ max ${MAX_QTY_PER_SYMBOL} units — no further BUYs`, ...reasoning];
       } else {
-        const cappedQty = Math.min(quantity, MAX_QTY_PER_SYMBOL - currentQty);
-        quantity = cappedQty;
-        if (existing[0]) {
-          const totalQty = existing[0].quantity + cappedQty;
-          const avgCost = (existing[0].quantity * existing[0].avgCost + cappedQty * price) / totalQty;
-          await db.update(positionsTable).set({ quantity: totalQty, avgCost })
-            .where(and(eq(positionsTable.symbol, symbol), eq(positionsTable.mode, "paper")));
+        const cash = await getAvailablePaperCash();
+        if (cash <= 0.01) {
+          effectiveSignal = "HOLD";
+          reasoning = [`Insufficient paper cash ($${cash.toFixed(2)}) — cannot BUY without going negative`, ...reasoning];
         } else {
-          await db.insert(positionsTable).values({ symbol, quantity: cappedQty, avgCost: price, mode: "paper" });
+          const maxAffordableQty = Math.floor((cash / price) * 1e6) / 1e6;
+          const cappedQty = Math.min(quantity, MAX_QTY_PER_SYMBOL - currentQty, maxAffordableQty);
+          if (cappedQty <= 0) {
+            effectiveSignal = "HOLD";
+            reasoning = [`Cash too low to buy any fractional unit at $${price.toFixed(2)}`, ...reasoning];
+          } else {
+            if (cappedQty < quantity) {
+              reasoning = [`Trimmed BUY qty from ${quantity} to ${cappedQty} (cash $${cash.toFixed(2)} / cap)`, ...reasoning];
+            }
+            quantity = cappedQty;
+            if (existing[0]) {
+              const totalQty = existing[0].quantity + cappedQty;
+              const avgCost = (existing[0].quantity * existing[0].avgCost + cappedQty * price) / totalQty;
+              await db.update(positionsTable).set({ quantity: totalQty, avgCost })
+                .where(and(eq(positionsTable.symbol, symbol), eq(positionsTable.mode, "paper")));
+            } else {
+              await db.insert(positionsTable).values({ symbol, quantity: cappedQty, avgCost: price, mode: "paper" });
+            }
+          }
         }
       }
     }
