@@ -16,7 +16,7 @@ export default function Portfolio() {
   const { format: formatCurrency } = useCurrency();
   const { data: overview, isLoading: overviewLoading } = useGetPortfolioOverview();
   const { data: performance, isLoading: performanceLoading } = useGetPerformanceHistory();
-  const { data: trades, isLoading: tradesLoading } = useGetTradeHistory({ limit: 100 });
+  const { data: trades, isLoading: tradesLoading } = useGetTradeHistory({ limit: 100, mode: "all" });
 
   return (
     <div className="space-y-6">
@@ -115,6 +115,7 @@ export default function Portfolio() {
                 <TableHeader>
                   <TableRow className="hover:bg-transparent">
                     <TableHead>Time</TableHead>
+                    <TableHead>Mode</TableHead>
                     <TableHead>Symbol</TableHead>
                     <TableHead>Action</TableHead>
                     <TableHead className="text-right">Price</TableHead>
@@ -129,6 +130,15 @@ export default function Portfolio() {
                     <TableRow key={trade.id}>
                       <TableCell className="text-muted-foreground font-mono text-xs">
                         {format(new Date(trade.timestamp), "MMM d, HH:mm:ss")}
+                      </TableCell>
+                      <TableCell>
+                        <Badge variant="outline" className={
+                          trade.mode === 'live'
+                            ? 'border-sky-400/50 text-sky-400 font-mono text-[10px]'
+                            : 'border-emerald-500/50 text-emerald-500 font-mono text-[10px]'
+                        }>
+                          {trade.mode === 'live' ? 'LIVE' : 'SIM'}
+                        </Badge>
                       </TableCell>
                       <TableCell className="font-bold">{trade.symbol}</TableCell>
                       <TableCell>

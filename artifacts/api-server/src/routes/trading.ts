@@ -450,19 +450,18 @@ router.put("/config", async (req, res) => {
 
 // GET /api/trading/history
 router.get("/history", async (req, res) => {
-  const { symbol, limit = "50" } = req.query as { symbol?: string; limit?: string };
+  const { symbol, limit = "50", mode = "live" } = req.query as { symbol?: string; limit?: string; mode?: string };
   const lim = Math.min(parseInt(limit) || 50, 200);
+  const modeFilter = mode === "all" ? null : (mode === "paper" ? "paper" : "live");
 
-  let results;
-  if (symbol) {
-    results = await db.select().from(tradesTable)
-      .where(and(eq(tradesTable.symbol, symbol), eq(tradesTable.mode, "live")))
-      .orderBy(desc(tradesTable.timestamp)).limit(lim);
-  } else {
-    results = await db.select().from(tradesTable)
-      .where(eq(tradesTable.mode, "live"))
-      .orderBy(desc(tradesTable.timestamp)).limit(lim);
-  }
+  const conditions = [];
+  if (symbol) conditions.push(eq(tradesTable.symbol, symbol));
+  if (modeFilter) conditions.push(eq(tradesTable.mode, modeFilter));
+  const whereClause = conditions.length > 0 ? (conditions.length === 1 ? conditions[0] : and(...conditions)) : undefined;
+
+  const query = db.select().from(tradesTable);
+  const results = await (whereClause ? query.where(whereClause) : query)
+    .orderBy(desc(tradesTable.timestamp)).limit(lim);
 
   return res.json(results.map(t => ({
     id: t.id,
@@ -475,6 +474,7 @@ router.get("/history", async (req, res) => {
     strategy: t.strategy,
     timestamp: t.timestamp.toISOString(),
     reasoning: t.reasoning,
+    mode: t.mode,
   })));
 });
 

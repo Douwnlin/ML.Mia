@@ -129,6 +129,13 @@ paths:
           schema:
             type: integer
             default: 50
+        - name: mode
+          in: query
+          description: Filter by trading mode. "all" returns both live and paper trades.
+          schema:
+            type: string
+            enum: [live, paper, all]
+            default: live
       responses:
         "200":
           description: Trade history
@@ -753,7 +760,10 @@ components:
           type: string
         reasoning:
           type: string
-      required: [id, symbol, action, quantity, price, confidence, strategy, timestamp, reasoning]
+        mode:
+          type: string
+          enum: [live, paper]
+      required: [id, symbol, action, quantity, price, confidence, strategy, timestamp, reasoning, mode]
 
     SecuredEarningEntry:
       type: object

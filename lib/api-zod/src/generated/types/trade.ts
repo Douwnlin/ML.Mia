@@ -6,6 +6,7 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { TradeAction } from "./tradeAction";
+import type { TradeMode } from "./tradeMode";
 
 export interface Trade {
   id: number;
@@ -18,4 +19,5 @@ export interface Trade {
   strategy: string;
   timestamp: string;
   reasoning: string;
+  mode: TradeMode;
 }

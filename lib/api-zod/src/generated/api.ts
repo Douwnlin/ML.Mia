@@ -230,10 +230,17 @@ export const UpdateAgentConfigResponse = zod.object({
  * @summary Get trade history
  */
 export const getTradeHistoryQueryLimitDefault = 50;
+export const getTradeHistoryQueryModeDefault = `live`;
 
 export const GetTradeHistoryQueryParams = zod.object({
   symbol: zod.coerce.string().optional(),
   limit: zod.coerce.number().default(getTradeHistoryQueryLimitDefault),
+  mode: zod
+    .enum(["live", "paper", "all"])
+    .default(getTradeHistoryQueryModeDefault)
+    .describe(
+      'Filter by trading mode. \"all\" returns both live and paper trades.',
+    ),
 });
 
 export const GetTradeHistoryResponseItem = zod.object({
@@ -247,6 +254,7 @@ export const GetTradeHistoryResponseItem = zod.object({
   strategy: zod.string(),
   timestamp: zod.string(),
   reasoning: zod.string(),
+  mode: zod.enum(["live", "paper"]),
 });
 export const GetTradeHistoryResponse = zod.array(GetTradeHistoryResponseItem);
 
@@ -541,6 +549,7 @@ export const GetSimulatorTradesResponseItem = zod.object({
   strategy: zod.string(),
   timestamp: zod.string(),
   reasoning: zod.string(),
+  mode: zod.enum(["live", "paper"]),
 });
 export const GetSimulatorTradesResponse = zod.array(
   GetSimulatorTradesResponseItem,

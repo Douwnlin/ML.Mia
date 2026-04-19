@@ -252,6 +252,13 @@ export const TradeAction = {
   HOLD: "HOLD",
 } as const;
 
+export type TradeMode = (typeof TradeMode)[keyof typeof TradeMode];
+
+export const TradeMode = {
+  live: "live",
+  paper: "paper",
+} as const;
+
 export interface Trade {
   id: number;
   symbol: string;
@@ -263,6 +270,7 @@ export interface Trade {
   strategy: string;
   timestamp: string;
   reasoning: string;
+  mode: TradeMode;
 }
 
 export interface SecuredEarningEntry {
@@ -429,7 +437,20 @@ export type GetTradingSignalParams = {
 export type GetTradeHistoryParams = {
   symbol?: string;
   limit?: number;
+  /**
+   * Filter by trading mode. "all" returns both live and paper trades.
+   */
+  mode?: GetTradeHistoryMode;
 };
+
+export type GetTradeHistoryMode =
+  (typeof GetTradeHistoryMode)[keyof typeof GetTradeHistoryMode];
+
+export const GetTradeHistoryMode = {
+  live: "live",
+  paper: "paper",
+  all: "all",
+} as const;
 
 export type GetPriceHistoryParams = {
   symbol: string;

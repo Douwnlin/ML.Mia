@@ -5,8 +5,13 @@
  * ML Trading Agent API
  * OpenAPI spec version: 0.1.0
  */
+import type { GetTradeHistoryMode } from "./getTradeHistoryMode";
 
 export type GetTradeHistoryParams = {
   symbol?: string;
   limit?: number;
+  /**
+   * Filter by trading mode. "all" returns both live and paper trades.
+   */
+  mode?: GetTradeHistoryMode;
 };
