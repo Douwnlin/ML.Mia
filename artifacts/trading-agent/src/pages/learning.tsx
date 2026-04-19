@@ -11,7 +11,7 @@ import { useToast } from "@/hooks/use-toast";
 
 const API_BASE = `${import.meta.env.BASE_URL}api`;
 
-type Mode = "paper" | "live";
+type Mode = "all" | "paper" | "live";
 
 interface MemoryEntry {
   strategy: string;
@@ -79,7 +79,7 @@ function winRateColor(rate: number): string {
 }
 
 export default function Learning() {
-  const [mode, setMode] = useState<Mode>("paper");
+  const [mode, setMode] = useState<Mode>("all");
   const queryClient = useQueryClient();
   const { toast } = useToast();
 
@@ -146,6 +146,7 @@ export default function Learning() {
         <div className="flex items-center gap-2">
           <Tabs value={mode} onValueChange={(v) => setMode(v as Mode)}>
             <TabsList>
+              <TabsTrigger value="all">All</TabsTrigger>
               <TabsTrigger value="paper">Paper</TabsTrigger>
               <TabsTrigger value="live">Live</TabsTrigger>
             </TabsList>

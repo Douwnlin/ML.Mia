@@ -80,8 +80,48 @@ function toMemoryEntry(r: typeof strategyMemoryTable.$inferSelect): MemoryEntry 
 }
 
 export async function getMemoryByMode(mode: string): Promise<MemoryEntry[]> {
-  const rows = await db.select().from(strategyMemoryTable).where(eq(strategyMemoryTable.mode, mode));
-  return rows.map(toMemoryEntry).sort((a, b) => b.expectancy - a.expectancy);
+  const rows = mode === "all"
+    ? await db.select().from(strategyMemoryTable)
+    : await db.select().from(strategyMemoryTable).where(eq(strategyMemoryTable.mode, mode));
+  if (mode !== "all") {
+    return rows.map(toMemoryEntry).sort((a, b) => b.expectancy - a.expectancy);
+  }
+  // Aggregate paper + live entries on the same (strategy, symbol, regime)
+  type Agg = {
+    strategy: string; symbol: string; regime: string;
+    wins: number; losses: number; sampleCount: number;
+    totalPnl: number; totalPnlPct: number;
+    bestPnlPct: number; worstPnlPct: number;
+  };
+  const map = new Map<string, Agg>();
+  for (const r of rows) {
+    const k = `${r.strategy}|${r.symbol}|${r.regime}`;
+    const cur = map.get(k);
+    if (!cur) {
+      map.set(k, {
+        strategy: r.strategy, symbol: r.symbol, regime: r.regime,
+        wins: r.wins, losses: r.losses, sampleCount: r.sampleCount,
+        totalPnl: r.totalPnl, totalPnlPct: r.totalPnlPct,
+        bestPnlPct: r.bestPnlPct, worstPnlPct: r.worstPnlPct,
+      });
+    } else {
+      cur.wins += r.wins; cur.losses += r.losses; cur.sampleCount += r.sampleCount;
+      cur.totalPnl += r.totalPnl; cur.totalPnlPct += r.totalPnlPct;
+      cur.bestPnlPct = Math.max(cur.bestPnlPct, r.bestPnlPct);
+      cur.worstPnlPct = Math.min(cur.worstPnlPct, r.worstPnlPct);
+    }
+  }
+  return Array.from(map.values()).map(a => {
+    const winRate = a.sampleCount > 0 ? a.wins / a.sampleCount : 0;
+    const avgPnlPct = a.sampleCount > 0 ? a.totalPnlPct / a.sampleCount : 0;
+    return {
+      strategy: a.strategy, symbol: a.symbol, regime: a.regime, mode: "all",
+      wins: a.wins, losses: a.losses, sampleCount: a.sampleCount,
+      totalPnl: a.totalPnl, totalPnlPct: a.totalPnlPct,
+      winRate, avgPnlPct,
+      expectancy: winRate * Math.max(0, avgPnlPct) - (1 - winRate) * Math.abs(Math.min(0, avgPnlPct)),
+    } as MemoryEntry;
+  }).sort((a, b) => b.expectancy - a.expectancy);
 }
 
 export async function pickStrategyForContext(
@@ -252,8 +292,10 @@ export async function getRecentLessons(limit = 50, mode?: string) {
   return q.orderBy(desc(tradeLessonsTable.createdAt)).limit(Math.min(limit, 200));
 }
 
-export async function getOverallLearningStats(mode: "live" | "paper") {
-  const rows = await db.select().from(strategyMemoryTable).where(eq(strategyMemoryTable.mode, mode));
+export async function getOverallLearningStats(mode: "live" | "paper" | "all") {
+  const rows = mode === "all"
+    ? await db.select().from(strategyMemoryTable)
+    : await db.select().from(strategyMemoryTable).where(eq(strategyMemoryTable.mode, mode));
   const totalWins = rows.reduce((s, r) => s + r.wins, 0);
   const totalLosses = rows.reduce((s, r) => s + r.losses, 0);
   const totalSamples = rows.reduce((s, r) => s + r.sampleCount, 0);

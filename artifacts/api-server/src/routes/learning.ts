@@ -12,26 +12,32 @@ import { getLatestIndicators, getCurrentPrice } from "../lib/trading-engine.js";
 
 const router = Router();
 
-// GET /api/learning/stats?mode=paper|live
+function parseMode(v: unknown): "live" | "paper" | "all" {
+  if (v === "live") return "live";
+  if (v === "paper") return "paper";
+  return "all";
+}
+
+// GET /api/learning/stats?mode=paper|live|all
 router.get("/stats", async (req, res) => {
-  const mode = (req.query.mode === "live" ? "live" : "paper") as "live" | "paper";
+  const mode = parseMode(req.query.mode);
   const stats = await getOverallLearningStats(mode);
   res.json(stats);
 });
 
-// GET /api/learning/memory?mode=paper|live
+// GET /api/learning/memory?mode=paper|live|all
 router.get("/memory", async (req, res) => {
-  const mode = req.query.mode === "live" ? "live" : "paper";
+  const mode = parseMode(req.query.mode);
   const entries = await getMemoryByMode(mode);
   res.json({ mode, entries });
 });
 
-// GET /api/learning/lessons?mode=paper|live&limit=50
+// GET /api/learning/lessons?mode=paper|live|all&limit=50
 router.get("/lessons", async (req, res) => {
-  const mode = req.query.mode === "live" ? "live" : req.query.mode === "paper" ? "paper" : undefined;
+  const mode = parseMode(req.query.mode);
   const limit = Math.min(parseInt(String(req.query.limit ?? "50")) || 50, 200);
-  const lessons = await getRecentLessons(limit, mode);
-  res.json({ mode: mode ?? "all", lessons });
+  const lessons = await getRecentLessons(limit, mode === "all" ? undefined : mode);
+  res.json({ mode, lessons });
 });
 
 // GET /api/learning/regime/:symbol — current detected regime for a symbol
@@ -45,9 +51,16 @@ router.get("/regime/:symbol", async (req, res) => {
 
 // POST /api/learning/backfill — seed memory from existing closed trades (one-time)
 router.post("/backfill", async (req, res) => {
-  const mode = (req.body?.mode === "live" ? "live" : "paper") as "live" | "paper";
-  const count = await backfillFromTrades(mode);
-  res.json({ mode, importedFromTrades: count });
+  const requested = req.body?.mode;
+  if (requested === "live" || requested === "paper") {
+    const count = await backfillFromTrades(requested);
+    return res.json({ mode: requested, importedFromTrades: count });
+  }
+  const [paperCount, liveCount] = await Promise.all([
+    backfillFromTrades("paper"),
+    backfillFromTrades("live"),
+  ]);
+  res.json({ mode: "all", importedFromTrades: paperCount + liveCount, paperImported: paperCount, liveImported: liveCount });
 });
 
 // POST /api/learning/reset — wipe all memory & lessons (start fresh)
@@ -60,7 +73,7 @@ router.post("/reset", async (req, res) => {
   }
   await db.delete(strategyMemoryTable);
   await db.delete(tradeLessonsTable);
-  res.json({ ok: true, scope: "all" });
+  res.json({ ok: true, mode: "all", scope: "all" });
 });
 
 export default router;
