@@ -13,16 +13,22 @@ const router = Router();
 
 const PAPER_INITIAL_CASH = 10 / 0.79;
 
+async function getPaperAdjustment(): Promise<number> {
+  const configs = await db.select().from(agentConfigTable).limit(1);
+  return configs[0]?.paperCashAdjustment ?? 0;
+}
+
 async function getAvailablePaperCash(): Promise<number> {
   const trades = await db.select().from(tradesTable).where(eq(tradesTable.mode, "paper"));
   const buyCost = trades.filter(t => t.action === "BUY").reduce((s, t) => s + t.price * t.quantity, 0);
   const sellReceipts = trades.filter(t => t.action === "SELL").reduce((s, t) => s + t.price * t.quantity, 0);
   const earnings = await db.select().from(securedEarningsTable).where(eq(securedEarningsTable.mode, "paper"));
   const securedEarnings = earnings.reduce((s, e) => s + e.amount, 0);
-  return PAPER_INITIAL_CASH - buyCost + sellReceipts - securedEarnings;
+  const adjustment = await getPaperAdjustment();
+  return PAPER_INITIAL_CASH + adjustment - buyCost + sellReceipts - securedEarnings;
 }
 
-function calcPaperOverview(trades: typeof tradesTable.$inferSelect[], positions: typeof positionsTable.$inferSelect[], securedEarnings: number) {
+function calcPaperOverview(trades: typeof tradesTable.$inferSelect[], positions: typeof positionsTable.$inferSelect[], securedEarnings: number, adjustment: number) {
   let positionValue = 0;
   let unrealizedPnl = 0;
   for (const pos of positions) {
@@ -34,18 +40,20 @@ function calcPaperOverview(trades: typeof tradesTable.$inferSelect[], positions:
   const closedPnl = trades.reduce((sum, t) => sum + (t.pnl || 0), 0);
   const buyCost = trades.filter(t => t.action === "BUY").reduce((s, t) => s + t.price * t.quantity, 0);
   const sellReceipts = trades.filter(t => t.action === "SELL").reduce((s, t) => s + t.price * t.quantity, 0);
-  const cashBalance = Math.round((PAPER_INITIAL_CASH - buyCost + sellReceipts - securedEarnings) * 100) / 100;
+  const startingCapital = PAPER_INITIAL_CASH + adjustment;
+  const cashBalance = Math.round((startingCapital - buyCost + sellReceipts - securedEarnings) * 100) / 100;
 
   const totalValue = Math.round((cashBalance + positionValue + securedEarnings) * 100) / 100;
   const totalPnl = Math.round((closedPnl + unrealizedPnl) * 100) / 100;
-  const totalPnlPercent = Math.round((totalPnl / PAPER_INITIAL_CASH) * 10000) / 100;
+  const denom = startingCapital > 0 ? startingCapital : PAPER_INITIAL_CASH;
+  const totalPnlPercent = Math.round((totalPnl / denom) * 10000) / 100;
 
   const todayTrades = trades.filter(t => {
     const d = new Date(t.timestamp);
     return d.toDateString() === new Date().toDateString();
   });
   const dayPnl = Math.round(todayTrades.reduce((s, t) => s + (t.pnl || 0), 0) * 100) / 100;
-  const dayPnlPercent = Math.round((dayPnl / PAPER_INITIAL_CASH) * 10000) / 100;
+  const dayPnlPercent = Math.round((dayPnl / denom) * 10000) / 100;
 
   const closedTrades = trades.filter(t => t.pnl !== null);
   const winRate = closedTrades.length > 0
@@ -80,7 +88,8 @@ router.get("/overview", async (_req, res) => {
   const positions = await db.select().from(positionsTable).where(eq(positionsTable.mode, "paper"));
   const earningsRows = await db.select().from(securedEarningsTable).where(eq(securedEarningsTable.mode, "paper"));
   const securedEarnings = earningsRows.reduce((s, e) => s + e.amount, 0);
-  return res.json(calcPaperOverview(trades, positions, securedEarnings));
+  const adjustment = await getPaperAdjustment();
+  return res.json(calcPaperOverview(trades, positions, securedEarnings, adjustment));
 });
 
 // GET /api/simulator/earnings — secured earnings ledger (paper)
@@ -470,6 +479,12 @@ router.post("/reset", async (_req, res) => {
   await db.delete(tradesTable).where(eq(tradesTable.mode, "paper"));
   await db.delete(positionsTable).where(eq(positionsTable.mode, "paper"));
   await db.delete(securedEarningsTable).where(eq(securedEarningsTable.mode, "paper"));
+  const configs = await db.select().from(agentConfigTable).limit(1);
+  if (configs[0]) {
+    await db.update(agentConfigTable)
+      .set({ paperCashAdjustment: 0, updatedAt: new Date() })
+      .where(eq(agentConfigTable.id, configs[0].id));
+  }
   return res.json({
     success: true,
     message: `Paper portfolio reset. Cash restored to $${PAPER_INITIAL_CASH.toLocaleString()}.`,

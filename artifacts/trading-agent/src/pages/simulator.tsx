@@ -80,6 +80,7 @@ export default function Simulator() {
   const [modal, setModal] = useState<ModalType>(null);
   const [amount, setAmount] = useState("");
   const [toAddress, setToAddress] = useState("");
+  const [sendMode, setSendMode] = useState<"topup" | "external">("topup");
 
   const selectedSymbols = watchlist?.map(w => w.symbol) ?? [];
 
@@ -100,12 +101,24 @@ export default function Simulator() {
   const handleSend = () => {
     const amt = parseFloat(amount);
     if (!amt || amt <= 0) return;
-    sendFunds.mutate({ data: { amount: amt, mode: "paper", toAddress, asset: "USD" } }, {
+    const dest = sendMode === "topup" ? "paper-total" : toAddress;
+    sendFunds.mutate({ data: { amount: amt, mode: "paper", toAddress: dest, asset: "USD" } }, {
       onSuccess: (result) => {
-        toast({ title: "Paper Transfer", description: result.message });
+        toast({
+          title: sendMode === "topup" ? "Paper Top-up" : "Paper Transfer",
+          description: result.message,
+        });
+        queryClient.invalidateQueries({ queryKey: getGetSimulatorOverviewQueryKey() });
         setModal(null);
         setAmount("");
         setToAddress("");
+      },
+      onError: (err: any) => {
+        toast({
+          title: "Transfer failed",
+          description: err?.message ?? "Unknown error",
+          variant: "destructive",
+        });
       },
     });
   };
@@ -574,22 +587,49 @@ export default function Simulator() {
               Send Paper Funds
             </DialogTitle>
             <DialogDescription>
-              Simulate a transfer from your paper account. No real money is moved.
+              {sendMode === "topup"
+                ? "Top up your paper total — adds simulated funds straight into your paper balance."
+                : "Simulate a transfer to an external address. No real money is moved."}
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 pt-2">
-            <div className="bg-emerald-500/5 border border-emerald-500/20 rounded-lg px-4 py-3 text-sm">
-              <span className="text-muted-foreground">Available paper balance: </span>
-              <span className="font-bold text-emerald-400">{formatCurrency(portfolio?.cashBalance || 0)}</span>
+            <div className="grid grid-cols-2 gap-2">
+              <Button
+                type="button"
+                variant={sendMode === "topup" ? "default" : "outline"}
+                className={sendMode === "topup" ? "bg-emerald-600 hover:bg-emerald-700 text-white" : ""}
+                onClick={() => setSendMode("topup")}
+              >
+                Top up Paper Total
+              </Button>
+              <Button
+                type="button"
+                variant={sendMode === "external" ? "default" : "outline"}
+                onClick={() => setSendMode("external")}
+              >
+                External Transfer
+              </Button>
             </div>
-            <div className="space-y-1.5">
-              <Label>To Address</Label>
-              <Input
-                placeholder="0x... or wallet address"
-                value={toAddress}
-                onChange={(e) => setToAddress(e.target.value)}
-              />
+            <div className="bg-emerald-500/5 border border-emerald-500/20 rounded-lg px-4 py-3 text-sm space-y-1">
+              <div>
+                <span className="text-muted-foreground">Paper total: </span>
+                <span className="font-bold text-emerald-400">{formatCurrency(portfolio?.totalValue || 0)}</span>
+              </div>
+              <div>
+                <span className="text-muted-foreground">Cash available: </span>
+                <span className="font-bold text-emerald-400">{formatCurrency(portfolio?.cashBalance || 0)}</span>
+              </div>
             </div>
+            {sendMode === "external" && (
+              <div className="space-y-1.5">
+                <Label>To Address</Label>
+                <Input
+                  placeholder="0x... or wallet address"
+                  value={toAddress}
+                  onChange={(e) => setToAddress(e.target.value)}
+                />
+              </div>
+            )}
             <div className="space-y-1.5">
               <Label>Amount (USD)</Label>
               <Input
@@ -598,16 +638,25 @@ export default function Simulator() {
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
               />
+              {sendMode === "topup" && (
+                <p className="text-xs text-muted-foreground">
+                  This amount will be added to your paper total value and made available as cash for trading.
+                </p>
+              )}
             </div>
             <div className="flex gap-2 justify-end">
               <Button variant="ghost" onClick={() => setModal(null)}>Cancel</Button>
               <Button
                 className="bg-emerald-600 hover:bg-emerald-700 text-white"
                 onClick={handleSend}
-                disabled={sendFunds.isPending || !amount}
+                disabled={
+                  sendFunds.isPending ||
+                  !amount ||
+                  (sendMode === "external" && !toAddress.trim())
+                }
               >
                 {sendFunds.isPending ? <Activity className="w-4 h-4 animate-spin mr-2" /> : null}
-                Send
+                {sendMode === "topup" ? "Add to Paper Total" : "Send"}
               </Button>
             </div>
           </div>

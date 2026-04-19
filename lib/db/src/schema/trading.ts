@@ -18,6 +18,7 @@ export const agentConfigTable = pgTable("agent_config", {
   selectedSymbols: jsonb("selected_symbols").$type<string[]>().notNull().default([]),
   maxConcurrentTrades: integer("max_concurrent_trades").notNull().default(5),
   tradeSizeUsd: real("trade_size_usd"),
+  paperCashAdjustment: real("paper_cash_adjustment").notNull().default(0),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
 
