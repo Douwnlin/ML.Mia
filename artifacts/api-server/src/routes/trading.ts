@@ -135,6 +135,10 @@ router.post("/run", async (req, res) => {
   signal = adj.signal; confidence = adj.confidence;
   reasoning = [`[regime: ${regime}]`, ...adj.reasoning];
   if (autoNote) reasoning = [autoNote, ...reasoning];
+  if (signal === "SELL") {
+    reasoning = ["[SELL suppressed — agent only exits via stop-loss]", ...reasoning];
+    signal = "HOLD";
+  }
 
   const maxPos = config?.maxPositionSize || 10000;
   const tradeBudget = await computeTradeBudget("live", config);
@@ -248,9 +252,7 @@ router.post("/run-all", async (req, res) => {
     const price = getCurrentPrice(pos.symbol);
     const pnlPct = ((price - pos.avgCost) / pos.avgCost) * 100;
     let triggerReason: string | null = null;
-    if (takeProfitPct !== null && pnlPct >= takeProfitPct) {
-      triggerReason = `Take-profit hit: PnL ${pnlPct.toFixed(2)}% ≥ target ${takeProfitPct}% — closing position`;
-    } else if (stopLossPct !== null && pnlPct <= -stopLossPct) {
+    if (stopLossPct !== null && pnlPct <= -stopLossPct) {
       triggerReason = `Stop-loss hit: PnL ${pnlPct.toFixed(2)}% ≤ -${stopLossPct}% — closing position`;
     }
     if (!triggerReason) continue;
@@ -338,6 +340,10 @@ router.post("/run-all", async (req, res) => {
     reasoning = [`[regime: ${regime}]`, ...adj.reasoning];
     if (perSymbolNote) reasoning = [perSymbolNote, ...reasoning];
     else if (globalAutoNote) reasoning = [globalAutoNote, ...reasoning];
+    if (signal === "SELL") {
+      reasoning = ["[SELL suppressed — agent only exits via stop-loss]", ...reasoning];
+      signal = "HOLD";
+    }
 
     const tradeBudget = await computeTradeBudget("live", config);
     const autoQty = tradeBudget !== null
