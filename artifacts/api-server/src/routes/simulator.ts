@@ -414,10 +414,15 @@ router.post("/run-all", async (req, res) => {
       }
     } else if (signal === "BUY") {
       const MAX_QTY_PER_SYMBOL = 10;
+      const HOLD_LOCK_MS = 5 * 60 * 1000;
       const existing = await db.select().from(positionsTable)
         .where(and(eq(positionsTable.symbol, symbol), eq(positionsTable.mode, "paper")));
       const currentQty = existing[0]?.quantity ?? 0;
-      if (currentQty >= MAX_QTY_PER_SYMBOL) {
+      const heldForMs = existing[0] ? Date.now() - new Date(existing[0].openedAt).getTime() : 0;
+      if (existing[0] && heldForMs >= HOLD_LOCK_MS) {
+        effectiveSignal = "HOLD";
+        reasoning = [`[Holding ${symbol} for ${Math.floor(heldForMs / 60000)}m — locked: no more BUYs until TP/SL closes the position]`, ...reasoning];
+      } else if (currentQty >= MAX_QTY_PER_SYMBOL) {
         effectiveSignal = "HOLD";
         reasoning = [`Position cap reached for ${symbol}: holding ${currentQty} ≥ max ${MAX_QTY_PER_SYMBOL} units — no further BUYs`, ...reasoning];
       } else {
