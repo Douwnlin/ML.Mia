@@ -4,6 +4,8 @@ import {
   useRunTradingAgentAll,
   useRunSimulatorAgentAll,
   useGetAgentConfig,
+  getTradeHistory,
+  getSimulatorTrades,
   getGetPortfolioOverviewQueryKey,
   getGetPositionsQueryKey,
   getGetTradeHistoryQueryKey,
@@ -206,6 +208,78 @@ export function AgentRunnerProvider({ children }: { children: ReactNode }) {
     if (liveTimer.current) clearInterval(liveTimer.current);
     if (paperTimer.current) clearInterval(paperTimer.current);
   }, []);
+
+  // Poll for SELL executions from any source (TP/SL sweeps, manual sells, risk-monitor)
+  const lastSellLiveId = useRef<number | null>(null);
+  const lastSellPaperId = useRef<number | null>(null);
+  const sellPollInit = useRef(false);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function checkSells() {
+      try {
+        const [liveTrades, paperTrades] = await Promise.all([
+          getTradeHistory({ limit: 25 }),
+          getSimulatorTrades({ limit: 25 }),
+        ]);
+        if (cancelled) return;
+
+        const newestLive = liveTrades[0]?.id ?? null;
+        const newestPaper = paperTrades[0]?.id ?? null;
+
+        if (!sellPollInit.current) {
+          lastSellLiveId.current = newestLive;
+          lastSellPaperId.current = newestPaper;
+          sellPollInit.current = true;
+          return;
+        }
+
+        const newLiveSells = liveTrades.filter((t) =>
+          t.action === "SELL" && (lastSellLiveId.current === null || t.id > lastSellLiveId.current)
+        );
+        const newPaperSells = paperTrades.filter((t) =>
+          t.action === "SELL" && (lastSellPaperId.current === null || t.id > lastSellPaperId.current)
+        );
+
+        if (newestLive !== null) lastSellLiveId.current = Math.max(lastSellLiveId.current ?? 0, newestLive);
+        if (newestPaper !== null) lastSellPaperId.current = Math.max(lastSellPaperId.current ?? 0, newestPaper);
+
+        for (const t of [...newLiveSells].reverse()) {
+          const reason = String(t.reasoning ?? "");
+          const trigger = reason.includes("Take-profit") ? "Take-profit" :
+                         reason.includes("Stop-loss") ? "Stop-loss" :
+                         reason.toLowerCase().includes("manual") ? "Manual" : "Closed";
+          const pnlStr = typeof t.pnl === "number" ? ` · PnL ${t.pnl >= 0 ? "+" : ""}$${t.pnl.toFixed(2)}` : "";
+          pushActivity({
+            mode: "live",
+            title: `${trigger} SELL ${t.symbol}`,
+            description: `Sold ${t.quantity} @ $${t.price.toFixed(2)}${pnlStr}`,
+            trades: [{ symbol: t.symbol, action: "SELL" }],
+          });
+        }
+        for (const t of [...newPaperSells].reverse()) {
+          const reason = String(t.reasoning ?? "");
+          const trigger = reason.includes("Take-profit") ? "Take-profit" :
+                         reason.includes("Stop-loss") ? "Stop-loss" :
+                         reason.toLowerCase().includes("manual") ? "Manual" : "Closed";
+          const pnlStr = typeof t.pnl === "number" ? ` · PnL ${t.pnl >= 0 ? "+" : ""}$${t.pnl.toFixed(2)}` : "";
+          pushActivity({
+            mode: "paper",
+            title: `${trigger} SELL ${t.symbol}`,
+            description: `Sold ${t.quantity} @ $${t.price.toFixed(2)}${pnlStr}`,
+            trades: [{ symbol: t.symbol, action: "SELL" }],
+          });
+        }
+      } catch {
+        // ignore polling failures silently
+      }
+    }
+
+    checkSells();
+    const id = setInterval(checkSells, 2000);
+    return () => { cancelled = true; clearInterval(id); };
+  }, [pushActivity]);
 
   const value: CtxShape = {
     live: { isRunning: liveRunning, intervalMs, lastRunAt: liveLastRun, toggle: toggleLive },
