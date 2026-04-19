@@ -8,6 +8,7 @@ import {
   securedEarningsTable,
 } from "@workspace/db";
 import { eq, desc, sql, and } from "drizzle-orm";
+import { resolveStrategy } from "../lib/strategy-picker.js";
 import {
   generateCandles,
   getLatestIndicators,
@@ -95,7 +96,7 @@ router.post("/run", async (req, res) => {
 
   const configs = await db.select().from(agentConfigTable).limit(1);
   const config = configs[0];
-  const strategy = config?.strategy || "momentum";
+  const { strategy, autoNote } = await resolveStrategy(config?.strategy ?? undefined, "live");
   const externalModelUrl = config?.externalModelUrl;
 
   const indicators = getLatestIndicators(symbol);
@@ -118,6 +119,7 @@ router.post("/run", async (req, res) => {
   } else {
     ({ signal, confidence, reasoning } = generateTradingSignal(symbol, strategy, indicators, price));
   }
+  if (autoNote) reasoning = [autoNote, ...reasoning];
 
   const maxPos = config?.maxPositionSize || 10000;
   const tradeBudget = config?.tradeSizeUsd && config.tradeSizeUsd > 0 ? config.tradeSizeUsd : null;
@@ -198,7 +200,7 @@ router.post("/run", async (req, res) => {
 router.post("/run-all", async (req, res) => {
   const configs = await db.select().from(agentConfigTable).limit(1);
   const config = configs[0];
-  const strategy = config?.strategy || "momentum";
+  const { strategy, autoNote } = await resolveStrategy(config?.strategy ?? undefined, "live");
   const externalModelUrl = config?.externalModelUrl;
   const maxPos = config?.maxPositionSize || 10000;
   const selected = (config?.selectedSymbols as string[] | undefined) ?? [];

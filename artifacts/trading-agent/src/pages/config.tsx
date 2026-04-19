@@ -154,6 +154,7 @@ export default function Config() {
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
+                    <SelectItem value="auto">Auto (Best Performer)</SelectItem>
                     <SelectItem value="momentum">Momentum</SelectItem>
                     <SelectItem value="mean_reversion">Mean Reversion</SelectItem>
                     <SelectItem value="trend_following">Trend Following</SelectItem>
