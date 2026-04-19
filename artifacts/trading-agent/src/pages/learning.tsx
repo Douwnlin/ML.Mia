@@ -1,0 +1,389 @@
+import { useState } from "react";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { Brain, TrendingUp, TrendingDown, Sparkles, RefreshCw, Trash2, Database } from "lucide-react";
+import { useToast } from "@/hooks/use-toast";
+
+const API_BASE = `${import.meta.env.BASE_URL}api`;
+
+type Mode = "paper" | "live";
+
+interface MemoryEntry {
+  strategy: string;
+  symbol: string;
+  regime: string;
+  mode: string;
+  wins: number;
+  losses: number;
+  sampleCount: number;
+  totalPnl: number;
+  totalPnlPct: number;
+  winRate: number;
+  avgPnlPct: number;
+  expectancy: number;
+}
+
+interface LearningStats {
+  mode: string;
+  totalWins: number;
+  totalLosses: number;
+  totalSamples: number;
+  totalPnl: number;
+  winRate: number;
+  memoryEntries: number;
+  byStrategy: Array<{ strategy: string; wins: number; losses: number; samples: number; pnl: number; winRate: number }>;
+  byRegime: Array<{ regime: string; wins: number; losses: number; samples: number; pnl: number; winRate: number }>;
+}
+
+interface Lesson {
+  id: number;
+  symbol: string;
+  strategy: string;
+  regime: string;
+  mode: string;
+  outcome: string;
+  entryPrice: number;
+  exitPrice: number;
+  pnl: number;
+  pnlPct: number;
+  holdSeconds: number;
+  lesson: string;
+  createdAt: string;
+}
+
+async function fetchJson<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${API_BASE}${path}`, init);
+  if (!res.ok) throw new Error(await res.text());
+  return res.json() as Promise<T>;
+}
+
+const REGIME_COLORS: Record<string, string> = {
+  bullish_trend: "bg-emerald-500/10 text-emerald-400 border-emerald-500/30",
+  bearish_trend: "bg-red-500/10 text-red-400 border-red-500/30",
+  range_bound: "bg-blue-500/10 text-blue-400 border-blue-500/30",
+  volatile: "bg-amber-500/10 text-amber-400 border-amber-500/30",
+  unknown: "bg-slate-500/10 text-slate-400 border-slate-500/30",
+};
+
+function winRateColor(rate: number): string {
+  if (rate >= 0.65) return "text-emerald-400";
+  if (rate >= 0.5) return "text-emerald-300";
+  if (rate >= 0.35) return "text-amber-400";
+  return "text-red-400";
+}
+
+export default function Learning() {
+  const [mode, setMode] = useState<Mode>("paper");
+  const queryClient = useQueryClient();
+  const { toast } = useToast();
+
+  const { data: stats, isLoading: statsLoading } = useQuery<LearningStats>({
+    queryKey: ["learning-stats", mode],
+    queryFn: () => fetchJson<LearningStats>(`/learning/stats?mode=${mode}`),
+    refetchInterval: 5000,
+  });
+
+  const { data: memory, isLoading: memLoading } = useQuery<{ entries: MemoryEntry[] }>({
+    queryKey: ["learning-memory", mode],
+    queryFn: () => fetchJson<{ entries: MemoryEntry[] }>(`/learning/memory?mode=${mode}`),
+    refetchInterval: 5000,
+  });
+
+  const { data: lessonsData } = useQuery<{ lessons: Lesson[] }>({
+    queryKey: ["learning-lessons", mode],
+    queryFn: () => fetchJson<{ lessons: Lesson[] }>(`/learning/lessons?mode=${mode}&limit=100`),
+    refetchInterval: 5000,
+  });
+
+  const backfillMut = useMutation({
+    mutationFn: () => fetchJson<{ importedFromTrades: number }>(`/learning/backfill`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mode }),
+    }),
+    onSuccess: (d) => {
+      toast({ title: "Backfill complete", description: `Imported ${d.importedFromTrades} historical trades into ${mode} memory` });
+      queryClient.invalidateQueries({ queryKey: ["learning-stats", mode] });
+      queryClient.invalidateQueries({ queryKey: ["learning-memory", mode] });
+    },
+  });
+
+  const resetMut = useMutation({
+    mutationFn: () => fetchJson(`/learning/reset`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mode }),
+    }),
+    onSuccess: () => {
+      toast({ title: "Memory reset", description: `${mode} learning memory wiped — agent starts learning fresh` });
+      queryClient.invalidateQueries({ queryKey: ["learning-stats", mode] });
+      queryClient.invalidateQueries({ queryKey: ["learning-memory", mode] });
+      queryClient.invalidateQueries({ queryKey: ["learning-lessons", mode] });
+    },
+  });
+
+  const winRatePct = stats ? (stats.winRate * 100).toFixed(1) : "—";
+  const targetGap = stats ? (100 - stats.winRate * 100).toFixed(1) : "—";
+
+  return (
+    <div className="p-6 space-y-6 max-w-[1600px] mx-auto" data-testid="page-learning">
+      <div className="flex items-start justify-between flex-wrap gap-4">
+        <div>
+          <h1 className="text-3xl font-bold flex items-center gap-3">
+            <Brain className="w-8 h-8 text-primary" />
+            Self-Learning Engine
+          </h1>
+          <p className="text-muted-foreground mt-1">
+            MIA learns from every closed trade. Each strategy/symbol/regime combination builds memory — winning patterns get reinforced, losing patterns get suppressed.
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <Tabs value={mode} onValueChange={(v) => setMode(v as Mode)}>
+            <TabsList>
+              <TabsTrigger value="paper">Paper</TabsTrigger>
+              <TabsTrigger value="live">Live</TabsTrigger>
+            </TabsList>
+          </Tabs>
+          <Button size="sm" variant="outline" onClick={() => backfillMut.mutate()} disabled={backfillMut.isPending}>
+            <Database className="w-4 h-4 mr-2" />
+            Backfill from history
+          </Button>
+          <Button size="sm" variant="outline" onClick={() => {
+            if (confirm(`Wipe all ${mode} learning memory? The agent will start learning from scratch.`)) resetMut.mutate();
+          }}>
+            <Trash2 className="w-4 h-4 mr-2" />
+            Reset memory
+          </Button>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+        <Card>
+          <CardHeader className="pb-2">
+            <CardDescription>Overall Win Rate ({mode})</CardDescription>
+            <CardTitle className={`text-3xl ${stats ? winRateColor(stats.winRate) : ""}`}>{winRatePct}{stats ? "%" : ""}</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <p className="text-xs text-muted-foreground">
+              {stats ? `${stats.totalWins}W / ${stats.totalLosses}L over ${stats.totalSamples} closed trades` : "—"}
+            </p>
+            <p className="text-xs text-muted-foreground mt-1">
+              Gap to 100%: <span className="font-semibold text-foreground">{targetGap}{stats ? "%" : ""}</span>
+            </p>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="pb-2">
+            <CardDescription>Memory Entries</CardDescription>
+            <CardTitle className="text-3xl">{stats?.memoryEntries ?? "—"}</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <p className="text-xs text-muted-foreground">
+              Distinct (strategy × symbol × regime) patterns the agent has learned
+            </p>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="pb-2">
+            <CardDescription>Cumulative Realized PnL</CardDescription>
+            <CardTitle className={`text-3xl ${stats && stats.totalPnl >= 0 ? "text-emerald-400" : "text-red-400"}`}>
+              {stats ? `$${stats.totalPnl.toFixed(2)}` : "—"}
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <p className="text-xs text-muted-foreground">From all trades the engine has remembered</p>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="pb-2">
+            <CardDescription>Status</CardDescription>
+            <CardTitle className="text-lg flex items-center gap-2">
+              <Sparkles className="w-5 h-5 text-primary" />
+              {stats && stats.totalSamples >= 5 ? "Adaptive" : "Bootstrapping"}
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <p className="text-xs text-muted-foreground">
+              {stats && stats.totalSamples >= 5
+                ? "Agent is using memory to bias signals. Losing patterns suppressed; winning patterns boosted."
+                : `Need ${5 - (stats?.totalSamples ?? 0)} more closed trades before memory takes over`}
+            </p>
+          </CardContent>
+        </Card>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <Card>
+          <CardHeader>
+            <CardTitle>By Strategy</CardTitle>
+            <CardDescription>Which strategies are winning?</CardDescription>
+          </CardHeader>
+          <CardContent>
+            {statsLoading ? <Skeleton className="h-32" /> : (
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Strategy</TableHead>
+                    <TableHead className="text-right">W/L</TableHead>
+                    <TableHead className="text-right">Win Rate</TableHead>
+                    <TableHead className="text-right">PnL</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {(stats?.byStrategy ?? []).length === 0 && (
+                    <TableRow><TableCell colSpan={4} className="text-center text-muted-foreground">No data yet</TableCell></TableRow>
+                  )}
+                  {(stats?.byStrategy ?? []).map(s => (
+                    <TableRow key={s.strategy}>
+                      <TableCell className="font-mono text-xs">{s.strategy}</TableCell>
+                      <TableCell className="text-right font-mono text-xs">{s.wins}/{s.losses}</TableCell>
+                      <TableCell className={`text-right font-mono text-xs ${winRateColor(s.winRate)}`}>{(s.winRate * 100).toFixed(1)}%</TableCell>
+                      <TableCell className={`text-right font-mono text-xs ${s.pnl >= 0 ? "text-emerald-400" : "text-red-400"}`}>${s.pnl.toFixed(2)}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            )}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>By Market Regime</CardTitle>
+            <CardDescription>Where the agent thrives or struggles</CardDescription>
+          </CardHeader>
+          <CardContent>
+            {statsLoading ? <Skeleton className="h-32" /> : (
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Regime</TableHead>
+                    <TableHead className="text-right">W/L</TableHead>
+                    <TableHead className="text-right">Win Rate</TableHead>
+                    <TableHead className="text-right">PnL</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {(stats?.byRegime ?? []).length === 0 && (
+                    <TableRow><TableCell colSpan={4} className="text-center text-muted-foreground">No data yet</TableCell></TableRow>
+                  )}
+                  {(stats?.byRegime ?? []).map(r => (
+                    <TableRow key={r.regime}>
+                      <TableCell><Badge variant="outline" className={REGIME_COLORS[r.regime] ?? ""}>{r.regime}</Badge></TableCell>
+                      <TableCell className="text-right font-mono text-xs">{r.wins}/{r.losses}</TableCell>
+                      <TableCell className={`text-right font-mono text-xs ${winRateColor(r.winRate)}`}>{(r.winRate * 100).toFixed(1)}%</TableCell>
+                      <TableCell className={`text-right font-mono text-xs ${r.pnl >= 0 ? "text-emerald-400" : "text-red-400"}`}>${r.pnl.toFixed(2)}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Strategy Memory Matrix</CardTitle>
+          <CardDescription>Each row is a (strategy × symbol × regime) the agent has experienced. Higher win rates = strategy gets boosted on next signal.</CardDescription>
+        </CardHeader>
+        <CardContent>
+          {memLoading ? <Skeleton className="h-64" /> : (
+            <div className="overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Symbol</TableHead>
+                    <TableHead>Strategy</TableHead>
+                    <TableHead>Regime</TableHead>
+                    <TableHead className="text-right">Trades</TableHead>
+                    <TableHead className="text-right">W/L</TableHead>
+                    <TableHead className="text-right">Win Rate</TableHead>
+                    <TableHead className="text-right">Avg PnL %</TableHead>
+                    <TableHead className="text-right">Best</TableHead>
+                    <TableHead className="text-right">Worst</TableHead>
+                    <TableHead className="text-right">Total PnL</TableHead>
+                    <TableHead className="text-right">Status</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {(memory?.entries ?? []).length === 0 && (
+                    <TableRow><TableCell colSpan={11} className="text-center text-muted-foreground py-8">
+                      No memory yet. Run the agent or backfill from trade history to start learning.
+                    </TableCell></TableRow>
+                  )}
+                  {(memory?.entries ?? []).map((e, i) => {
+                    const status = e.sampleCount < 5 ? { txt: "Exploring", cls: "bg-slate-500/10 text-slate-400 border-slate-500/30" }
+                      : e.winRate >= 0.65 ? { txt: "Boosted", cls: "bg-emerald-500/10 text-emerald-400 border-emerald-500/30" }
+                      : e.winRate < 0.30 ? { txt: "Suppressed", cls: "bg-red-500/10 text-red-400 border-red-500/30" }
+                      : { txt: "Neutral", cls: "bg-blue-500/10 text-blue-400 border-blue-500/30" };
+                    return (
+                      <TableRow key={i}>
+                        <TableCell className="font-mono font-semibold">{e.symbol}</TableCell>
+                        <TableCell className="font-mono text-xs">{e.strategy}</TableCell>
+                        <TableCell><Badge variant="outline" className={REGIME_COLORS[e.regime] ?? ""}>{e.regime}</Badge></TableCell>
+                        <TableCell className="text-right font-mono text-xs">{e.sampleCount}</TableCell>
+                        <TableCell className="text-right font-mono text-xs">{e.wins}/{e.losses}</TableCell>
+                        <TableCell className={`text-right font-mono text-xs font-semibold ${winRateColor(e.winRate)}`}>{(e.winRate * 100).toFixed(0)}%</TableCell>
+                        <TableCell className={`text-right font-mono text-xs ${e.avgPnlPct >= 0 ? "text-emerald-400" : "text-red-400"}`}>{e.avgPnlPct.toFixed(2)}%</TableCell>
+                        <TableCell className="text-right font-mono text-xs text-emerald-400">+{Math.max(0, e.totalPnl > 0 ? e.totalPnl : 0).toFixed(2)}</TableCell>
+                        <TableCell className="text-right font-mono text-xs text-red-400">{Math.min(0, e.totalPnl < 0 ? e.totalPnl : 0).toFixed(2)}</TableCell>
+                        <TableCell className={`text-right font-mono text-xs ${e.totalPnl >= 0 ? "text-emerald-400" : "text-red-400"}`}>${e.totalPnl.toFixed(2)}</TableCell>
+                        <TableCell className="text-right"><Badge variant="outline" className={status.cls}>{status.txt}</Badge></TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <RefreshCw className="w-4 h-4" /> Recent Lessons
+          </CardTitle>
+          <CardDescription>Auto-generated reflection after every closed trade — the "diary" the agent uses to learn.</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <div className="space-y-2 max-h-[500px] overflow-y-auto">
+            {(lessonsData?.lessons ?? []).length === 0 && (
+              <p className="text-sm text-muted-foreground text-center py-8">No lessons yet. They appear after the agent closes its first trade.</p>
+            )}
+            {(lessonsData?.lessons ?? []).map(l => (
+              <div key={l.id} className="border border-border rounded-md p-3 hover-elevate">
+                <div className="flex items-start justify-between gap-3 flex-wrap">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    {l.outcome === "WIN" ? <TrendingUp className="w-4 h-4 text-emerald-400" /> : l.outcome === "LOSS" ? <TrendingDown className="w-4 h-4 text-red-400" /> : <RefreshCw className="w-4 h-4 text-slate-400" />}
+                    <span className="font-mono text-sm font-semibold">{l.symbol}</span>
+                    <Badge variant="outline" className="text-xs">{l.strategy}</Badge>
+                    <Badge variant="outline" className={`text-xs ${REGIME_COLORS[l.regime] ?? ""}`}>{l.regime}</Badge>
+                    <Badge variant="outline" className={`text-xs ${l.outcome === "WIN" ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/30" : l.outcome === "LOSS" ? "bg-red-500/10 text-red-400 border-red-500/30" : ""}`}>
+                      {l.outcome}
+                    </Badge>
+                  </div>
+                  <div className="text-xs text-muted-foreground font-mono">
+                    <span className={l.pnl >= 0 ? "text-emerald-400" : "text-red-400"}>${l.pnl.toFixed(2)} ({l.pnlPct.toFixed(2)}%)</span>
+                    <span className="mx-2">·</span>
+                    <span>{new Date(l.createdAt).toLocaleString()}</span>
+                  </div>
+                </div>
+                <p className="text-sm mt-2 text-foreground/90">{l.lesson}</p>
+              </div>
+            ))}
+          </div>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}

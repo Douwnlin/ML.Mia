@@ -1,6 +1,7 @@
 import { db, agentConfigTable, positionsTable, tradesTable, securedEarningsTable } from "@workspace/db";
 import { and, eq } from "drizzle-orm";
-import { getCurrentPrice } from "./trading-engine.js";
+import { getCurrentPrice, getLatestIndicators } from "./trading-engine.js";
+import { detectRegime, recordOutcome } from "./self-learning.js";
 import { logger } from "./logger.js";
 
 const TICK_MS = 1000;
@@ -47,6 +48,18 @@ async function sweepMode(mode: "live" | "paper", takeProfitPct: number | null, s
         source: triggerReason.startsWith("Take-profit") ? "take-profit" : "stop-loss",
         tradeId: trade.id,
       });
+    }
+    try {
+      const ind = getLatestIndicators(pos.symbol);
+      const regime = detectRegime(ind, price);
+      const holdSeconds = Math.max(0, Math.floor((Date.now() - new Date(pos.openedAt).getTime()) / 1000));
+      await recordOutcome({
+        symbol: pos.symbol, strategy, mode,
+        entryPrice: pos.avgCost, exitPrice: price, quantity: pos.quantity,
+        pnl, regime, indicators: ind, holdSeconds,
+      });
+    } catch (e) {
+      logger.warn({ err: e }, "recordOutcome failed in risk monitor");
     }
     closed++;
     logger.info({ mode, symbol: pos.symbol, pnl, pnlPct, trigger: triggerReason }, "Risk monitor closed position");

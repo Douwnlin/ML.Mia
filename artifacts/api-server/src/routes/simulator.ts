@@ -9,6 +9,7 @@ import {
   generateTradingSignal,
   getCurrentPrice,
 } from "../lib/trading-engine.js";
+import { detectRegime, pickStrategyForContext, applyMemoryToSignal, recordOutcome } from "../lib/self-learning.js";
 
 const router = Router();
 
@@ -164,14 +165,26 @@ router.post("/run", async (req, res) => {
 
   const configs = await db.select().from(agentConfigTable).limit(1);
   const config = configs[0];
-  const { strategy, autoNote } = await resolveStrategy(config?.strategy ?? undefined, "paper");
 
   const indicators = getLatestIndicators(symbol);
   const price = getCurrentPrice(symbol);
-  const sig = generateTradingSignal(symbol, strategy, indicators, price);
-  const signal = sig.signal;
-  const confidence = sig.confidence;
-  let reasoning = sig.reasoning;
+  const regime = detectRegime(indicators, price);
+
+  let strategy: string;
+  let autoNote: string | null;
+  if ((config?.strategy ?? "momentum") === "auto") {
+    const picked = await pickStrategyForContext(symbol, regime, "paper");
+    strategy = picked.strategy; autoNote = picked.rationale;
+  } else {
+    const r = await resolveStrategy(config?.strategy ?? undefined, "paper");
+    strategy = r.strategy; autoNote = r.autoNote;
+  }
+
+  const baseSig = generateTradingSignal(symbol, strategy, indicators, price);
+  const adj = await applyMemoryToSignal(baseSig, strategy, symbol, regime, "paper");
+  const signal = adj.signal;
+  const confidence = adj.confidence;
+  let reasoning = [`[regime: ${regime}]`, ...adj.reasoning];
   if (autoNote) reasoning = [autoNote, ...reasoning];
 
   const maxPos = config?.maxPositionSize || 10000;
@@ -183,11 +196,13 @@ router.post("/run", async (req, res) => {
 
   let pnl: number | null = null;
   let effectiveSignal: "BUY" | "SELL" | "HOLD" = signal;
+  let closedPos: { avgCost: number; quantity: number; openedAt: Date } | null = null;
   if (signal === "SELL") {
     const positions = await db.select().from(positionsTable)
       .where(and(eq(positionsTable.symbol, symbol), eq(positionsTable.mode, "paper")));
     if (positions[0]) {
       pnl = Math.round((price - positions[0].avgCost) * positions[0].quantity * 100) / 100;
+      closedPos = { avgCost: positions[0].avgCost, quantity: positions[0].quantity, openedAt: positions[0].openedAt };
       await db.delete(positionsTable)
         .where(and(eq(positionsTable.symbol, symbol), eq(positionsTable.mode, "paper")));
     } else {
@@ -236,6 +251,17 @@ router.post("/run", async (req, res) => {
     mode: "paper",
   }).returning();
 
+  if (effectiveSignal === "SELL" && closedPos && pnl !== null) {
+    const holdSeconds = Math.max(0, Math.floor((Date.now() - new Date(closedPos.openedAt).getTime()) / 1000));
+    try {
+      await recordOutcome({
+        symbol, strategy, mode: "paper",
+        entryPrice: closedPos.avgCost, exitPrice: price, quantity: closedPos.quantity,
+        pnl, regime, indicators, holdSeconds,
+      });
+    } catch {}
+  }
+
   return res.json({
     tradeId: `SIM-${String(trade.id).padStart(6, "0")}`,
     symbol: trade.symbol,
@@ -253,7 +279,8 @@ router.post("/run", async (req, res) => {
 router.post("/run-all", async (req, res) => {
   const configs = await db.select().from(agentConfigTable).limit(1);
   const config = configs[0];
-  const { strategy, autoNote } = await resolveStrategy(config?.strategy ?? undefined, "paper");
+  const { strategy: globalFallbackStrategy, autoNote: globalAutoNote } = await resolveStrategy(config?.strategy ?? undefined, "paper");
+  const useContextStrategy = (config?.strategy ?? "momentum") === "auto";
   const maxPos = config?.maxPositionSize || 10000;
   const selected = (config?.selectedSymbols as string[] | undefined) ?? [];
   const cap = Math.max(1, Math.min(5, config?.maxConcurrentTrades ?? 5));
@@ -267,6 +294,7 @@ router.post("/run-all", async (req, res) => {
   // Risk-management sweep: check TP/SL on EVERY open paper position, regardless of selection / cap
   const allHeld = await db.select().from(positionsTable).where(eq(positionsTable.mode, "paper"));
   const tpSlClosed = new Set<string>();
+  const sweepStrategy = useContextStrategy ? "auto" : globalFallbackStrategy;
   for (const pos of allHeld) {
     if (pos.avgCost <= 0) continue;
     const price = getCurrentPrice(pos.symbol);
@@ -283,6 +311,8 @@ router.post("/run-all", async (req, res) => {
     await db.delete(positionsTable)
       .where(and(eq(positionsTable.symbol, pos.symbol), eq(positionsTable.mode, "paper")));
 
+    const sweepInd = getLatestIndicators(pos.symbol);
+    const sweepRegime = detectRegime(sweepInd, price);
     const [trade] = await db.insert(tradesTable).values({
       symbol: pos.symbol,
       action: "SELL",
@@ -290,7 +320,7 @@ router.post("/run-all", async (req, res) => {
       price,
       confidence: 1,
       pnl,
-      strategy,
+      strategy: sweepStrategy === "auto" ? globalFallbackStrategy : sweepStrategy,
       reasoning: "[PAPER] " + triggerReason,
       mode: "paper",
     }).returning();
@@ -302,6 +332,14 @@ router.post("/run-all", async (req, res) => {
         tradeId: trade.id,
       });
     }
+    try {
+      const holdSecondsTpSl = Math.max(0, Math.floor((Date.now() - new Date(pos.openedAt).getTime()) / 1000));
+      await recordOutcome({
+        symbol: pos.symbol, strategy: trade.strategy, mode: "paper",
+        entryPrice: pos.avgCost, exitPrice: price, quantity: pos.quantity,
+        pnl, regime: sweepRegime, indicators: sweepInd, holdSeconds: holdSecondsTpSl,
+      });
+    } catch {}
 
     tpSlClosed.add(pos.symbol);
     trades.push({
@@ -321,10 +359,24 @@ router.post("/run-all", async (req, res) => {
     if (tpSlClosed.has(symbol)) continue;
     const indicators = getLatestIndicators(symbol);
     const price = getCurrentPrice(symbol);
-    const sig = generateTradingSignal(symbol, strategy, indicators, price);
-    const signal = sig.signal;
-    const confidence = sig.confidence;
-    let reasoning = sig.reasoning;
+    const regime = detectRegime(indicators, price);
+
+    let strategy: string;
+    let perSymbolNote: string | null = null;
+    if (useContextStrategy) {
+      const picked = await pickStrategyForContext(symbol, regime, "paper");
+      strategy = picked.strategy; perSymbolNote = picked.rationale;
+    } else {
+      strategy = globalFallbackStrategy;
+    }
+
+    const baseSig = generateTradingSignal(symbol, strategy, indicators, price);
+    const adj = await applyMemoryToSignal(baseSig, strategy, symbol, regime, "paper");
+    const signal = adj.signal;
+    const confidence = adj.confidence;
+    let reasoning: string[] = [`[regime: ${regime}]`, ...adj.reasoning];
+    if (perSymbolNote) reasoning = [perSymbolNote, ...reasoning];
+    else if (globalAutoNote) reasoning = [globalAutoNote, ...reasoning];
 
     const tradeBudget = await computeTradeBudget("paper", config);
     const autoQty = tradeBudget !== null
@@ -334,11 +386,13 @@ router.post("/run-all", async (req, res) => {
 
     let pnl: number | null = null;
     let effectiveSignal: "BUY" | "SELL" | "HOLD" = signal;
+    let closedPos: { avgCost: number; quantity: number; openedAt: Date } | null = null;
     if (signal === "SELL") {
       const positions = await db.select().from(positionsTable)
         .where(and(eq(positionsTable.symbol, symbol), eq(positionsTable.mode, "paper")));
       if (positions[0]) {
         pnl = Math.round((price - positions[0].avgCost) * positions[0].quantity * 100) / 100;
+        closedPos = { avgCost: positions[0].avgCost, quantity: positions[0].quantity, openedAt: positions[0].openedAt };
         await db.delete(positionsTable)
           .where(and(eq(positionsTable.symbol, symbol), eq(positionsTable.mode, "paper")));
       } else {
@@ -394,6 +448,16 @@ router.post("/run-all", async (req, res) => {
       await db.insert(securedEarningsTable).values({
         mode: "paper", amount: pnl, symbol, source: "agent-sell", tradeId: trade.id,
       });
+    }
+    if (effectiveSignal === "SELL" && closedPos && pnl !== null) {
+      const holdSeconds = Math.max(0, Math.floor((Date.now() - new Date(closedPos.openedAt).getTime()) / 1000));
+      try {
+        await recordOutcome({
+          symbol, strategy, mode: "paper",
+          entryPrice: closedPos.avgCost, exitPrice: price, quantity: closedPos.quantity,
+          pnl, regime, indicators, holdSeconds,
+        });
+      } catch {}
     }
 
     trades.push({
@@ -461,6 +525,17 @@ router.post("/sell", async (req, res) => {
       mode: "paper", amount: pnl, symbol, source: "manual-sell", tradeId: trade.id,
     });
   }
+
+  try {
+    const indicators = getLatestIndicators(symbol);
+    const regime = detectRegime(indicators, price);
+    const holdSeconds = Math.max(0, Math.floor((Date.now() - new Date(position.openedAt).getTime()) / 1000));
+    await recordOutcome({
+      symbol, strategy: "manual", mode: "paper",
+      entryPrice: position.avgCost, exitPrice: price, quantity: sellQty,
+      pnl, regime, indicators, holdSeconds,
+    });
+  } catch {}
 
   return res.json({
     tradeId: `SIM-${String(trade.id).padStart(6, "0")}`,

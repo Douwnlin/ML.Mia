@@ -1,5 +1,5 @@
 import { Link, useLocation } from "wouter";
-import { Activity, LayoutDashboard, LineChart, Settings, FlaskConical } from "lucide-react";
+import { Activity, LayoutDashboard, LineChart, Settings, FlaskConical, Brain } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { CurrencyPicker } from "@/components/currency-picker";
 
@@ -7,6 +7,7 @@ const NAV_ITEMS = [
   { href: "/", label: "Dashboard", icon: LayoutDashboard },
   { href: "/simulator", label: "Simulator", icon: FlaskConical },
   { href: "/portfolio", label: "Portfolio", icon: Activity },
+  { href: "/learning", label: "Self-Learning", icon: Brain },
   { href: "/config", label: "Configuration", icon: Settings },
 ];
 

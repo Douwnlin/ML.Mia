@@ -12,6 +12,7 @@ import Simulator from "@/pages/simulator";
 import ChartView from "@/pages/chart";
 import Portfolio from "@/pages/portfolio";
 import Config from "@/pages/config";
+import Learning from "@/pages/learning";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -32,6 +33,7 @@ function Router() {
         <Route path="/chart/:symbol" component={ChartView} />
         <Route path="/portfolio" component={Portfolio} />
         <Route path="/config" component={Config} />
+        <Route path="/learning" component={Learning} />
         <Route component={NotFound} />
       </Switch>
     </MainLayout>

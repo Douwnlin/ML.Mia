@@ -1,4 +1,4 @@
-import { pgTable, serial, text, real, integer, timestamp, boolean, jsonb } from "drizzle-orm/pg-core";
+import { pgTable, serial, text, real, integer, timestamp, boolean, jsonb, uniqueIndex } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 
@@ -66,6 +66,41 @@ export const portfolioSnapshotsTable = pgTable("portfolio_snapshots", {
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
+export const strategyMemoryTable = pgTable("strategy_memory", {
+  id: serial("id").primaryKey(),
+  strategy: text("strategy").notNull(),
+  symbol: text("symbol").notNull(),
+  regime: text("regime").notNull().default("unknown"),
+  mode: text("mode").notNull().default("paper"),
+  wins: integer("wins").notNull().default(0),
+  losses: integer("losses").notNull().default(0),
+  totalPnl: real("total_pnl").notNull().default(0),
+  totalPnlPct: real("total_pnl_pct").notNull().default(0),
+  sampleCount: integer("sample_count").notNull().default(0),
+  bestPnlPct: real("best_pnl_pct").notNull().default(0),
+  worstPnlPct: real("worst_pnl_pct").notNull().default(0),
+  lastUpdated: timestamp("last_updated").defaultNow().notNull(),
+}, (t) => ({
+  uniqContext: uniqueIndex("strategy_memory_context_uniq").on(t.strategy, t.symbol, t.regime, t.mode),
+}));
+
+export const tradeLessonsTable = pgTable("trade_lessons", {
+  id: serial("id").primaryKey(),
+  symbol: text("symbol").notNull(),
+  strategy: text("strategy").notNull(),
+  regime: text("regime").notNull().default("unknown"),
+  mode: text("mode").notNull().default("paper"),
+  outcome: text("outcome").notNull(),
+  entryPrice: real("entry_price").notNull(),
+  exitPrice: real("exit_price").notNull(),
+  pnl: real("pnl").notNull(),
+  pnlPct: real("pnl_pct").notNull(),
+  holdSeconds: integer("hold_seconds").notNull().default(0),
+  signalSnapshot: jsonb("signal_snapshot").$type<Record<string, unknown>>().notNull().default({}),
+  lesson: text("lesson").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
 export const insertTradeSchema = createInsertSchema(tradesTable).omit({ id: true, timestamp: true });
 export type InsertTrade = z.infer<typeof insertTradeSchema>;
 export type Trade = typeof tradesTable.$inferSelect;
@@ -73,3 +108,5 @@ export type Position = typeof positionsTable.$inferSelect;
 export type AgentConfig = typeof agentConfigTable.$inferSelect;
 export type PortfolioSnapshot = typeof portfolioSnapshotsTable.$inferSelect;
 export type SecuredEarning = typeof securedEarningsTable.$inferSelect;
+export type StrategyMemory = typeof strategyMemoryTable.$inferSelect;
+export type TradeLesson = typeof tradeLessonsTable.$inferSelect;

@@ -6,6 +6,7 @@ import marketRouter from "./market";
 import systemRouter from "./system";
 import simulatorRouter from "./simulator";
 import fundsRouter from "./funds";
+import learningRouter from "./learning";
 
 const router: IRouter = Router();
 
@@ -16,5 +17,6 @@ router.use("/market", marketRouter);
 router.use("/system", systemRouter);
 router.use("/simulator", simulatorRouter);
 router.use("/funds", fundsRouter);
+router.use("/learning", learningRouter);
 
 export default router;
