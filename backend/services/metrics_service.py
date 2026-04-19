@@ -1,6 +1,7 @@
 from datetime import datetime
 
 from backend.db.queries import load_equity, load_trades
+from core.currency_display import sim_portfolio_for_display
 from core.persistence import load_sim_audit_trades, load_sim_state, load_sim_trades
 from core.utils.rounding import round2
 
@@ -33,7 +34,9 @@ def get_portfolio_data():
     trades = load_trades()
     equity = load_equity()
     pnl = round2(float(sum(float(t.get("pnl", 0.0)) for t in trades)))
-    return {
+    state = load_sim_state()
+    rc = state.get("runtime_config") if isinstance(state.get("runtime_config"), dict) else {}
+    raw = {
         "equity": [round2(float(x)) for x in equity],
         "trades": trades,
         "pnl": pnl,
@@ -47,6 +50,7 @@ def get_portfolio_data():
         "gain_pot": 0.0,
         "audit_trades": [],
     }
+    return sim_portfolio_for_display(raw, rc)
 
 
 def get_live_trade_markers() -> list[dict]:
@@ -83,7 +87,7 @@ def get_sim_portfolio_data() -> dict:
     exposure = round2(float(state.get("current_exposure", 0.0) or 0.0))
     cash = round2(max(0.0, equity_f - exposure))
     invested = exposure
-    return {
+    raw = {
         "equity": [round2(starting_capital + total_pnl)],
         "trades": trades,
         "pnl": total_pnl,
@@ -97,6 +101,8 @@ def get_sim_portfolio_data() -> dict:
         "gain_pot": gain_pot_f,
         "audit_trades": audit_trades,
     }
+    rc = rc if isinstance(rc, dict) else {}
+    return sim_portfolio_for_display(raw, rc)
 
 
 def scenario_heatmap() -> dict[str, dict[str, float]]:

@@ -1,3 +1,5 @@
+from core.currency_display import DEFAULT_DISPLAY_CURRENCY
+
 LIMITS = {
     "size_multiplier": (0.15, 1.5),
     "confidence_threshold": (0.5, 0.95),
@@ -83,6 +85,12 @@ def default_runtime_config() -> dict:
         "blend_opposing_signal_threshold": 0.18,
         "strategy_allocator_enabled": True,
         "regime_mismatch_size_factor": 0.88,
+        # Hard capital guard (see core/capital_guard.py): min free balance before BUY; capital_safe_mode set by sim loop.
+        "capital_min_buffer_usd": 0.0,
+        "capital_safe_mode": False,
+        # Minimum order quantity (base asset units) after precision floor; 0 = disabled.
+        # Full position liquidations are exempt on SELL so the book can still flatten.
+        "min_trade_quantity": 0.0,
     }
 
 
@@ -174,4 +182,17 @@ def clamp_runtime_config(config: dict) -> dict:
     out["regime_mismatch_size_factor"] = float(
         min(max(float(out.get("regime_mismatch_size_factor", 0.88)), 0.35), 1.0)
     )
+    out["capital_min_buffer_usd"] = float(
+        max(0.0, min(float(out.get("capital_min_buffer_usd", 0.0)), 1.0e9))
+    )
+    out["capital_safe_mode"] = bool(out.get("capital_safe_mode", False))
+    out["min_trade_quantity"] = float(max(0.0, min(float(out.get("min_trade_quantity", 0.0)), 1.0e12)))
+    _dc = str(out.get("display_currency") or DEFAULT_DISPLAY_CURRENCY).strip().upper()
+    out["display_currency"] = _dc[:3] if len(_dc) >= 3 else DEFAULT_DISPLAY_CURRENCY
+    _fxd = out.get("display_fx_per_usd")
+    if _fxd is not None:
+        try:
+            out["display_fx_per_usd"] = float(max(1e-9, min(float(_fxd), 1.0e6)))
+        except (TypeError, ValueError):
+            out["display_fx_per_usd"] = None
     return out

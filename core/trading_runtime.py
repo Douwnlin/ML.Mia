@@ -32,6 +32,16 @@ class TradingRuntime:
         else:
             self.executor = SimExecutor(exchange=exchange, oms=oms)
 
-    def step(self, market_state: dict[str, Any], *, symbol: str, price: float, size: float) -> dict[str, Any]:
+    def step(
+        self,
+        market_state: dict[str, Any],
+        *,
+        symbol: str,
+        price: float,
+        size: float,
+        capital_context: dict | None = None,
+    ) -> dict[str, Any]:
         signal = self.brain.decide(market_state)
-        return self.executor.execute(signal, symbol, float(size), float(price))
+        return self.executor.execute(
+            signal, symbol, float(size), float(price), capital_context=capital_context
+        )

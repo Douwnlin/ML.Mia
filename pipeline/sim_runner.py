@@ -6,6 +6,7 @@ from typing import Any
 
 import pandas as pd
 
+from core.capital_guard import can_execute_buy, capital_snapshot
 from core.auto_adjust import auto_adjuster
 from core.auto_response import AutoResponseEngine
 from core.config_runtime import clamp_runtime_config, default_runtime_config
@@ -175,9 +176,12 @@ def _build_open_positions_snapshot(positions: dict, price_data: dict) -> list[di
         entry = float(pos.get("entry", 0.0) or 0.0)
         side = str(pos.get("side", "long"))
         size_usd = float(pos.get("remaining_size_usd", pos.get("size_usd", 0.0)) or 0.0)
-        if entry <= 0 or size_usd <= 0:
+        invested = float(pos.get("invested_amount", size_usd) or 0.0)
+        qty = pos.get("quantity")
+        units = float(qty) if qty is not None else (size_usd / max(entry, 1e-12))
+        if entry <= 0 or units <= 0:
             continue
-        units = size_usd / entry
+        current_value = float(units) * mark
         if side == "long":
             ur = (mark - entry) * units
         else:
@@ -187,8 +191,12 @@ def _build_open_positions_snapshot(positions: dict, price_data: dict) -> list[di
                 "symbol": str(sym).replace("/", "-"),
                 "side": side,
                 "entry": entry,
+                "entry_price": entry,
                 "mark_price": mark,
+                "quantity": float(units),
                 "size_usd": size_usd,
+                "invested_amount": invested,
+                "current_value_usd": round2(current_value),
                 "unrealized_pnl": float(ur),
                 "opened_at": pos.get("timestamp"),
                 "position_id": pos.get("position_id"),
@@ -1203,6 +1211,35 @@ def run_sim_loop(poll_seconds=20):
                     "fill_ratio": round(fill_ratio, 4),
                     "note": f"Filled at {adjusted_price:.2f} (adjusted execution)",
                 }
+                _buf_usd = float(runtime_config.get("capital_min_buffer_usd", 0.0))
+                _csm_flag = bool(runtime_config.get("capital_safe_mode", False))
+                _cap_snap_pre = capital_snapshot(equity, gain_pot, positions, price_data)
+                _fee_pre = execution.apply_fees(size_usd)
+                _cost_pre = float(size_usd) + float(_fee_pre)
+                _pre_ok, _pre_reason = can_execute_buy(
+                    _cost_pre,
+                    _cap_snap_pre["available_balance"],
+                    min_buffer=_buf_usd,
+                    capital_safe_mode=_csm_flag,
+                )
+                if not _pre_ok:
+                    log_event(
+                        f"[BLOCKED] BUY — insufficient funds ({_pre_reason} cost={_cost_pre:.2f} "
+                        f"avail={_cap_snap_pre['available_balance']:.2f} locked={_cap_snap_pre['locked_capital']:.2f})",
+                        "WARNING",
+                    )
+                    log_step(
+                        {
+                            "time": _now(),
+                            "symbol": symbol,
+                            "price": adjusted_price,
+                            "scenario": scenario,
+                            "strategy": strat,
+                            "action": "BLOCK",
+                            "reason": f"capital_guard:{_pre_reason}",
+                        }
+                    )
+                    continue
                 if execution_mode == "SIM":
                     fill_price, entry_fee = execution.execute_entry(
                         adjusted_price,
@@ -1213,14 +1250,80 @@ def run_sim_loop(poll_seconds=20):
                     )
                     sim_ex.prepare_fill(fill_price)
                     amt_oms = float(size_usd) / max(fill_price, 1e-12)
-                    routed_sim = router.execute(symbol, side_name, amt_oms, fill_price)
+                    _cap_for_route = capital_snapshot(equity, gain_pot, positions, price_data)
+                    _entry_ctx = {
+                        "available_balance": _cap_for_route["available_balance"],
+                        "fee_usd": float(entry_fee),
+                        "min_buffer": _buf_usd,
+                        "capital_safe_mode": _csm_flag,
+                        "min_trade_quantity": float(runtime_config.get("min_trade_quantity", 0.0)),
+                    }
+                    routed_sim = router.execute(
+                        symbol, side_name, amt_oms, fill_price, capital_context=_entry_ctx
+                    )
+                    if routed_sim.get("skipped"):
+                        log_event(f"[BLOCKED] BUY — {routed_sim.get('reason')}: {routed_sim}", "WARNING")
+                        log_step(
+                            {
+                                "time": _now(),
+                                "symbol": symbol,
+                                "price": fill_price,
+                                "scenario": scenario,
+                                "strategy": strat,
+                                "action": "BLOCK",
+                                "reason": f"capital_guard:{routed_sim.get('reason')}",
+                            }
+                        )
+                        continue
                     if str(routed_sim.get("status", "")).lower() != "filled":
                         log_event(f"SIM ExecutionRouter.execute did not fill: {routed_sim}", "WARNING")
+                        log_step(
+                            {
+                                "time": _now(),
+                                "symbol": symbol,
+                                "price": fill_price,
+                                "scenario": scenario,
+                                "strategy": strat,
+                                "action": "BLOCK",
+                                "reason": "execution not filled",
+                            }
+                        )
+                        continue
+                    log_event(
+                        f"[EXECUTED] BUY — qty={float(routed_sim.get('size', 0.0)):.8f} "
+                        f"notional≈{float(size_usd):.2f} USD ({symbol})",
+                        "INFO",
+                    )
                 else:
                     amount = size_usd / max(adjusted_price, 1e-12)
                     if execution_mode == "SANDBOX" and router.exchange is sim_ex:
                         sim_ex.prepare_fill(float(adjusted_price))
-                    routed = router.execute(symbol, side_name, amount, adjusted_price)
+                    _fee_live = execution.apply_fees(size_usd)
+                    _cap_for_route = capital_snapshot(equity, gain_pot, positions, price_data)
+                    _entry_ctx = {
+                        "available_balance": _cap_for_route["available_balance"],
+                        "fee_usd": float(_fee_live),
+                        "min_buffer": _buf_usd,
+                        "capital_safe_mode": _csm_flag,
+                        "min_trade_quantity": float(runtime_config.get("min_trade_quantity", 0.0)),
+                    }
+                    routed = router.execute(
+                        symbol, side_name, amount, adjusted_price, capital_context=_entry_ctx
+                    )
+                    if routed.get("skipped"):
+                        log_event(f"[BLOCKED] BUY — {routed.get('reason')}: {routed}", "WARNING")
+                        log_step(
+                            {
+                                "time": _now(),
+                                "symbol": symbol,
+                                "price": adjusted_price,
+                                "scenario": scenario,
+                                "strategy": strat,
+                                "action": "BLOCK",
+                                "reason": f"capital_guard:{routed.get('reason')}",
+                            }
+                        )
+                        continue
                     status = str(routed.get("status", "")).lower()
                     if execution_mode == "LIVE":
                         if status != "filled":
@@ -1243,7 +1346,12 @@ def run_sim_loop(poll_seconds=20):
                         execution_daily_count += 1
                     else:
                         fill_price = adjusted_price
-                    entry_fee = 0.0
+                    entry_fee = float(_fee_live)
+                    log_event(
+                        f"[EXECUTED] BUY — qty={float(routed.get('size', 0.0)):.8f} "
+                        f"notional≈{float(size_usd):.2f} USD ({symbol})",
+                        "INFO",
+                    )
                 _fp_open = float(fill_price)
                 _mgmt_on = bool(runtime_config.get("position_mgmt_enabled", True))
                 _sl_pct = float(runtime_config.get("stop_loss_pct", 0.02))
@@ -1251,6 +1359,13 @@ def run_sim_loop(poll_seconds=20):
                     _sl_pct = min(_sl_pct, 0.015)
                 _tp_pct = float(runtime_config.get("take_profit_pct", 0.0) or 0.0)
                 _is_long = str(sig_side) == "long"
+                if execution_mode == "SIM":
+                    _fq = float(routed_sim.get("size")) if routed_sim.get("size") is not None else float(amt_oms)
+                else:
+                    _fq = float(routed.get("size")) if routed.get("size") is not None else float(amount)
+                _filled_notional = _fq * _fp_open
+                entry_fee = execution.apply_fees(_filled_notional)
+                _inv_open = round2(_filled_notional + float(entry_fee))
                 positions[symbol] = {
                     "timestamp": _now(),
                     "symbol": symbol,
@@ -1258,9 +1373,12 @@ def run_sim_loop(poll_seconds=20):
                     "strategy": strat,
                     "side": sig_side,
                     "entry": fill_price,
-                    "size_usd": size_usd,
-                    "remaining_size_usd": float(size_usd),
-                    "initial_size_usd": float(size_usd),
+                    "entry_price": float(fill_price),
+                    "quantity": float(_fq),
+                    "size_usd": _inv_open,
+                    "remaining_size_usd": float(_inv_open),
+                    "initial_size_usd": float(_inv_open),
+                    "invested_amount": float(_inv_open),
                     "entry_fee": entry_fee,
                     "entry_fee_remaining": float(entry_fee),
                     "position_id": new_position_id(),
@@ -1512,10 +1630,30 @@ def run_sim_loop(poll_seconds=20):
 
                 entry_fee_slice = round2(entry_fee_rem * (closed_usd / max(rem, 1e-12)))
 
+                _cap_exit = capital_snapshot(equity, gain_pot, positions, price_data)
+                _exit_fee_est = execution.apply_fees(closed_usd)
+                _pos_qty_close = float(pos.get("quantity") or (rem / max(float(entry), 1e-12)))
+                _exit_ctx = {
+                    "available_balance": _cap_exit["available_balance"],
+                    "has_open_position": True,
+                    "max_sell_quantity": _pos_qty_close,
+                    "fee_usd": 0.0,
+                    "min_buffer": float(runtime_config.get("capital_min_buffer_usd", 0.0)),
+                    "capital_safe_mode": bool(runtime_config.get("capital_safe_mode", False)),
+                    "min_trade_quantity": float(runtime_config.get("min_trade_quantity", 0.0)),
+                }
                 if execution_mode == "LIVE":
                     amount = closed_usd / max(entry, 1e-12)
                     side_exit = "sell" if side == "long" else "buy"
-                    routed_exit = router.execute(symbol, side_exit, amount, price)
+                    _exit_ctx_live = dict(_exit_ctx)
+                    if side_exit == "buy":
+                        _exit_ctx_live["fee_usd"] = float(_exit_fee_est)
+                    routed_exit = router.execute(
+                        symbol, side_exit, amount, price, capital_context=_exit_ctx_live
+                    )
+                    if routed_exit.get("skipped"):
+                        log_event(f"[BLOCKED] SELL — {routed_exit.get('reason')}: {routed_exit}", "WARNING")
+                        continue
                     status = str(routed_exit.get("status", "")).lower()
                     if status != "filled":
                         failsafe_engine.log_error()
@@ -1536,7 +1674,24 @@ def run_sim_loop(poll_seconds=20):
                     if execution_mode == "SIM" or (execution_mode == "SANDBOX" and router.exchange is sim_ex):
                         sim_ex.prepare_fill(fill_price)
                         amt_x = float(closed_usd) / max(fill_price, 1e-12)
-                        router.execute(symbol, exit_leg, amt_x, fill_price)
+                        _exit_fee_ctx = dict(_exit_ctx)
+                        _exit_fee_ctx["fee_usd"] = float(exit_fee)
+                        if exit_leg == "buy":
+                            routed_x = router.execute(
+                                symbol, exit_leg, amt_x, fill_price, capital_context=_exit_fee_ctx
+                            )
+                        else:
+                            routed_x = router.execute(
+                                symbol, exit_leg, amt_x, fill_price, capital_context=_exit_ctx
+                            )
+                        if routed_x.get("skipped"):
+                            log_event(f"[BLOCKED] EXIT — {routed_x.get('reason')}: {routed_x}", "WARNING")
+                            continue
+                        if str(routed_x.get("status", "")).lower() != "filled" and str(
+                            routed_x.get("status", "")
+                        ).lower() not in ("paper_trade",):
+                            log_event(f"EXIT ExecutionRouter did not fill: {routed_x}", "WARNING")
+                            continue
 
                 gross_pnl, pnl = compute_long_exit_pnls(
                     entry=entry,
@@ -1545,6 +1700,11 @@ def run_sim_loop(poll_seconds=20):
                     entry_fee_slice=entry_fee_slice,
                     exit_fee=float(exit_fee),
                     side=side,
+                )
+                log_event(
+                    f"[EXECUTED] SELL/EXIT — {float(closed_usd):.2f} USD @ {float(fill_price):.4f} "
+                    f"gross_pnl={float(gross_pnl):.4f} net_pnl={float(pnl):.4f} ({symbol})",
+                    "INFO",
                 )
 
                 trade = {
@@ -1715,16 +1875,24 @@ def run_sim_loop(poll_seconds=20):
                 }
                 new_rem = round2(rem - closed_usd)
                 new_entry_fee_rem = round2(entry_fee_rem - entry_fee_slice)
+                _frac_close = float(closed_usd) / max(float(rem), 1e-12)
+                _old_qty = float(pos.get("quantity") or (float(rem) / max(float(entry), 1e-12)))
+                _new_qty = max(0.0, _old_qty * (1.0 - _frac_close))
                 if new_rem <= 1e-6:
                     positions.pop(symbol, None)
                 else:
                     pos["remaining_size_usd"] = new_rem
                     pos["size_usd"] = new_rem
+                    pos["invested_amount"] = new_rem
+                    pos["quantity"] = _new_qty
                     pos["entry_fee_remaining"] = max(0.0, new_entry_fee_rem)
                     positions[symbol] = pos
                 last_trade_ts = datetime.now(timezone.utc)
 
         runtime_config["sim_open_positions_snapshot"] = _build_open_positions_snapshot(positions, price_data)
+        _cap_final = capital_snapshot(equity, gain_pot, positions, price_data)
+        runtime_config["capital_snapshot"] = {k: round(float(v), 6) for k, v in _cap_final.items()}
+        runtime_config["capital_safe_mode"] = bool(_cap_final["available_balance"] <= 0.0)
 
         total_exposure = (
             sum(

@@ -1,3 +1,4 @@
+from core.currency_display import account_money_fields_for_display
 from core.drawdown import DrawdownManager
 from core.execution_timeframe import candle_timeframe_for_data, normalize_execution_timeframe
 from core.persistence import load_sim_state, load_transactions, log_transaction, save_sim_state
@@ -195,7 +196,8 @@ def _account_payload(scope: str = "simulation") -> dict:
         failsafe_snapshot = {"errors": 0, "status": "RUNNING", "reason": ""}
     tf = normalize_execution_timeframe(state.get("timeframe", "1m"))
     eff = candle_timeframe_for_data(state)
-    return {
+    rc_in = runtime_config if isinstance(runtime_config, dict) else {}
+    payload = {
         "total": round2(total),
         "base": round2(base),
         "pnl_total": round2(pnl_total),
@@ -227,6 +229,7 @@ def _account_payload(scope: str = "simulation") -> dict:
         "effective_timeframe": eff,
         "multi_tf_scanner": runtime_config.get("multi_tf_scanner") or [],
     }
+    return account_money_fields_for_display(payload, rc_in)
 
 
 def get_account_overview(scope: str = "simulation") -> dict:

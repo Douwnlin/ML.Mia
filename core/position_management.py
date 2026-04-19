@@ -75,6 +75,8 @@ def exit_reason_long(
 
 
 def remaining_size_usd(pos: dict[str, Any]) -> float:
+    if pos.get("invested_amount") is not None:
+        return float(pos.get("invested_amount") or 0.0)
     return float(pos.get("remaining_size_usd", pos.get("size_usd", 0.0)) or 0.0)
 
 

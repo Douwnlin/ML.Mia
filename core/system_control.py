@@ -71,6 +71,8 @@ def get_system_state() -> dict[str, Any]:
             "mode": ui_mode,
             "execution_mode": mode,
             "safeMode": safe,
+            "capitalSafeMode": bool(rc.get("capital_safe_mode", False)),
+            "displayCurrency": str(rc.get("display_currency") or "GBP").upper()[:3],
             "disabled_functions": [str(x) for x in disabled],
         }
 
@@ -78,6 +80,12 @@ def get_system_state() -> dict[str, Any]:
 def is_safe_mode() -> bool:
     with _thread_lock:
         return bool(_runtime().get("system_safe_mode", False))
+
+
+def is_capital_safe_mode() -> bool:
+    """True when available capital is depleted — BUY must be blocked globally (runtime_config)."""
+    with _thread_lock:
+        return bool(_runtime().get("capital_safe_mode", False))
 
 
 def set_safe_mode(enabled: bool) -> dict[str, Any]:

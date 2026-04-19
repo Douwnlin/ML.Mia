@@ -18,9 +18,19 @@ class LiveExecutor:
     def __init__(self, exchange: Any = None, oms: Any = None) -> None:
         self._router = ExecutionRouter(mode="LIVE", exchange=exchange, oms=oms)
 
-    def execute(self, signal: Signal, symbol: str, size: float, price: float) -> dict[str, Any]:
+    def execute(
+        self,
+        signal: Signal,
+        symbol: str,
+        size: float,
+        price: float,
+        *,
+        capital_context: dict | None = None,
+    ) -> dict[str, Any]:
         s = str(signal).lower()
         if s == "hold":
             return {"status": "skipped", "mode": "LIVE", "reason": "hold"}
         side = "buy" if s == "buy" else "sell"
-        return self._router.execute(symbol, side, float(size), float(price))
+        return self._router.execute(
+            symbol, side, float(size), float(price), capital_context=capital_context
+        )

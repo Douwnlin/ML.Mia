@@ -84,7 +84,18 @@ def _section_execution_simulation() -> str:
         from core.execution_router import ExecutionRouter
 
         router = ExecutionRouter(mode="SIM")
-        out = router.execute("BTC-USD", "buy", 10.0, 100.0)
+        out = router.execute(
+            "BTC-USD",
+            "buy",
+            10.0,
+            100.0,
+            capital_context={
+                "available_balance": 1e12,
+                "fee_usd": 0.0,
+                "min_buffer": 0.0,
+                "capital_safe_mode": False,
+            },
+        )
         status = out.get("status")
         reason = out.get("reason")
         lines.append(f"ExecutionRouter.execute: {status}" + (f" ({reason})" if reason else ""))

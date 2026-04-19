@@ -2,8 +2,10 @@ import threading
 from datetime import datetime, timezone
 
 from backend.core.state import bot_state
+from core.currency_display import capital_snapshot_for_display, resolve_display_fx_per_usd
 from core.execution_router import ExecutionRouter
 from core.logger import log_event
+from core.utils.rounding import round2
 from execution.exchange import get_exchange
 from core.execution_timeframe import candle_timeframe_for_data, normalize_execution_timeframe
 from core.persistence import load_sim_state, save_sim_state
@@ -80,6 +82,10 @@ def get_status():
             rdd = float(sim_state.get("recovery_drawdown", 0.0) or 0.0)
         except (TypeError, ValueError):
             rdd = 0.0
+        _cap_snap = rc.get("capital_snapshot") if isinstance(rc.get("capital_snapshot"), dict) else {}
+        _dc, _fx, _sym = resolve_display_fx_per_usd(rc)
+        eq_book = float(eq)
+        eq_disp = round2(float(eq_book) * float(_fx)) if _fx != 1.0 else eq_book
         return {
             "running": live_running or simulation_running,
             "live_running": live_running,
@@ -92,9 +98,16 @@ def get_status():
             "symbols": symbols,
             "timeframe": tf,
             "effective_timeframe": eff,
-            "equity": eq,
+            "equity": eq_disp,
+            "equity_book_usd": eq_book,
             "recovery_mode": str(sim_state.get("recovery_mode", "NORMAL")),
             "recovery_drawdown": rdd,
+            "capital_safe_mode": bool(rc.get("capital_safe_mode", False)),
+            "capital_snapshot": capital_snapshot_for_display(_cap_snap, _fx),
+            "display_currency": _dc,
+            "display_currency_symbol": _sym,
+            "display_fx_per_usd": float(_fx),
+            "book_currency": "USD",
         }
     except Exception:
         return {
@@ -110,8 +123,15 @@ def get_status():
             "timeframe": "1m",
             "effective_timeframe": "1m",
             "equity": 0.0,
+            "equity_book_usd": 0.0,
             "recovery_mode": "NORMAL",
             "recovery_drawdown": 0.0,
+            "capital_safe_mode": False,
+            "capital_snapshot": {},
+            "display_currency": "GBP",
+            "display_currency_symbol": "£",
+            "display_fx_per_usd": 0.79,
+            "book_currency": "USD",
         }
 
 

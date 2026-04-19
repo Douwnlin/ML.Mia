@@ -26,6 +26,7 @@ from backend.services.trading_service import (
     stop_bot,
     sync_exchange_state,
 )
+from core.config_runtime import clamp_runtime_config
 from core.persistence import load_capital_snapshots, load_sim_state, load_sim_trades, save_sim_state
 from core.logger import get_alerts, get_logs
 from core.telegram_notify import send_telegram_message, telegram_configured
@@ -409,6 +410,32 @@ def withdraw(payload: dict) -> dict:
 def reconcile_metrics(scope: str = "simulation") -> dict:
     """Recompute drawdown / peak / recovery from balances + withdrawal counters (fixes stale DB after bugs or old runs)."""
     return reconcile_account_metrics(scope=scope)
+
+
+@router.post("/account/display-currency")
+def set_display_currency(payload: dict) -> dict[str, object]:
+    """
+    Persist UI display currency for API-scaled money fields. Book remains USD for *-USD strategies.
+    Body: { "currency": "GBP" } or { "display_currency": "GBP", "display_fx_per_usd": 0.79 }
+    Omit display_fx_per_usd to use env DISPLAY_FX_PER_USD or built-in table.
+    """
+    s = load_sim_state()
+    rc = dict(s.get("runtime_config") or {})
+    cur = str(payload.get("currency") or payload.get("display_currency") or "GBP").strip().upper()
+    rc["display_currency"] = cur[:3] if len(cur) >= 3 else "GBP"
+    if "display_fx_per_usd" in payload:
+        fx = payload.get("display_fx_per_usd")
+        if fx is None:
+            rc.pop("display_fx_per_usd", None)
+        else:
+            rc["display_fx_per_usd"] = float(fx)
+    rc = clamp_runtime_config(rc)
+    save_sim_state(runtime_config=rc, updated_at=datetime.now(timezone.utc).isoformat())
+    return {
+        "ok": True,
+        "display_currency": rc.get("display_currency"),
+        "display_fx_per_usd": rc.get("display_fx_per_usd"),
+    }
 
 
 @router.post("/account/clear-failsafe-errors")
