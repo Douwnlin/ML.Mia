@@ -318,7 +318,7 @@ export function getAllSymbols() {
 
 export function getCurrentPrice(symbol: string): number {
   const candles = generateCandles(symbol, 2);
-  const seedShift = (Date.now() / 60000) | 0;
+  const seedShift = (Date.now() / 1000) | 0;
   const info = SYMBOLS[symbol] || { volatility: 0.015 };
   const base = candles[candles.length - 1].close;
   const noise = (seededRandom(symbol.charCodeAt(0) * 37 + seedShift) - 0.5) * info.volatility * base;

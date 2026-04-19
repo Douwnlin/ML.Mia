@@ -13,7 +13,15 @@ import ChartView from "@/pages/chart";
 import Portfolio from "@/pages/portfolio";
 import Config from "@/pages/config";
 
-const queryClient = new QueryClient();
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      staleTime: 0,
+      refetchOnWindowFocus: true,
+      refetchOnReconnect: true,
+    },
+  },
+});
 
 function Router() {
   return (

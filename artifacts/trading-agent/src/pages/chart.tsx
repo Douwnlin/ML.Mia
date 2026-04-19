@@ -23,7 +23,7 @@ export default function ChartView() {
   
   const { data: signal, isLoading: signalLoading } = useGetTradingSignal(
     { symbol },
-    { query: { enabled: !!symbol, refetchInterval: 30000 } }
+    { query: { enabled: !!symbol, refetchInterval: 2000 } }
   );
   
   const { data: indicators, isLoading: indicatorsLoading } = useGetTechnicalIndicators(

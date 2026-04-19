@@ -40,9 +40,9 @@ type ModalType = "withdraw" | "send" | null;
 export default function Dashboard() {
   const { toast } = useToast();
   const { format: formatCurrency } = useCurrency();
-  const { data: portfolio, isLoading: portfolioLoading } = useGetPortfolioOverview({ query: { refetchInterval: 30000 } });
-  const { data: watchlist, isLoading: watchlistLoading } = useGetWatchlist({ query: { refetchInterval: 30000 } });
-  const { data: positions, isLoading: positionsLoading } = useGetPositions({ query: { refetchInterval: 30000 } });
+  const { data: portfolio, isLoading: portfolioLoading } = useGetPortfolioOverview({ query: { refetchInterval: 2000 } });
+  const { data: watchlist, isLoading: watchlistLoading } = useGetWatchlist({ query: { refetchInterval: 2000 } });
+  const { data: positions, isLoading: positionsLoading } = useGetPositions({ query: { refetchInterval: 2000 } });
   const { data: config } = useGetAgentConfig();
   const { data: health } = useHealthCheck();
 

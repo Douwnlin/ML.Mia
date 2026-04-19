@@ -42,7 +42,7 @@ export default function Config() {
   const updateConfig = useUpdateAgentConfig();
   const invalidateConfig = () => qc.invalidateQueries({ queryKey: getGetAgentConfigQueryKey() });
   const { data: systemHealth, isLoading: healthLoading, refetch: refetchHealth, isFetching: healthFetching } =
-    useGetSystemHealth({ query: { refetchInterval: 30000 } });
+    useGetSystemHealth({ query: { refetchInterval: 5000 } });
 
   const [formData, setFormData] = useState<any>(null);
   const [coinbaseKey, setCoinbaseKey] = useState("");

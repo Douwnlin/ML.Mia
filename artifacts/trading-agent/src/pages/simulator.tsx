@@ -46,9 +46,9 @@ type ModalType = "withdraw" | "send" | null;
 export default function Simulator() {
   const { format: formatCurrency } = useCurrency();
   const { toast } = useToast();
-  const { data: portfolio, isLoading: portfolioLoading } = useGetSimulatorOverview({ query: { refetchInterval: 30000 } });
-  const { data: positions, isLoading: positionsLoading } = useGetSimulatorPositions({ query: { refetchInterval: 30000 } });
-  const { data: watchlist, isLoading: watchlistLoading } = useGetWatchlist({ query: { refetchInterval: 30000 } });
+  const { data: portfolio, isLoading: portfolioLoading } = useGetSimulatorOverview({ query: { refetchInterval: 2000 } });
+  const { data: positions, isLoading: positionsLoading } = useGetSimulatorPositions({ query: { refetchInterval: 2000 } });
+  const { data: watchlist, isLoading: watchlistLoading } = useGetWatchlist({ query: { refetchInterval: 2000 } });
   const { data: config } = useGetAgentConfig();
   const { data: health } = useHealthCheck();
   const continuous = useAgentRunner("paper");
