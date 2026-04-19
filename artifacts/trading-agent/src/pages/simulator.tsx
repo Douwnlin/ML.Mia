@@ -36,6 +36,11 @@ function formatPercent(value: number) {
   return new Intl.NumberFormat("en-US", { style: "percent", minimumFractionDigits: 2 }).format(value / 100);
 }
 
+function formatQty(qty: number) {
+  if (!Number.isFinite(qty)) return "0";
+  return parseFloat(qty.toFixed(8)).toString();
+}
+
 type ModalType = "withdraw" | "send" | null;
 
 export default function Simulator() {
@@ -397,6 +402,7 @@ export default function Simulator() {
                     <th className="text-left pb-3 font-medium">Symbol</th>
                     <th className="text-right pb-3 font-medium">Qty</th>
                     <th className="text-right pb-3 font-medium">Avg Cost</th>
+                    <th className="text-right pb-3 font-medium">Invested</th>
                     <th className="text-right pb-3 font-medium">Current Price</th>
                     <th className="text-right pb-3 font-medium">Market Value</th>
                     <th className="text-right pb-3 font-medium">Unrealized PnL</th>
@@ -409,8 +415,9 @@ export default function Simulator() {
                       <td className="py-3">
                         <span className="font-bold text-foreground">{pos.symbol}</span>
                       </td>
-                      <td className="text-right py-3 font-mono">{pos.quantity}</td>
+                      <td className="text-right py-3 font-mono">{formatQty(pos.quantity)}</td>
                       <td className="text-right py-3 font-mono text-muted-foreground">{formatCurrency(pos.avgCost)}</td>
+                      <td className="text-right py-3 font-mono text-muted-foreground">{formatCurrency(pos.avgCost * pos.quantity)}</td>
                       <td className="text-right py-3 font-mono">{formatCurrency(pos.currentPrice)}</td>
                       <td className="text-right py-3 font-mono font-semibold">{formatCurrency(pos.marketValue)}</td>
                       <td className="text-right py-3">
@@ -446,7 +453,11 @@ export default function Simulator() {
                 {positions.length > 0 && (
                   <tfoot>
                     <tr className="border-t border-border">
-                      <td colSpan={4} className="pt-3 text-xs text-muted-foreground uppercase tracking-wider font-medium">Total</td>
+                      <td colSpan={3} className="pt-3 text-xs text-muted-foreground uppercase tracking-wider font-medium">Total</td>
+                      <td className="pt-3 text-right font-mono font-bold text-muted-foreground">
+                        {formatCurrency(positions.reduce((s, p) => s + p.avgCost * p.quantity, 0))}
+                      </td>
+                      <td className="pt-3" />
                       <td className="pt-3 text-right font-mono font-bold">
                         {formatCurrency(positions.reduce((s, p) => s + p.marketValue, 0))}
                       </td>

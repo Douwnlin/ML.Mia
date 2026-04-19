@@ -371,6 +371,7 @@ export default function Dashboard() {
                     <TableHead>Symbol</TableHead>
                     <TableHead className="text-right">Quantity</TableHead>
                     <TableHead className="text-right">Avg Cost</TableHead>
+                    <TableHead className="text-right">Invested</TableHead>
                     <TableHead className="text-right">Current Price</TableHead>
                     <TableHead className="text-right">Market Value</TableHead>
                     <TableHead className="text-right">Unrealized PnL</TableHead>
@@ -381,8 +382,9 @@ export default function Dashboard() {
                   {positions.map((pos) => (
                     <TableRow key={pos.id}>
                       <TableCell className="font-bold">{pos.symbol}</TableCell>
-                      <TableCell className="text-right font-mono">{pos.quantity}</TableCell>
+                      <TableCell className="text-right font-mono">{parseFloat(pos.quantity.toFixed(8)).toString()}</TableCell>
                       <TableCell className="text-right font-mono">{formatCurrency(pos.avgCost)}</TableCell>
+                      <TableCell className="text-right font-mono text-muted-foreground">{formatCurrency(pos.avgCost * pos.quantity)}</TableCell>
                       <TableCell className="text-right font-mono">{formatCurrency(pos.currentPrice)}</TableCell>
                       <TableCell className="text-right font-mono">{formatCurrency(pos.marketValue)}</TableCell>
                       <TableCell className="text-right font-mono">
