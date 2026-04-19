@@ -154,7 +154,11 @@ router.post("/run", async (req, res) => {
   let reasoning = sig.reasoning;
 
   const maxPos = config?.maxPositionSize || 10000;
-  const quantity = reqQty ?? Math.max(0.000001, Math.round(((maxPos * confidence) / price) * 1e6) / 1e6);
+  const tradeBudget = config?.tradeSizeUsd && config.tradeSizeUsd > 0 ? config.tradeSizeUsd : null;
+  const autoQty = tradeBudget !== null
+    ? Math.round((tradeBudget / price) * 1e6) / 1e6
+    : Math.round(((maxPos * confidence) / price) * 1e6) / 1e6;
+  const quantity = reqQty ?? Math.max(0.000001, autoQty);
 
   let pnl: number | null = null;
   let effectiveSignal: "BUY" | "SELL" | "HOLD" = signal;
@@ -284,7 +288,11 @@ router.post("/run-all", async (req, res) => {
     const confidence = sig.confidence;
     let reasoning = sig.reasoning;
 
-    let quantity = Math.max(0.000001, Math.round(((maxPos * confidence) / price) * 1e6) / 1e6);
+    const tradeBudget = config?.tradeSizeUsd && config.tradeSizeUsd > 0 ? config.tradeSizeUsd : null;
+    const autoQty = tradeBudget !== null
+      ? Math.round((tradeBudget / price) * 1e6) / 1e6
+      : Math.round(((maxPos * confidence) / price) * 1e6) / 1e6;
+    let quantity = Math.max(0.000001, autoQty);
 
     let pnl: number | null = null;
     let effectiveSignal: "BUY" | "SELL" | "HOLD" = signal;

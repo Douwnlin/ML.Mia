@@ -34,4 +34,6 @@ export interface AgentConfig {
    * @maximum 5
    */
   maxConcurrentTrades: number;
+  /** Per-trade dollar budget. When set, BUY quantity = tradeSizeUsd / price (fractional shares). When null, falls back to maxPositionSize × confidence sizing. */
+  tradeSizeUsd?: number | null;
 }

@@ -212,7 +212,37 @@ export default function Config() {
                 onValueChange={([v]) => setFormData({ ...formData, maxPositionSize: v })}
               />
             </div>
-            
+
+            <div className="space-y-2 pt-4">
+              <div className="flex items-center justify-between">
+                <Label>Trade Size (USD per BUY) — fractional shares</Label>
+                {formData.tradeSizeUsd ? (
+                  <span className="text-xs font-mono font-semibold px-2 py-0.5 rounded border uppercase tracking-wider bg-emerald-500/10 text-emerald-400 border-emerald-500/20">
+                    Fixed budget
+                  </span>
+                ) : (
+                  <span className="text-xs font-mono font-semibold px-2 py-0.5 rounded border uppercase tracking-wider bg-slate-500/10 text-slate-400 border-slate-500/20">
+                    Auto sizing
+                  </span>
+                )}
+              </div>
+              <Input
+                type="number"
+                min={0}
+                step="0.01"
+                placeholder="Leave empty to use confidence-based sizing"
+                value={formData.tradeSizeUsd ?? ""}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  setFormData({ ...formData, tradeSizeUsd: v === "" ? null : Number(v) });
+                }}
+              />
+              <p className="text-xs text-muted-foreground">
+                When set, every BUY spends exactly this much (in USD), splitting the asset into fractional shares as needed.
+                Useful for small portfolios where a single full share would exceed available cash.
+              </p>
+            </div>
+
             <div className="space-y-2 pt-4 w-1/2 pr-4">
               <Label>Rebalance Interval</Label>
               <Select value={formData.rebalanceInterval} onValueChange={(v) => setFormData({ ...formData, rebalanceInterval: v })}>

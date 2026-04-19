@@ -120,7 +120,11 @@ router.post("/run", async (req, res) => {
   }
 
   const maxPos = config?.maxPositionSize || 10000;
-  let quantity = reqQty ?? Math.max(0.000001, Math.round(((maxPos * confidence) / price) * 1e6) / 1e6);
+  const tradeBudget = config?.tradeSizeUsd && config.tradeSizeUsd > 0 ? config.tradeSizeUsd : null;
+  const autoQty = tradeBudget !== null
+    ? Math.round((tradeBudget / price) * 1e6) / 1e6
+    : Math.round(((maxPos * confidence) / price) * 1e6) / 1e6;
+  let quantity = reqQty ?? Math.max(0.000001, autoQty);
 
   let pnl: number | null = null;
   let effectiveSignal: "BUY" | "SELL" | "HOLD" = signal;
@@ -279,7 +283,11 @@ router.post("/run-all", async (req, res) => {
       ({ signal, confidence, reasoning } = generateTradingSignal(symbol, strategy, indicators, price));
     }
 
-    let quantity = Math.max(0.000001, Math.round(((maxPos * confidence) / price) * 1e6) / 1e6);
+    const tradeBudget = config?.tradeSizeUsd && config.tradeSizeUsd > 0 ? config.tradeSizeUsd : null;
+    const autoQty = tradeBudget !== null
+      ? Math.round((tradeBudget / price) * 1e6) / 1e6
+      : Math.round(((maxPos * confidence) / price) * 1e6) / 1e6;
+    let quantity = Math.max(0.000001, autoQty);
     let pnl: number | null = null;
     let effectiveSignal: "BUY" | "SELL" | "HOLD" = signal;
     if (signal === "SELL") {
@@ -361,6 +369,7 @@ router.get("/config", async (req, res) => {
       coinbaseApiSecret: null,
       coinbaseConnected: false,
       maxConcurrentTrades: config.maxConcurrentTrades,
+      tradeSizeUsd: config.tradeSizeUsd ?? null,
     });
   }
   const c = configs[0];
@@ -373,6 +382,7 @@ router.get("/config", async (req, res) => {
     rebalanceInterval: c.rebalanceInterval,
     executionTiming: c.executionTiming,
     enabled: c.enabled,
+    tradeSizeUsd: c.tradeSizeUsd ?? null,
     externalModelUrl: c.externalModelUrl ?? null,
     coinbaseApiKey: c.coinbaseApiKey ? `${c.coinbaseApiKey.slice(0, 8)}${"•".repeat(Math.max(0, c.coinbaseApiKey.length - 8))}` : null,
     coinbaseApiSecret: c.coinbaseApiSecret ? "•".repeat(24) : null,
@@ -385,7 +395,7 @@ router.get("/config", async (req, res) => {
 router.put("/config", async (req, res) => {
   const configs = await db.select().from(agentConfigTable).limit(1);
   const updates: Partial<typeof req.body> = {};
-  const allowed = ["strategy", "riskTolerance", "maxPositionSize", "stopLossPercent", "takeProfitPercent", "rebalanceInterval", "executionTiming", "enabled", "externalModelUrl", "coinbaseApiKey", "coinbaseApiSecret", "maxConcurrentTrades"];
+  const allowed = ["strategy", "riskTolerance", "maxPositionSize", "stopLossPercent", "takeProfitPercent", "rebalanceInterval", "executionTiming", "enabled", "externalModelUrl", "coinbaseApiKey", "coinbaseApiSecret", "maxConcurrentTrades", "tradeSizeUsd"];
   for (const key of allowed) {
     if (req.body[key] !== undefined) updates[key] = req.body[key];
   }
@@ -410,6 +420,14 @@ router.put("/config", async (req, res) => {
     const n = Number(updates.maxConcurrentTrades);
     if (Number.isFinite(n)) dbUpdates.maxConcurrentTrades = Math.max(1, Math.min(5, Math.floor(n)));
   }
+  if ("tradeSizeUsd" in updates) {
+    if (updates.tradeSizeUsd === null || updates.tradeSizeUsd === "" || updates.tradeSizeUsd === undefined) {
+      dbUpdates.tradeSizeUsd = null;
+    } else {
+      const n = Number(updates.tradeSizeUsd);
+      dbUpdates.tradeSizeUsd = Number.isFinite(n) && n > 0 ? n : null;
+    }
+  }
   dbUpdates.updatedAt = new Date();
 
   const [c] = await db.update(agentConfigTable).set(dbUpdates).where(eq(agentConfigTable.id, configs[0].id)).returning();
@@ -425,6 +443,8 @@ router.put("/config", async (req, res) => {
     coinbaseApiKey: c.coinbaseApiKey ? `${c.coinbaseApiKey.slice(0, 8)}${"•".repeat(Math.max(0, c.coinbaseApiKey.length - 8))}` : null,
     coinbaseApiSecret: c.coinbaseApiSecret ? "•".repeat(24) : null,
     coinbaseConnected: !!(c.coinbaseApiKey && c.coinbaseApiSecret),
+    maxConcurrentTrades: c.maxConcurrentTrades,
+    tradeSizeUsd: c.tradeSizeUsd ?? null,
   });
 });
 

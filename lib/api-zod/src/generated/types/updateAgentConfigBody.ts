@@ -28,4 +28,5 @@ export interface UpdateAgentConfigBody {
    * @maximum 5
    */
   maxConcurrentTrades?: number;
+  tradeSizeUsd?: number | null;
 }

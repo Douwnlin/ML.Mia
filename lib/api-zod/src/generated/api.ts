@@ -135,6 +135,12 @@ export const GetAgentConfigResponse = zod.object({
     .describe(
       "Maximum number of distinct assets the agent will trade simultaneously per run (1-5).",
     ),
+  tradeSizeUsd: zod
+    .number()
+    .nullish()
+    .describe(
+      "Per-trade dollar budget. When set, BUY quantity = tradeSizeUsd \/ price (fractional shares). When null, falls back to maxPositionSize × confidence sizing.",
+    ),
 });
 
 /**
@@ -164,6 +170,7 @@ export const UpdateAgentConfigBody = zod.object({
     .min(1)
     .max(updateAgentConfigBodyMaxConcurrentTradesMax)
     .optional(),
+  tradeSizeUsd: zod.number().nullish(),
 });
 
 export const updateAgentConfigResponseMaxConcurrentTradesMax = 5;
@@ -210,6 +217,12 @@ export const UpdateAgentConfigResponse = zod.object({
     .max(updateAgentConfigResponseMaxConcurrentTradesMax)
     .describe(
       "Maximum number of distinct assets the agent will trade simultaneously per run (1-5).",
+    ),
+  tradeSizeUsd: zod
+    .number()
+    .nullish()
+    .describe(
+      "Per-trade dollar budget. When set, BUY quantity = tradeSizeUsd \/ price (fractional shares). When null, falls back to maxPositionSize × confidence sizing.",
     ),
 });
 

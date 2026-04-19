@@ -681,6 +681,10 @@ components:
           minimum: 1
           maximum: 5
           description: Maximum number of distinct assets the agent will trade simultaneously per run (1-5).
+        tradeSizeUsd:
+          type: number
+          nullable: true
+          description: Per-trade dollar budget. When set, BUY quantity = tradeSizeUsd / price (fractional shares). When null, falls back to maxPositionSize × confidence sizing.
       required: [strategy, riskTolerance, maxPositionSize, stopLossPercent, takeProfitPercent, rebalanceInterval, enabled, coinbaseConnected, maxConcurrentTrades]
 
     UpdateAgentConfigBody:
@@ -720,6 +724,9 @@ components:
           type: integer
           minimum: 1
           maximum: 5
+        tradeSizeUsd:
+          type: number
+          nullable: true
 
     Trade:
       type: object
