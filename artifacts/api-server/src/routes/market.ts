@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { generateCandles, getLatestIndicators, generateTradingSignal, getCurrentPrice, getAllSymbols } from "../lib/trading-engine.js";
 import { db } from "@workspace/db";
-import { agentConfigTable } from "@workspace/db";
+import { agentConfigTable, tradesTable } from "@workspace/db";
 import { eq } from "drizzle-orm";
 
 const router = Router();
@@ -92,18 +92,48 @@ router.put("/selected-symbols", async (req, res) => {
   return res.json({ selected: cleaned, max: MAX_SELECTED });
 });
 
-// POST /api/market/auto-select  (agent picks top 5 best performing)
+// POST /api/market/auto-select  (agent picks top 5: high volatility + great ROI)
 router.post("/auto-select", async (req, res) => {
   const configs = await db.select().from(agentConfigTable).limit(1);
   const strategy = configs[0]?.strategy || "momentum";
   const all = getAllSymbols();
 
-  const scored = all.map(({ symbol, name }) => {
+  // Build per-symbol historical ROI from all closed trades (live + paper)
+  const closedTrades = await db.select().from(tradesTable);
+  const roiBySymbol = new Map<string, number>();
+  const buyCostBySymbol = new Map<string, number>();
+  const realizedPnlBySymbol = new Map<string, number>();
+  for (const t of closedTrades) {
+    if (t.action === "BUY") {
+      buyCostBySymbol.set(t.symbol, (buyCostBySymbol.get(t.symbol) ?? 0) + t.price * t.quantity);
+    }
+    if (t.pnl !== null && t.pnl !== undefined) {
+      realizedPnlBySymbol.set(t.symbol, (realizedPnlBySymbol.get(t.symbol) ?? 0) + t.pnl);
+    }
+  }
+  for (const sym of buyCostBySymbol.keys()) {
+    const cost = buyCostBySymbol.get(sym) ?? 0;
+    const pnl = realizedPnlBySymbol.get(sym) ?? 0;
+    if (cost > 0) roiBySymbol.set(sym, (pnl / cost) * 100);
+  }
+
+  const scored = all.map(({ symbol, name, volatility }) => {
     const snap = buildSymbolSnapshot(symbol, name, strategy);
     const indicators = getLatestIndicators(symbol);
     const { confidence } = generateTradingSignal(symbol, strategy, indicators, snap.currentPrice);
-    const score = snap.changePercent * 0.6 + confidence * 100 * 0.4;
-    return { ...snap, confidence, score };
+    const volScore = volatility * 100;        // 0.045 -> 4.5
+    const roiPct = roiBySymbol.get(symbol) ?? 0;
+    // Weights:
+    //   45% volatility   (movement = opportunity)
+    //   25% historical ROI on this symbol
+    //   20% recent change% (today's momentum)
+    //   10% signal confidence
+    const score =
+      volScore * 0.45 +
+      roiPct * 0.25 +
+      snap.changePercent * 0.20 +
+      confidence * 100 * 0.10;
+    return { ...snap, confidence, volatility, roiPct: Math.round(roiPct * 100) / 100, score: Math.round(score * 100) / 100 };
   });
   scored.sort((a, b) => b.score - a.score);
   const top = scored.slice(0, MAX_SELECTED);
@@ -124,6 +154,8 @@ router.post("/auto-select", async (req, res) => {
       symbol: t.symbol,
       name: t.name,
       changePercent: t.changePercent,
+      volatility: t.volatility,
+      roiPct: t.roiPct,
       confidence: t.confidence,
       signal: t.signal,
       score: Math.round(t.score * 100) / 100,
