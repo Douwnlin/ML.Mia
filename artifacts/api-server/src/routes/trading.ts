@@ -347,10 +347,15 @@ router.post("/run-all", async (req, res) => {
       signal = "HOLD";
     }
 
-    const tradeBudget = await computeTradeBudget("live", config);
+    const baseBudget = await computeTradeBudget("live", config);
+    const evenSplit = symbols.length > 0 ? symbols.length : 1;
+    const tradeBudget = baseBudget !== null ? baseBudget / evenSplit : null;
     const autoQty = tradeBudget !== null
       ? Math.round((tradeBudget / price) * 1e6) / 1e6
-      : Math.round(((maxPos * confidence) / price) * 1e6) / 1e6;
+      : Math.round(((maxPos * confidence) / evenSplit / price) * 1e6) / 1e6;
+    if (tradeBudget !== null && symbols.length > 1) {
+      reasoning = [`[Even split: budget ÷ ${symbols.length} symbols]`, ...reasoning];
+    }
     let quantity = Math.max(0.000001, autoQty);
     let pnl: number | null = null;
     let effectiveSignal: "BUY" | "SELL" | "HOLD" = signal;

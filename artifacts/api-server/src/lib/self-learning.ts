@@ -274,6 +274,32 @@ export async function getOverallLearningStats(mode: "live" | "paper") {
     byRegime.set(r.regime, cur);
   }
 
+  const bySymbol = new Map<string, { wins: number; losses: number; samples: number; pnl: number; bestStrategy: string; bestStrategyWinRate: number }>();
+  const symbolStrategy = new Map<string, Map<string, { wins: number; samples: number }>>();
+  for (const r of rows) {
+    const cur = bySymbol.get(r.symbol) ?? { wins: 0, losses: 0, samples: 0, pnl: 0, bestStrategy: "", bestStrategyWinRate: 0 };
+    cur.wins += r.wins; cur.losses += r.losses; cur.samples += r.sampleCount; cur.pnl += r.totalPnl;
+    bySymbol.set(r.symbol, cur);
+
+    const inner = symbolStrategy.get(r.symbol) ?? new Map<string, { wins: number; samples: number }>();
+    const ic = inner.get(r.strategy) ?? { wins: 0, samples: 0 };
+    ic.wins += r.wins; ic.samples += r.sampleCount;
+    inner.set(r.strategy, ic);
+    symbolStrategy.set(r.symbol, inner);
+  }
+  for (const [sym, agg] of bySymbol.entries()) {
+    const inner = symbolStrategy.get(sym);
+    if (!inner) continue;
+    let bestRate = -1; let best = "";
+    for (const [strat, v] of inner.entries()) {
+      if (v.samples === 0) continue;
+      const wr = v.wins / v.samples;
+      if (wr > bestRate) { bestRate = wr; best = strat; }
+    }
+    agg.bestStrategy = best;
+    agg.bestStrategyWinRate = bestRate >= 0 ? bestRate : 0;
+  }
+
   return {
     mode,
     totalWins, totalLosses, totalSamples, totalPnl, winRate,
@@ -284,6 +310,10 @@ export async function getOverallLearningStats(mode: "live" | "paper") {
     byRegime: Array.from(byRegime.entries()).map(([k, v]) => ({
       regime: k, ...v, winRate: v.samples > 0 ? v.wins / v.samples : 0,
     })).sort((a, b) => b.winRate - a.winRate),
+    bySymbol: Array.from(bySymbol.entries()).map(([k, v]) => ({
+      symbol: k, ...v, winRate: v.samples > 0 ? v.wins / v.samples : 0,
+      avgPnl: v.samples > 0 ? v.pnl / v.samples : 0,
+    })).sort((a, b) => b.pnl - a.pnl),
   };
 }
 

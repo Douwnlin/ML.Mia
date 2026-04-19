@@ -38,6 +38,7 @@ interface LearningStats {
   memoryEntries: number;
   byStrategy: Array<{ strategy: string; wins: number; losses: number; samples: number; pnl: number; winRate: number }>;
   byRegime: Array<{ regime: string; wins: number; losses: number; samples: number; pnl: number; winRate: number }>;
+  bySymbol: Array<{ symbol: string; wins: number; losses: number; samples: number; pnl: number; winRate: number; avgPnl: number; bestStrategy: string; bestStrategyWinRate: number }>;
 }
 
 interface Lesson {
@@ -289,6 +290,57 @@ export default function Learning() {
           </CardContent>
         </Card>
       </div>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Asset Performance Comparison</CardTitle>
+          <CardDescription>Which symbols MIA trades best — ranked by total realized PnL. Includes best-performing strategy per asset.</CardDescription>
+        </CardHeader>
+        <CardContent>
+          {statsLoading ? <Skeleton className="h-32" /> : (
+            <div className="overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Rank</TableHead>
+                    <TableHead>Symbol</TableHead>
+                    <TableHead className="text-right">Trades</TableHead>
+                    <TableHead className="text-right">W / L</TableHead>
+                    <TableHead className="text-right">Win Rate</TableHead>
+                    <TableHead className="text-right">Avg PnL</TableHead>
+                    <TableHead className="text-right">Total PnL</TableHead>
+                    <TableHead>Best Strategy</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {(stats?.bySymbol ?? []).length === 0 && (
+                    <TableRow><TableCell colSpan={8} className="text-center text-muted-foreground py-6">No data yet — trade at least one symbol to compare.</TableCell></TableRow>
+                  )}
+                  {(stats?.bySymbol ?? []).map((s, i) => (
+                    <TableRow key={s.symbol}>
+                      <TableCell className="font-mono text-xs text-muted-foreground">#{i + 1}</TableCell>
+                      <TableCell className="font-mono font-semibold">{s.symbol}</TableCell>
+                      <TableCell className="text-right font-mono text-xs">{s.samples}</TableCell>
+                      <TableCell className="text-right font-mono text-xs">{s.wins}/{s.losses}</TableCell>
+                      <TableCell className={`text-right font-mono text-xs font-semibold ${winRateColor(s.winRate)}`}>{(s.winRate * 100).toFixed(1)}%</TableCell>
+                      <TableCell className={`text-right font-mono text-xs ${s.avgPnl >= 0 ? "text-emerald-400" : "text-red-400"}`}>${s.avgPnl.toFixed(2)}</TableCell>
+                      <TableCell className={`text-right font-mono text-xs font-semibold ${s.pnl >= 0 ? "text-emerald-400" : "text-red-400"}`}>${s.pnl.toFixed(2)}</TableCell>
+                      <TableCell>
+                        {s.bestStrategy ? (
+                          <div className="flex items-center gap-2">
+                            <Badge variant="outline" className="font-mono text-xs">{s.bestStrategy}</Badge>
+                            <span className={`font-mono text-xs ${winRateColor(s.bestStrategyWinRate)}`}>{(s.bestStrategyWinRate * 100).toFixed(0)}%</span>
+                          </div>
+                        ) : <span className="text-muted-foreground text-xs">—</span>}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          )}
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader>
