@@ -235,8 +235,19 @@ export async function recordOutcome(opts: {
   indicators: TechnicalIndicators;
   holdSeconds: number;
 }): Promise<void> {
-  const { symbol, strategy, mode, entryPrice, exitPrice, pnl, regime, indicators, holdSeconds } = opts;
-  if (!STRATEGIES.includes(strategy as Strategy)) return;
+  const { symbol, mode, entryPrice, exitPrice, pnl, regime, indicators, holdSeconds } = opts;
+  let { strategy } = opts;
+  if (!STRATEGIES.includes(strategy as Strategy)) {
+    if (strategy === "auto") {
+      try {
+        const { pickBestStrategy } = await import("./strategy-picker.js");
+        strategy = await pickBestStrategy(mode);
+      } catch { strategy = "trend_following"; }
+    } else if (strategy === "manual" || !strategy) {
+      strategy = "trend_following";
+    }
+    if (!STRATEGIES.includes(strategy as Strategy)) strategy = "trend_following";
+  }
 
   const pnlPct = entryPrice > 0 ? ((exitPrice - entryPrice) / entryPrice) * 100 : 0;
   const outcome: "WIN" | "LOSS" | "BREAKEVEN" = pnl > 0.005 ? "WIN" : pnl < -0.005 ? "LOSS" : "BREAKEVEN";
