@@ -467,6 +467,7 @@ router.get("/config", async (req, res) => {
       coinbaseConnected: false,
       maxConcurrentTrades: config.maxConcurrentTrades,
       tradeSizeUsd: config.tradeSizeUsd ?? null,
+      tradeSizePercent: config.tradeSizePercent ?? null,
     });
   }
   const c = configs[0];
@@ -485,6 +486,7 @@ router.get("/config", async (req, res) => {
     coinbaseApiSecret: c.coinbaseApiSecret ? "•".repeat(24) : null,
     coinbaseConnected: !!(c.coinbaseApiKey && c.coinbaseApiSecret),
     maxConcurrentTrades: c.maxConcurrentTrades,
+    tradeSizePercent: c.tradeSizePercent ?? null,
   });
 });
 

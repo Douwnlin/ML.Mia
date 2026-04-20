@@ -26,10 +26,12 @@ export async function getTotalValue(mode: "live" | "paper"): Promise<number> {
 }
 
 /**
- * Per-symbol USD budget = (totalValue − securedEarnings) ÷ numSymbols.
+ * Per-symbol USD budget = (deployable × tradeSizePercent/100) ÷ numSymbols,
+ * where deployable = totalValue − securedEarnings.
+ * If tradeSizePercent is null/0, the full deployable book is used (100%).
  * The agent must never let any single symbol's *current position value*
- * exceed this share of the deployable book — keeps holdings balanced
- * across the watchlist so no asset becomes a "stuck bag".
+ * exceed this share — keeps holdings balanced across the watchlist so no
+ * asset becomes a "stuck bag".
  */
 export async function getPerSymbolBudget(
   mode: "live" | "paper",
@@ -43,7 +45,15 @@ export async function getPerSymbolBudget(
     .where(eq(securedEarningsTable.mode, mode));
   const secured = earnings.reduce((s, e) => s + e.amount, 0);
   const deployable = Math.max(0, total - secured);
-  return deployable / numSymbols;
+
+  const configs = await db.select().from(agentConfigTable).limit(1);
+  const pctRaw = configs[0]?.tradeSizePercent;
+  const pct =
+    pctRaw !== null && pctRaw !== undefined && Number(pctRaw) > 0
+      ? Math.min(100, Number(pctRaw)) / 100
+      : 1;
+
+  return (deployable * pct) / numSymbols;
 }
 
 /**
