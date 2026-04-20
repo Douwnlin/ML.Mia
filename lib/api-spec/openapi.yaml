@@ -979,6 +979,10 @@ components:
           enum: [live, paper]
         address:
           type: string
+        source:
+          type: string
+          enum: [total, secured]
+          description: Account to withdraw from. Defaults to "secured" (locked-in profits).
       required: [amount, mode]
 
     SendFundsBody:

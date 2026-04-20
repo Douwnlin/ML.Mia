@@ -6,9 +6,12 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { FundsOperationBodyMode } from "./fundsOperationBodyMode";
+import type { FundsOperationBodySource } from "./fundsOperationBodySource";
 
 export interface FundsOperationBody {
   amount: number;
   mode: FundsOperationBodyMode;
   address?: string;
+  /** Account to withdraw from. Defaults to "secured" (locked-in profits). */
+  source?: FundsOperationBodySource;
 }

@@ -56,48 +56,74 @@ async function getCoinbaseCredentials() {
 
 // POST /api/funds/withdraw
 router.post("/withdraw", async (req, res) => {
-  const { amount, mode, address } = req.body as { amount: number; mode: "live" | "paper"; address?: string };
+  const { amount, mode, source } = req.body as {
+    amount: number;
+    mode: "live" | "paper";
+    source?: "total" | "secured";
+  };
+  const fromSource: "total" | "secured" = source === "total" ? "total" : "secured";
 
   if (!amount || amount <= 0) {
     return res.status(400).json({ error: "Invalid amount" });
   }
 
   if (mode === "paper") {
-    const secured = await getSecuredEarnings("paper");
-    if (amount > secured) {
-      return res.status(400).json({
-        error: `Insufficient secured earnings. Available: $${secured.toFixed(2)}, requested: $${amount.toFixed(2)}. Withdrawals only deduct from locked-in profits, not trading cash.`,
+    if (fromSource === "secured") {
+      const secured = await getSecuredEarnings("paper");
+      if (amount > secured) {
+        return res.status(400).json({
+          error: `Insufficient secured earnings. Available: $${secured.toFixed(2)}, requested: $${amount.toFixed(2)}.`,
+        });
+      }
+      await db.insert(securedEarningsTable).values({
+        mode: "paper",
+        amount: -amount,
+        symbol: null as unknown as string,
+        source: "withdrawal",
+        tradeId: null as unknown as number,
+      });
+      await adjustPaperCash(-amount);
+      const newTotal = await getPaperTotalValue();
+      const newSecured = await getSecuredEarnings("paper");
+      return res.json({
+        success: true,
+        mode: "paper",
+        source: "secured",
+        amount,
+        newTotalValue: Math.round(newTotal * 100) / 100,
+        newSecuredEarnings: Math.round(newSecured * 100) / 100,
+        message: `Withdrew $${amount.toFixed(2)} from paper secured earnings. Locked profits now $${newSecured.toFixed(2)}; paper total $${newTotal.toFixed(2)}.`,
+        transactionId: `PAPER-W-${Date.now()}`,
       });
     }
-    // Deduct from secured earnings ledger AND offset paper cash so total drops by `amount`
-    // (cash formula subtracts secured earnings, so without this offset, freed earnings would
-    // re-enter the cash pool and total would stay flat).
-    await db.insert(securedEarningsTable).values({
-      mode: "paper",
-      amount: -amount,
-      symbol: null as unknown as string,
-      source: "withdrawal",
-      tradeId: null as unknown as number,
-    });
+    // source === "total" — deduct from trading cash (original behavior)
+    const cash = await getAvailablePaperCash();
+    if (amount > cash) {
+      return res.status(400).json({
+        error: `Insufficient paper cash. Available: $${cash.toFixed(2)}, requested: $${amount.toFixed(2)}.`,
+      });
+    }
     await adjustPaperCash(-amount);
     const newTotal = await getPaperTotalValue();
-    const newSecured = await getSecuredEarnings("paper");
     return res.json({
       success: true,
       mode: "paper",
+      source: "total",
       amount,
       newTotalValue: Math.round(newTotal * 100) / 100,
-      newSecuredEarnings: Math.round(newSecured * 100) / 100,
-      message: `Withdrew $${amount.toFixed(2)} from paper secured earnings. Locked profits now $${newSecured.toFixed(2)}; paper total $${newTotal.toFixed(2)}.`,
+      message: `Withdrew $${amount.toFixed(2)} from paper total. New paper total: $${newTotal.toFixed(2)}.`,
       transactionId: `PAPER-W-${Date.now()}`,
     });
   }
 
-  const liveSecured = await getSecuredEarnings("live");
-  if (amount > liveSecured) {
-    return res.status(400).json({
-      error: `Insufficient live secured earnings. Available: $${liveSecured.toFixed(2)}, requested: $${amount.toFixed(2)}. Withdrawals only deduct from locked-in profits.`,
-    });
+  // LIVE
+  if (fromSource === "secured") {
+    const liveSecured = await getSecuredEarnings("live");
+    if (amount > liveSecured) {
+      return res.status(400).json({
+        error: `Insufficient live secured earnings. Available: $${liveSecured.toFixed(2)}, requested: $${amount.toFixed(2)}.`,
+      });
+    }
   }
 
   const creds = await getCoinbaseCredentials();
@@ -105,29 +131,40 @@ router.post("/withdraw", async (req, res) => {
     return res.json({
       success: false,
       mode: "live",
+      source: fromSource,
       requiresCoinbase: true,
       message: "Coinbase API credentials not configured. Add your API Key and Secret in Configuration to enable live withdrawals.",
     });
   }
 
-  // Record deduction against the live secured-earnings ledger so totals reflect the withdrawal.
-  // Coinbase REST execution still pending (full Advanced Trade API integration).
-  await db.insert(securedEarningsTable).values({
-    mode: "live",
-    amount: -amount,
-    symbol: null as unknown as string,
-    source: "withdrawal",
-    tradeId: null as unknown as number,
-  });
-  const newLiveSecured = await getSecuredEarnings("live");
+  if (fromSource === "secured") {
+    await db.insert(securedEarningsTable).values({
+      mode: "live",
+      amount: -amount,
+      symbol: null as unknown as string,
+      source: "withdrawal",
+      tradeId: null as unknown as number,
+    });
+    const newLiveSecured = await getSecuredEarnings("live");
+    return res.json({
+      success: true,
+      mode: "live",
+      source: "secured",
+      amount,
+      newSecuredEarnings: Math.round(newLiveSecured * 100) / 100,
+      requiresCoinbase: true,
+      message: `Withdrew $${amount.toFixed(2)} from live secured earnings. Locked profits now $${newLiveSecured.toFixed(2)}. Coinbase send-to-address pending full API integration.`,
+      transactionId: `LIVE-W-${Date.now()}`,
+    });
+  }
+
   return res.json({
-    success: true,
+    success: false,
     mode: "live",
-    amount,
-    newSecuredEarnings: Math.round(newLiveSecured * 100) / 100,
+    source: "total",
     requiresCoinbase: true,
-    message: `Withdrew $${amount.toFixed(2)} from live secured earnings. Locked profits now $${newLiveSecured.toFixed(2)}. Coinbase send-to-address pending full API integration.`,
-    transactionId: `LIVE-W-${Date.now()}`,
+    message: "Coinbase credentials saved. Live total-value withdrawals via Coinbase Advanced Trade API coming soon.",
+    transactionId: null,
   });
 });
 

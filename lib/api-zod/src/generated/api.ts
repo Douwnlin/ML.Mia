@@ -662,6 +662,12 @@ export const WithdrawFundsBody = zod.object({
   amount: zod.number(),
   mode: zod.enum(["live", "paper"]),
   address: zod.string().optional(),
+  source: zod
+    .enum(["total", "secured"])
+    .optional()
+    .describe(
+      'Account to withdraw from. Defaults to \"secured\" (locked-in profits).',
+    ),
 });
 
 export const WithdrawFundsResponse = zod.object({

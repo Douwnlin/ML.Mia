@@ -17,6 +17,7 @@ export * from "./autoSelectResult";
 export * from "./batchTradeResult";
 export * from "./fundsOperationBody";
 export * from "./fundsOperationBodyMode";
+export * from "./fundsOperationBodySource";
 export * from "./fundsOperationResult";
 export * from "./getPriceHistoryParams";
 export * from "./getPriceHistoryPeriod";

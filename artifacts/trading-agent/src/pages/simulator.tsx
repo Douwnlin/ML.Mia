@@ -79,6 +79,7 @@ export default function Simulator() {
   const [chartSymbol, setChartSymbol] = useState<string | null>(null);
   const [modal, setModal] = useState<ModalType>(null);
   const [amount, setAmount] = useState("");
+  const [withdrawSource, setWithdrawSource] = useState<"total" | "secured">("secured");
   const [toAddress, setToAddress] = useState("");
   const [sendMode, setSendMode] = useState<"topup" | "external">("topup");
 
@@ -89,7 +90,7 @@ export default function Simulator() {
   const handleWithdraw = () => {
     const amt = parseFloat(amount);
     if (!amt || amt <= 0) return;
-    withdrawFunds.mutate({ data: { amount: amt, mode: "paper" } }, {
+    withdrawFunds.mutate({ data: { amount: amt, mode: "paper", source: withdrawSource } }, {
       onSuccess: (result) => {
         toast({ title: "Paper Withdrawal", description: result.message });
         setModal(null);
@@ -551,9 +552,34 @@ export default function Simulator() {
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 pt-2">
-            <div className="bg-emerald-500/5 border border-emerald-500/20 rounded-lg px-4 py-3 text-sm">
-              <span className="text-muted-foreground">Available paper balance: </span>
-              <span className="font-bold text-emerald-400">{formatCurrency(portfolio?.cashBalance || 0)}</span>
+            <div className="space-y-1.5">
+              <Label>Withdraw From</Label>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setWithdrawSource("total")}
+                  className={`rounded-md border px-3 py-2 text-left text-sm transition-colors ${
+                    withdrawSource === "total"
+                      ? "border-emerald-400/60 bg-emerald-400/10"
+                      : "border-border bg-card hover:border-emerald-400/30"
+                  }`}
+                >
+                  <div className="font-medium">Total Value</div>
+                  <div className="text-xs text-muted-foreground mt-0.5">{formatCurrency(portfolio?.totalValue || 0)}</div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setWithdrawSource("secured")}
+                  className={`rounded-md border px-3 py-2 text-left text-sm transition-colors ${
+                    withdrawSource === "secured"
+                      ? "border-emerald-400/60 bg-emerald-400/10"
+                      : "border-border bg-card hover:border-emerald-400/30"
+                  }`}
+                >
+                  <div className="font-medium">🔒 Secured</div>
+                  <div className="text-xs text-muted-foreground mt-0.5">{formatCurrency(portfolio?.securedEarnings || 0)}</div>
+                </button>
+              </div>
             </div>
             <div className="space-y-1.5">
               <Label>Amount (USD)</Label>

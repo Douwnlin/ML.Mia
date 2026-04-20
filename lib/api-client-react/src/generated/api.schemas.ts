@@ -411,10 +411,23 @@ export const FundsOperationBodyMode = {
   paper: "paper",
 } as const;
 
+/**
+ * Account to withdraw from. Defaults to "secured" (locked-in profits).
+ */
+export type FundsOperationBodySource =
+  (typeof FundsOperationBodySource)[keyof typeof FundsOperationBodySource];
+
+export const FundsOperationBodySource = {
+  total: "total",
+  secured: "secured",
+} as const;
+
 export interface FundsOperationBody {
   amount: number;
   mode: FundsOperationBodyMode;
   address?: string;
+  /** Account to withdraw from. Defaults to "secured" (locked-in profits). */
+  source?: FundsOperationBodySource;
 }
 
 export type SendFundsBodyMode =
