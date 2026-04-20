@@ -9,11 +9,27 @@ const router = Router();
 const MAX_SELECTED = 5;
 const DEFAULT_SELECTED = ["AAPL", "TSLA", "NVDA", "MSFT", "SPY"];
 
-async function getSelectedSymbols(): Promise<string[]> {
+type Mode = "live" | "paper";
+function parseMode(v: unknown): Mode {
+  return v === "paper" ? "paper" : "live";
+}
+
+export async function getSelectedSymbolsFor(mode: Mode): Promise<string[]> {
   const configs = await db.select().from(agentConfigTable).limit(1);
   const cfg = configs[0];
-  const sel = (cfg?.selectedSymbols as string[] | undefined) ?? [];
-  return sel.length > 0 ? sel.slice(0, MAX_SELECTED) : DEFAULT_SELECTED;
+  if (!cfg) return DEFAULT_SELECTED;
+  const perMode = mode === "live"
+    ? ((cfg.selectedSymbolsLive as string[] | undefined) ?? [])
+    : ((cfg.selectedSymbolsPaper as string[] | undefined) ?? []);
+  if (perMode.length > 0) return perMode.slice(0, MAX_SELECTED);
+  // Backward-compat fallback to legacy shared list
+  const legacy = (cfg.selectedSymbols as string[] | undefined) ?? [];
+  return legacy.length > 0 ? legacy.slice(0, MAX_SELECTED) : DEFAULT_SELECTED;
+}
+
+// Legacy helper kept for callers that expect a single shared list.
+async function getSelectedSymbols(): Promise<string[]> {
+  return getSelectedSymbolsFor("live");
 }
 
 function buildSymbolSnapshot(symbol: string, name: string, strategy: string) {
@@ -52,11 +68,12 @@ router.get("/price-history", async (req, res) => {
   return res.json(candles);
 });
 
-// GET /api/market/symbols  (the watchlist — only user's selected symbols, max 5)
+// GET /api/market/symbols?mode=live|paper  (watchlist for the requested mode)
 router.get("/symbols", async (req, res) => {
+  const mode = parseMode(req.query.mode);
   const configs = await db.select().from(agentConfigTable).limit(1);
   const strategy = configs[0]?.strategy || "momentum";
-  const selected = await getSelectedSymbols();
+  const selected = await getSelectedSymbolsFor(mode);
   const all = getAllSymbols();
   const nameMap = new Map(all.map(s => [s.symbol, s.name]));
   const result = selected.map(sym => buildSymbolSnapshot(sym, nameMap.get(sym) ?? sym, strategy));
@@ -73,23 +90,37 @@ router.get("/all-symbols", async (req, res) => {
 });
 
 // PUT /api/market/selected-symbols  (save user's selection, max 5)
+//   body: { symbols: string[], mode?: "live"|"paper" }
+//   When mode is omitted, writes to BOTH per-mode columns AND the legacy column
+//   so existing single-list callers stay backward-compatible.
 router.put("/selected-symbols", async (req, res) => {
-  const { symbols } = req.body as { symbols?: unknown };
+  const { symbols, mode: rawMode } = req.body as { symbols?: unknown; mode?: unknown };
   if (!Array.isArray(symbols) || !symbols.every(s => typeof s === "string")) {
     return res.status(400).json({ error: "symbols must be an array of strings" });
   }
   const all = new Set(getAllSymbols().map(s => s.symbol));
   const cleaned = Array.from(new Set(symbols.filter(s => all.has(s)))).slice(0, MAX_SELECTED);
   if (cleaned.length === 0) return res.status(400).json({ error: "select at least one valid symbol" });
+
+  const targetMode: Mode | "both" = rawMode === "live" || rawMode === "paper" ? rawMode : "both";
   const configs = await db.select().from(agentConfigTable).limit(1);
+  const setVals: Record<string, unknown> = { updatedAt: new Date() };
+  if (targetMode === "live" || targetMode === "both") setVals.selectedSymbolsLive = cleaned;
+  if (targetMode === "paper" || targetMode === "both") setVals.selectedSymbolsPaper = cleaned;
+  if (targetMode === "both") setVals.selectedSymbols = cleaned; // legacy mirror
+
   if (configs.length === 0) {
-    await db.insert(agentConfigTable).values({ selectedSymbols: cleaned });
+    await db.insert(agentConfigTable).values({
+      selectedSymbols: targetMode === "both" ? cleaned : [],
+      selectedSymbolsLive: targetMode !== "paper" ? cleaned : [],
+      selectedSymbolsPaper: targetMode !== "live" ? cleaned : [],
+    });
   } else {
     await db.update(agentConfigTable)
-      .set({ selectedSymbols: cleaned, updatedAt: new Date() })
+      .set(setVals)
       .where(eq(agentConfigTable.id, configs[0].id));
   }
-  return res.json({ selected: cleaned, max: MAX_SELECTED });
+  return res.json({ selected: cleaned, max: MAX_SELECTED, mode: targetMode });
 });
 
 // POST /api/market/auto-select  (agent picks top 5 symbols)
@@ -185,11 +216,25 @@ router.post("/auto-select", async (req, res) => {
   const top = scored.slice(0, MAX_SELECTED);
   const symbols = top.map(s => s.symbol);
 
+  // body.target = "live" | "paper" | "both" — which page's watchlist to update.
+  // Defaults to "both" for backward compatibility.
+  const rawTarget = String((req.body?.target ?? "both") as string).toLowerCase();
+  const target: Mode | "both" = rawTarget === "live" || rawTarget === "paper" ? rawTarget : "both";
+
+  const setVals: Record<string, unknown> = { updatedAt: new Date() };
+  if (target === "live" || target === "both") setVals.selectedSymbolsLive = symbols;
+  if (target === "paper" || target === "both") setVals.selectedSymbolsPaper = symbols;
+  if (target === "both") setVals.selectedSymbols = symbols;
+
   if (configs.length === 0) {
-    await db.insert(agentConfigTable).values({ selectedSymbols: symbols });
+    await db.insert(agentConfigTable).values({
+      selectedSymbols: target === "both" ? symbols : [],
+      selectedSymbolsLive: target !== "paper" ? symbols : [],
+      selectedSymbolsPaper: target !== "live" ? symbols : [],
+    });
   } else {
     await db.update(agentConfigTable)
-      .set({ selectedSymbols: symbols, updatedAt: new Date() })
+      .set(setVals)
       .where(eq(agentConfigTable.id, configs[0].id));
   }
 
@@ -198,6 +243,7 @@ router.post("/auto-select", async (req, res) => {
     max: MAX_SELECTED,
     mode: effectiveMode,
     requestedMode,
+    target,
     rationale: top.map(t => ({
       symbol: t.symbol,
       name: t.name,

@@ -22,9 +22,11 @@ interface SymbolPickerProps {
   onOpenChange: (open: boolean) => void;
   initialSelected: string[];
   accent?: "sky" | "emerald";
+  /** Which page's selection this picker writes to. Defaults to "live" (Dashboard). */
+  mode?: "live" | "paper";
 }
 
-export function SymbolPicker({ open, onOpenChange, initialSelected, accent = "sky" }: SymbolPickerProps) {
+export function SymbolPicker({ open, onOpenChange, initialSelected, accent = "sky", mode = "live" }: SymbolPickerProps) {
   const { toast } = useToast();
   const { format: formatCurrency } = useCurrency();
   const queryClient = useQueryClient();
@@ -77,23 +79,29 @@ export function SymbolPicker({ open, onOpenChange, initialSelected, accent = "sk
       toast({ title: "Pick at least one", description: "Select 1–5 assets to trade.", variant: "destructive" });
       return;
     }
-    updateSelected.mutate({ data: { symbols: picks } }, {
+    // Write only to this page's mode-specific selection.
+    updateSelected.mutate({ data: { symbols: picks, mode } as { symbols: string[]; mode: "live" | "paper" } }, {
       onSuccess: () => {
         queryClient.invalidateQueries({ queryKey: getGetWatchlistQueryKey() });
-        toast({ title: "Assets updated", description: `Trading ${picks.length} asset${picks.length > 1 ? "s" : ""}: ${picks.join(", ")}` });
+        toast({
+          title: `${mode === "paper" ? "Simulator" : "Dashboard"} assets updated`,
+          description: `Trading ${picks.length} asset${picks.length > 1 ? "s" : ""}: ${picks.join(", ")}`,
+        });
         onOpenChange(false);
       },
       onError: () => toast({ title: "Save failed", description: "Could not update selected assets.", variant: "destructive" }),
     });
   };
 
+  const pickerMode = mode;
   const runAutoSelect = async (mode: "auto" | "explorer" | "performance") => {
     setPickingMode(mode);
     try {
       const res = await fetch(`${API_BASE}/market/auto-select`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ mode }),
+        // `mode` here is the picking strategy; `target` scopes the write to this page only.
+        body: JSON.stringify({ mode, target: pickerMode }),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const result = await res.json() as {

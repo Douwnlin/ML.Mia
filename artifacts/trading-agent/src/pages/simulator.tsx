@@ -1,7 +1,7 @@
+import { useQuery } from "@tanstack/react-query";
 import {
   useGetSimulatorOverview,
   useGetSimulatorPositions,
-  useGetWatchlist,
   useGetAgentConfig,
   useHealthCheck,
   useWithdrawFunds,
@@ -48,7 +48,15 @@ export default function Simulator() {
   const { toast } = useToast();
   const { data: portfolio, isLoading: portfolioLoading } = useGetSimulatorOverview({ query: { refetchInterval: 2000 } });
   const { data: positions, isLoading: positionsLoading } = useGetSimulatorPositions({ query: { refetchInterval: 2000 } });
-  const { data: watchlist, isLoading: watchlistLoading } = useGetWatchlist({ query: { refetchInterval: 2000 } });
+  const { data: watchlist, isLoading: watchlistLoading } = useQuery({
+    queryKey: ["/api/market/symbols", "paper"],
+    queryFn: async () => {
+      const res = await fetch(`${import.meta.env.BASE_URL}api/market/symbols?mode=paper`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return res.json() as Promise<Array<{ symbol: string; name: string; currentPrice: number; change: number; changePercent: number; volume: number; signal: string }>>;
+    },
+    refetchInterval: 2000,
+  });
   const { data: config } = useGetAgentConfig();
   const { data: health } = useHealthCheck();
   const continuous = useAgentRunner("paper");
@@ -501,6 +509,7 @@ export default function Simulator() {
         onOpenChange={setPickerOpen}
         initialSelected={selectedSymbols}
         accent="emerald"
+        mode="paper"
       />
       <SellDialog
         open={sellOpen}

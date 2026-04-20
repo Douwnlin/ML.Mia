@@ -141,7 +141,8 @@ router.post("/run", async (req, res) => {
     signal = "HOLD";
   }
 
-  const selectedAll = (config?.selectedSymbols as string[] | undefined) ?? [];
+  const { getSelectedSymbolsFor } = await import("./market.js");
+  const selectedAll = await getSelectedSymbolsFor("live");
   const numSymbols = selectedAll.length || 1;
   const perSymbolBudget = await getPerSymbolBudget("live", numSymbols);
   const maxPos = config?.maxPositionSize || 10000;
@@ -258,7 +259,8 @@ router.post("/run-all", async (req, res) => {
   const useContextStrategy = (config?.strategy ?? "momentum") === "auto";
   const externalModelUrl = config?.externalModelUrl;
   const maxPos = config?.maxPositionSize || 10000;
-  const selected = (config?.selectedSymbols as string[] | undefined) ?? [];
+  const { getSelectedSymbolsFor: _gss } = await import("./market.js");
+  const selected = await _gss("live");
   const cap = Math.max(1, Math.min(5, config?.maxConcurrentTrades ?? 5));
   const pool = selected.length > 0 ? selected : ["AAPL", "TSLA", "NVDA", "MSFT", "SPY"];
   const symbols = pool.slice(0, cap);

@@ -1,6 +1,6 @@
+import { useQuery } from "@tanstack/react-query";
 import {
   useGetPortfolioOverview,
-  useGetWatchlist,
   useGetAgentConfig,
   useHealthCheck,
   useWithdrawFunds,
@@ -41,7 +41,15 @@ export default function Dashboard() {
   const { toast } = useToast();
   const { format: formatCurrency, toUSD, currency } = useCurrency();
   const { data: portfolio, isLoading: portfolioLoading } = useGetPortfolioOverview({ query: { refetchInterval: 2000 } });
-  const { data: watchlist, isLoading: watchlistLoading } = useGetWatchlist({ query: { refetchInterval: 2000 } });
+  const { data: watchlist, isLoading: watchlistLoading } = useQuery({
+    queryKey: ["/api/market/symbols", "live"],
+    queryFn: async () => {
+      const res = await fetch(`${import.meta.env.BASE_URL}api/market/symbols?mode=live`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return res.json() as Promise<Array<{ symbol: string; name: string; currentPrice: number; change: number; changePercent: number; volume: number; signal: string }>>;
+    },
+    refetchInterval: 2000,
+  });
   const { data: positions, isLoading: positionsLoading } = useGetPositions({ query: { refetchInterval: 2000 } });
   const { data: config } = useGetAgentConfig();
   const { data: health } = useHealthCheck();
@@ -423,6 +431,7 @@ export default function Dashboard() {
         onOpenChange={setPickerOpen}
         initialSelected={selectedSymbols}
         accent="sky"
+        mode="live"
       />
       <SellDialog
         open={sellOpen}
