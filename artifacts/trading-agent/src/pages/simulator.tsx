@@ -536,7 +536,7 @@ export default function Simulator() {
             </DialogTitle>
             <DialogDescription>
               This will permanently delete all paper trades, positions, and secured earnings,
-              and reset your paper cash balance to <span className="font-semibold text-emerald-400">{formatCurrency(10)}</span>.
+              and reset your paper cash balance.
               {continuous.isRunning && " The agent will also be stopped."}
             </DialogDescription>
           </DialogHeader>
