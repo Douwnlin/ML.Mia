@@ -22,6 +22,7 @@ import { SymbolPicker } from "@/components/symbol-picker";
 import { ConcurrentTradesPicker } from "@/components/concurrent-trades-picker";
 import { TradingViewChart } from "@/components/tradingview-chart";
 import { SellDialog, type SellTarget } from "@/components/sell-dialog";
+import { HeldFor } from "@/components/held-for";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
@@ -439,6 +440,7 @@ export default function Simulator() {
                     <th className="text-right pb-3 font-medium">Current Price</th>
                     <th className="text-right pb-3 font-medium">Market Value</th>
                     <th className="text-right pb-3 font-medium">Unrealized PnL</th>
+                    <th className="text-right pb-3 font-medium">Held For</th>
                     <th className="text-right pb-3 font-medium">Action</th>
                   </tr>
                 </thead>
@@ -460,6 +462,9 @@ export default function Simulator() {
                         <div className={`text-xs font-mono ${pos.unrealizedPnlPercent >= 0 ? "text-emerald-500" : "text-red-500"}`}>
                           {pos.unrealizedPnlPercent >= 0 ? "+" : ""}{pos.unrealizedPnlPercent.toFixed(2)}%
                         </div>
+                      </td>
+                      <td className="text-right py-3">
+                        {pos.openedAt ? <HeldFor openedAt={pos.openedAt} /> : <span className="text-muted-foreground">—</span>}
                       </td>
                       <td className="text-right py-3">
                         <Button

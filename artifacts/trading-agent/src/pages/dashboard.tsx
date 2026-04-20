@@ -11,6 +11,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { SellDialog, type SellTarget } from "@/components/sell-dialog";
 import { Briefcase } from "lucide-react";
 import { SymbolPicker } from "@/components/symbol-picker";
+import { HeldFor } from "@/components/held-for";
 import { ConcurrentTradesPicker } from "@/components/concurrent-trades-picker";
 import { TradingViewChart } from "@/components/tradingview-chart";
 import { Settings2 } from "lucide-react";
@@ -392,6 +393,7 @@ export default function Dashboard() {
                     <TableHead className="text-right">Current Price</TableHead>
                     <TableHead className="text-right">Market Value</TableHead>
                     <TableHead className="text-right">Unrealized PnL</TableHead>
+                    <TableHead className="text-right">Held For</TableHead>
                     <TableHead className="text-right">Action</TableHead>
                   </TableRow>
                 </TableHeader>
@@ -411,6 +413,9 @@ export default function Dashboard() {
                             ({pos.unrealizedPnlPercent >= 0 ? '+' : ''}{formatPercent(pos.unrealizedPnlPercent)})
                           </span>
                         </div>
+                      </TableCell>
+                      <TableCell className="text-right">
+                        {pos.openedAt ? <HeldFor openedAt={pos.openedAt} /> : <span className="text-muted-foreground">—</span>}
                       </TableCell>
                       <TableCell className="text-right">
                         <Button
