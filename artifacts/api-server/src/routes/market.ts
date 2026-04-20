@@ -92,48 +92,94 @@ router.put("/selected-symbols", async (req, res) => {
   return res.json({ selected: cleaned, max: MAX_SELECTED });
 });
 
-// POST /api/market/auto-select  (agent picks top 5: high volatility + great ROI)
+// POST /api/market/auto-select  (agent picks top 5 symbols)
+//   body.mode = "auto" | "explorer" | "performance"
+//     auto        → server chooses (performance once enough lessons exist, otherwise explorer)
+//     explorer    → favors volatile + under-explored assets to gather more learning data
+//     performance → favors symbols with the strongest historical ROI / win-rate
 router.post("/auto-select", async (req, res) => {
+  const rawMode = String((req.body?.mode ?? "auto") as string).toLowerCase();
+  const requestedMode: "auto" | "explorer" | "performance" =
+    rawMode === "explorer" || rawMode === "performance" ? rawMode : "auto";
+
   const configs = await db.select().from(agentConfigTable).limit(1);
   const strategy = configs[0]?.strategy || "momentum";
   const all = getAllSymbols();
 
-  // Build per-symbol historical ROI from all closed trades (live + paper)
+  // ---- Per-symbol historical performance from realized trades (live + paper) ----
   const closedTrades = await db.select().from(tradesTable);
-  const roiBySymbol = new Map<string, number>();
   const buyCostBySymbol = new Map<string, number>();
   const realizedPnlBySymbol = new Map<string, number>();
+  const tradeCountBySymbol = new Map<string, number>();
+  const winsBySymbol = new Map<string, number>();
+  const lossesBySymbol = new Map<string, number>();
   for (const t of closedTrades) {
+    tradeCountBySymbol.set(t.symbol, (tradeCountBySymbol.get(t.symbol) ?? 0) + 1);
     if (t.action === "BUY") {
       buyCostBySymbol.set(t.symbol, (buyCostBySymbol.get(t.symbol) ?? 0) + t.price * t.quantity);
     }
     if (t.pnl !== null && t.pnl !== undefined) {
       realizedPnlBySymbol.set(t.symbol, (realizedPnlBySymbol.get(t.symbol) ?? 0) + t.pnl);
+      if (t.pnl > 0.005) winsBySymbol.set(t.symbol, (winsBySymbol.get(t.symbol) ?? 0) + 1);
+      else if (t.pnl < -0.005) lossesBySymbol.set(t.symbol, (lossesBySymbol.get(t.symbol) ?? 0) + 1);
     }
   }
+  const roiBySymbol = new Map<string, number>();
   for (const sym of buyCostBySymbol.keys()) {
     const cost = buyCostBySymbol.get(sym) ?? 0;
     const pnl = realizedPnlBySymbol.get(sym) ?? 0;
     if (cost > 0) roiBySymbol.set(sym, (pnl / cost) * 100);
   }
+  const totalClosedSells = closedTrades.filter(t => t.action === "SELL" && t.pnl !== null).length;
+
+  // Resolve "auto": once we have a meaningful sample of closed trades, lean on
+  // performance; otherwise keep exploring.
+  const effectiveMode: "explorer" | "performance" =
+    requestedMode === "auto"
+      ? totalClosedSells >= 25
+        ? "performance"
+        : "explorer"
+      : requestedMode;
 
   const scored = all.map(({ symbol, name, volatility }) => {
     const snap = buildSymbolSnapshot(symbol, name, strategy);
     const indicators = getLatestIndicators(symbol);
     const { confidence } = generateTradingSignal(symbol, strategy, indicators, snap.currentPrice);
-    const volScore = volatility * 100;        // 0.045 -> 4.5
+    const volScore = volatility * 100; // 0.045 → 4.5
     const roiPct = roiBySymbol.get(symbol) ?? 0;
-    // Weights:
-    //   45% volatility   (movement = opportunity)
-    //   25% historical ROI on this symbol
-    //   20% recent change% (today's momentum)
-    //   10% signal confidence
-    const score =
-      volScore * 0.45 +
-      roiPct * 0.25 +
-      snap.changePercent * 0.20 +
-      confidence * 100 * 0.10;
-    return { ...snap, confidence, volatility, roiPct: Math.round(roiPct * 100) / 100, score: Math.round(score * 100) / 100 };
+    const wins = winsBySymbol.get(symbol) ?? 0;
+    const losses = lossesBySymbol.get(symbol) ?? 0;
+    const samples = wins + losses;
+    const winRate = samples > 0 ? wins / samples : 0;
+    const explorationBonus = 1 / Math.sqrt(1 + (tradeCountBySymbol.get(symbol) ?? 0));
+
+    let score: number;
+    if (effectiveMode === "performance") {
+      // Reward proven winners. Demand at least a few samples before ranking high.
+      const trustFactor = samples >= 5 ? 1 : samples / 5;
+      score =
+        roiPct * 0.55 +
+        winRate * 100 * 0.25 * trustFactor +
+        snap.changePercent * 0.10 +
+        confidence * 100 * 0.10;
+    } else {
+      // Explorer: chase volatile, under-tested assets to broaden the lesson book.
+      score =
+        volScore * 0.50 +
+        explorationBonus * 50 * 0.25 +
+        Math.abs(snap.changePercent) * 0.15 +
+        confidence * 100 * 0.10;
+    }
+
+    return {
+      ...snap,
+      confidence,
+      volatility,
+      roiPct: Math.round(roiPct * 100) / 100,
+      winRate: Math.round(winRate * 10000) / 100,
+      samples,
+      score: Math.round(score * 100) / 100,
+    };
   });
   scored.sort((a, b) => b.score - a.score);
   const top = scored.slice(0, MAX_SELECTED);
@@ -150,12 +196,16 @@ router.post("/auto-select", async (req, res) => {
   return res.json({
     selected: symbols,
     max: MAX_SELECTED,
+    mode: effectiveMode,
+    requestedMode,
     rationale: top.map(t => ({
       symbol: t.symbol,
       name: t.name,
       changePercent: t.changePercent,
       volatility: t.volatility,
       roiPct: t.roiPct,
+      winRate: t.winRate,
+      samples: t.samples,
       confidence: t.confidence,
       signal: t.signal,
       score: Math.round(t.score * 100) / 100,

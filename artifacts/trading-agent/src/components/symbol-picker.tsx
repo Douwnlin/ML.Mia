@@ -11,7 +11,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Activity, Sparkles, TrendingDown, TrendingUp, Check } from "lucide-react";
+import { Activity, Sparkles, TrendingDown, TrendingUp, Check, Compass, Trophy } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { useCurrency } from "@/contexts/currency-context";
 
@@ -34,6 +34,8 @@ export function SymbolPicker({ open, onOpenChange, initialSelected, accent = "sk
 
   const [picks, setPicks] = useState<string[]>(initialSelected);
   const [query, setQuery] = useState("");
+  const [pickingMode, setPickingMode] = useState<null | "auto" | "explorer" | "performance">(null);
+  const API_BASE = `${import.meta.env.BASE_URL}api`;
   // Reset local picks only when the dialog transitions to open — avoid wiping
   // unsaved edits when the parent's watchlist refetches every 30s.
   useEffect(() => {
@@ -85,20 +87,42 @@ export function SymbolPicker({ open, onOpenChange, initialSelected, accent = "sk
     });
   };
 
-  const handleAutoSelect = () => {
-    autoSelect.mutate(undefined, {
-      onSuccess: (result) => {
-        setPicks(result.selected);
-        queryClient.invalidateQueries({ queryKey: getGetWatchlistQueryKey() });
-        toast({
-          title: "Top 5 picked & saved",
-          description: result.rationale.map(r => `${r.symbol} (${r.signal}, ${r.changePercent >= 0 ? "+" : ""}${r.changePercent.toFixed(2)}%)`).join(" · "),
-        });
-        onOpenChange(false);
-      },
-      onError: () => toast({ title: "Auto-select failed", description: "Could not auto-pick best performers.", variant: "destructive" }),
-    });
+  const runAutoSelect = async (mode: "auto" | "explorer" | "performance") => {
+    setPickingMode(mode);
+    try {
+      const res = await fetch(`${API_BASE}/market/auto-select`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const result = await res.json() as {
+        selected: string[];
+        mode: "explorer" | "performance";
+        rationale: Array<{ symbol: string; signal: string; changePercent: number; roiPct?: number; winRate?: number; samples?: number }>;
+      };
+      setPicks(result.selected);
+      queryClient.invalidateQueries({ queryKey: getGetWatchlistQueryKey() });
+      const modeLabel = result.mode === "performance" ? "Performance" : "Asset Explorer";
+      const desc = result.rationale.map(r => {
+        if (result.mode === "performance" && typeof r.roiPct === "number") {
+          return `${r.symbol} (ROI ${r.roiPct >= 0 ? "+" : ""}${r.roiPct.toFixed(1)}%, ${r.samples ?? 0} trades)`;
+        }
+        return `${r.symbol} (${r.signal}, ${r.changePercent >= 0 ? "+" : ""}${r.changePercent.toFixed(2)}%)`;
+      }).join(" · ");
+      toast({ title: `${modeLabel}: top 5 saved`, description: desc });
+      onOpenChange(false);
+    } catch {
+      toast({ title: "Auto-select failed", description: "Could not pick assets.", variant: "destructive" });
+    } finally {
+      setPickingMode(null);
+    }
   };
+
+  const handleAutoSelect = () => { void runAutoSelect("auto"); };
+  const handleExplorer = () => { void runAutoSelect("explorer"); };
+  const handlePerformance = () => { void runAutoSelect("performance"); };
+  const isPickingAny = pickingMode !== null || autoSelect.isPending;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -123,15 +147,38 @@ export function SymbolPicker({ open, onOpenChange, initialSelected, accent = "sk
               onChange={(e) => setQuery(e.target.value)}
             />
           </div>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={handleAutoSelect}
-            disabled={autoSelect.isPending}
-          >
-            {autoSelect.isPending ? <Activity className="w-4 h-4 mr-1.5 animate-spin" /> : <Sparkles className="w-4 h-4 mr-1.5" />}
-            Auto-pick top 5
-          </Button>
+          <div className="flex items-center gap-2 flex-wrap">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleAutoSelect}
+              disabled={isPickingAny}
+              title="Server picks Explorer or Performance based on how much it has learned so far"
+            >
+              {pickingMode === "auto" ? <Activity className="w-4 h-4 mr-1.5 animate-spin" /> : <Sparkles className="w-4 h-4 mr-1.5" />}
+              Auto-pick top 5
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleExplorer}
+              disabled={isPickingAny}
+              title="Picks volatile + under-tested assets to gather more lessons"
+            >
+              {pickingMode === "explorer" ? <Activity className="w-4 h-4 mr-1.5 animate-spin" /> : <Compass className="w-4 h-4 mr-1.5" />}
+              Asset Explorer
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handlePerformance}
+              disabled={isPickingAny}
+              title="Picks the strongest historical ROI / win-rate symbols"
+            >
+              {pickingMode === "performance" ? <Activity className="w-4 h-4 mr-1.5 animate-spin" /> : <Trophy className="w-4 h-4 mr-1.5" />}
+              Performance
+            </Button>
+          </div>
         </div>
 
         <div className="text-xs text-muted-foreground">
