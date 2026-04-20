@@ -1,3 +1,4 @@
+from core.decision_api_fields import merge_api_quality_fields
 from core.explainer import explain_trade
 from core.persistence import load_sim_state, load_sim_trades
 from core.runtime_health import traced
@@ -77,4 +78,5 @@ def build_latest_decision(symbol: str | None = None) -> dict:
     if last_cd and isinstance(last_cd, dict):
         base["candle_decision"] = str(last_cd.get("decision", "hold"))
         base["candle_timestamp"] = int(last_cd.get("timestamp", 0) or 0)
+    base.update(merge_api_quality_fields(sym, state))
     return base

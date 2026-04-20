@@ -23,12 +23,15 @@ from quant.signal_engine import (
 from core.confidence_calibrator import calibrate as calibrate_confidence
 from core.regime_engine import classify_regime_from_features
 from core.risk_scoring import risk_weighted_decision
+from core.decision_api_fields import default_api_quality_fields, merge_api_quality_fields
+from core.persistence import load_sim_state
 
 logger = logging.getLogger(__name__)
 
 _FALLBACK = {
     "signal": "HOLD",
     "confidence": 0.0,
+    **default_api_quality_fields(),
     "reasoning": ["Fallback: error in decision engine"],
 }
 
@@ -335,9 +338,12 @@ def compute_external_decision(payload: dict[str, Any]) -> dict[str, Any]:
 def safe_external_decision(payload: dict[str, Any]) -> dict[str, Any]:
     """Always returns valid keys; never raises."""
     try:
+        sym = None
+        if isinstance(payload, dict):
+            sym = str(payload.get("symbol") or "").strip() or None
         out = compute_external_decision(payload)
         if not isinstance(out, dict):
-            return dict(_FALLBACK)
+            return {**dict(_FALLBACK), **merge_api_quality_fields(sym, load_sim_state())}
         sig = str(out.get("signal", "HOLD")).upper()
         if sig == "WAIT":
             sig = "HOLD"
@@ -351,7 +357,11 @@ def safe_external_decision(payload: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(reasons, list):
             reasons = [str(reasons)] if reasons is not None else []
         reasons = [str(x) for x in reasons][:32]
-        return {"signal": sig, "confidence": conf, "reasoning": reasons}
+        iq = merge_api_quality_fields(sym, load_sim_state())
+        return {"signal": sig, "confidence": conf, "reasoning": reasons, **iq}
     except Exception as exc:
         logger.exception("safe_external_decision: %s", exc)
-        return dict(_FALLBACK)
+        sym_e = None
+        if isinstance(payload, dict):
+            sym_e = str(payload.get("symbol") or "").strip() or None
+        return {**dict(_FALLBACK), **merge_api_quality_fields(sym_e, load_sim_state())}

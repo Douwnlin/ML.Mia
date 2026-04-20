@@ -10,6 +10,7 @@ from core.capital_guard import can_execute_buy, capital_snapshot, clamp_notional
 from core.auto_adjust import auto_adjuster
 from core.auto_response import AutoResponseEngine
 from core.config_runtime import clamp_runtime_config, default_runtime_config
+from core.decision_api_fields import build_latest_ensemble_api_map
 from core.cooldown_engine import CooldownEngine
 from core.correlation_engine import CorrelationEngine
 from core.execution_engine import ExecutionEngine
@@ -2453,6 +2454,9 @@ def run_sim_loop(poll_seconds=20):
             "status": "RUNNING",
             "reason": "",
         }
+        runtime_config["latest_ensemble_by_symbol_api"] = build_latest_ensemble_api_map(
+            latest_ensemble_by_symbol
+        )
         _persist_common = dict(
             current_exposure=total_exposure,
             drawdown=drawdown,

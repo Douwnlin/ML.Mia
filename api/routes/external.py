@@ -12,6 +12,7 @@ import os
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
+from core.decision_api_fields import default_api_quality_fields
 from core.external_decision import safe_external_decision
 
 logger = logging.getLogger(__name__)
@@ -38,6 +39,7 @@ async def post_external_decision(request: Request) -> JSONResponse:
                 content={
                     "signal": "HOLD",
                     "confidence": 0.0,
+                    **default_api_quality_fields(),
                     "reasoning": ["Unauthorized: set header X-Mia-Token to match MIA_EXTERNAL_DECISION_TOKEN."],
                 },
             )
@@ -59,6 +61,7 @@ async def post_external_decision(request: Request) -> JSONResponse:
             content={
                 "signal": "HOLD",
                 "confidence": 0.0,
+                **default_api_quality_fields(),
                 "reasoning": ["Fallback: error in decision engine"],
             },
         )
