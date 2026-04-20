@@ -39,7 +39,7 @@ async function gracefullyCloseDropped(
   return results;
 }
 
-const MAX_SELECTED = 5;
+const MAX_SELECTED = 6;
 const DEFAULT_SELECTED = ["AAPL", "TSLA", "NVDA", "MSFT", "SPY"];
 
 type Mode = "live" | "paper";
@@ -122,7 +122,7 @@ router.get("/all-symbols", async (req, res) => {
   return res.json(result);
 });
 
-// PUT /api/market/selected-symbols  (save user's selection, max 5)
+// PUT /api/market/selected-symbols  (save user's selection, max 6)
 //   body: { symbols: string[], mode?: "live"|"paper" }
 //   When mode is omitted, writes to BOTH per-mode columns AND the legacy column
 //   so existing single-list callers stay backward-compatible.

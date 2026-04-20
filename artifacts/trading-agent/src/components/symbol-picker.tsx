@@ -15,7 +15,7 @@ import { Activity, Sparkles, TrendingDown, TrendingUp, Check, Compass, Trophy } 
 import { useToast } from "@/hooks/use-toast";
 import { useCurrency } from "@/contexts/currency-context";
 
-const MAX_SELECTED = 5;
+const MAX_SELECTED = 6;
 
 interface SymbolPickerProps {
   open: boolean;

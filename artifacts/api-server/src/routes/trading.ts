@@ -261,7 +261,7 @@ router.post("/run-all", async (req, res) => {
   const maxPos = config?.maxPositionSize || 10000;
   const { getSelectedSymbolsFor: _gss } = await import("./market.js");
   const selected = await _gss("live");
-  const cap = Math.max(1, Math.min(5, config?.maxConcurrentTrades ?? 5));
+  const cap = Math.max(1, Math.min(6, config?.maxConcurrentTrades ?? 6));
   const pool = selected.length > 0 ? selected : ["AAPL", "TSLA", "NVDA", "MSFT", "SPY"];
   const symbols = pool.slice(0, cap);
   const takeProfitPct = config?.takeProfitPercent ?? null;
@@ -531,7 +531,7 @@ router.put("/config", async (req, res) => {
   if ("coinbaseApiSecret" in updates) dbUpdates.coinbaseApiSecret = updates.coinbaseApiSecret || null;
   if (updates.maxConcurrentTrades !== undefined) {
     const n = Number(updates.maxConcurrentTrades);
-    if (Number.isFinite(n)) dbUpdates.maxConcurrentTrades = Math.max(1, Math.min(5, Math.floor(n)));
+    if (Number.isFinite(n)) dbUpdates.maxConcurrentTrades = Math.max(1, Math.min(6, Math.floor(n)));
   }
   if ("tradeSizeUsd" in updates) {
     if (updates.tradeSizeUsd === null || updates.tradeSizeUsd === "" || updates.tradeSizeUsd === undefined) {

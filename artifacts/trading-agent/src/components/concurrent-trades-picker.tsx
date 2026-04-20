@@ -15,14 +15,14 @@ export function ConcurrentTradesPicker({ available, accent = "sky" }: Props) {
   const update = useUpdateAgentConfig();
   const qc = useQueryClient();
   const { toast } = useToast();
-  const serverValue = config?.maxConcurrentTrades ?? 5;
+  const serverValue = config?.maxConcurrentTrades ?? 6;
   const [value, setValue] = useState<number>(serverValue);
 
   useEffect(() => {
     setValue(serverValue);
   }, [serverValue]);
 
-  const max = Math.max(1, Math.min(5, available || 5));
+  const max = Math.max(1, Math.min(6, available || 6));
   const options = Array.from({ length: max }, (_, i) => i + 1);
   const effective = Math.min(value, max);
 
