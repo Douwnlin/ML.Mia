@@ -1,55 +1,42 @@
 import { Router } from "express";
 import { generateCandles, getLatestIndicators, generateTradingSignal, getCurrentPrice, getAllSymbols } from "../lib/trading-engine.js";
 import { db } from "@workspace/db";
-import { agentConfigTable, tradesTable, positionsTable, securedEarningsTable } from "@workspace/db";
-import { and, eq, inArray } from "drizzle-orm";
+import { agentConfigTable, tradesTable, positionsTable } from "@workspace/db";
+import { eq } from "drizzle-orm";
+import { startGracefulCloseSymbols } from "../lib/graceful-shutdown.js";
 
 const router = Router();
 
 /**
- * Close any open positions whose symbol is being dropped from the watchlist.
- * Called whenever the user (or auto-pick) changes the selected symbols so we
- * never leave a position stranded after its symbol falls out of rotation.
+ * Identify the symbols whose open positions should be retired because they
+ * are no longer in the new watchlist, and kick off the same 3-phase graceful
+ * close used by stop-agent (TP-wait → exit-window → force-close) so we don't
+ * dump them at market.
  *
- * Returns the symbols that were closed so the caller can surface them.
+ * Returns the affected symbols per mode so the caller can surface them.
  */
-async function closeDroppedPositions(
+async function gracefullyCloseDropped(
   newSymbols: string[],
   modes: Mode[],
-): Promise<{ symbol: string; mode: Mode; quantity: number; pnl: number }[]> {
+): Promise<{ mode: Mode; symbols: string[]; alreadyRunning: boolean }[]> {
   const keep = new Set(newSymbols);
-  const closed: { symbol: string; mode: Mode; quantity: number; pnl: number }[] = [];
+  const results: { mode: Mode; symbols: string[]; alreadyRunning: boolean }[] = [];
 
   for (const mode of modes) {
     const positions = await db.select().from(positionsTable)
       .where(eq(positionsTable.mode, mode));
-    const toClose = positions.filter(p => !keep.has(p.symbol));
-    for (const pos of toClose) {
-      const price = getCurrentPrice(pos.symbol);
-      const pnl = Math.round((price - pos.avgCost) * pos.quantity * 100) / 100;
-      const [trade] = await db.insert(tradesTable).values({
-        symbol: pos.symbol,
-        action: "SELL",
-        quantity: pos.quantity,
-        price,
-        confidence: 1,
-        pnl,
-        strategy: "watchlist-rotation",
-        reasoning: `[AUTO] Closed ${pos.quantity} ${pos.symbol} @ ${price} — symbol removed from watchlist`,
-        mode,
-      }).returning();
-      await db.delete(positionsTable)
-        .where(and(eq(positionsTable.symbol, pos.symbol), eq(positionsTable.mode, mode)));
-      if (pnl > 0) {
-        await db.insert(securedEarningsTable).values({
-          mode, amount: pnl, symbol: pos.symbol, source: "watchlist-rotation", tradeId: trade.id,
-        });
-      }
-      closed.push({ symbol: pos.symbol, mode, quantity: pos.quantity, pnl });
+    const drop = positions
+      .filter(p => !keep.has(p.symbol) && p.quantity > 0 && p.avgCost > 0)
+      .map(p => p.symbol);
+    if (drop.length === 0) {
+      results.push({ mode, symbols: [], alreadyRunning: false });
+      continue;
     }
+    const r = startGracefulCloseSymbols(mode, drop);
+    results.push({ mode, symbols: drop, alreadyRunning: r.alreadyRunning });
   }
 
-  return closed;
+  return results;
 }
 
 const MAX_SELECTED = 5;
@@ -167,12 +154,13 @@ router.put("/selected-symbols", async (req, res) => {
       .where(eq(agentConfigTable.id, configs[0].id));
   }
 
-  // Close any open positions whose symbol is no longer in the watchlist so
-  // dropped assets can never get stuck.
+  // Gracefully close any open positions whose symbol is no longer in the
+  // watchlist (same 3-phase flow as stopping the agent), so dropped assets
+  // exit cleanly instead of getting stuck.
   const affectedModes: Mode[] = targetMode === "both" ? ["live", "paper"] : [targetMode];
-  const closed = await closeDroppedPositions(cleaned, affectedModes);
+  const closing = await gracefullyCloseDropped(cleaned, affectedModes);
 
-  return res.json({ selected: cleaned, max: MAX_SELECTED, mode: targetMode, closedPositions: closed });
+  return res.json({ selected: cleaned, max: MAX_SELECTED, mode: targetMode, closing });
 });
 
 // POST /api/market/auto-select  (agent picks top 5 symbols)
@@ -290,9 +278,10 @@ router.post("/auto-select", async (req, res) => {
       .where(eq(agentConfigTable.id, configs[0].id));
   }
 
-  // Close any open positions whose symbol is no longer in the new watchlist.
+  // Gracefully close any open positions whose symbol is no longer in the
+  // new watchlist (same 3-phase flow as stop-agent).
   const affectedModes: Mode[] = target === "both" ? ["live", "paper"] : [target];
-  const closedPositions = await closeDroppedPositions(symbols, affectedModes);
+  const closing = await gracefullyCloseDropped(symbols, affectedModes);
 
   return res.json({
     selected: symbols,
@@ -300,7 +289,7 @@ router.post("/auto-select", async (req, res) => {
     mode: effectiveMode,
     requestedMode,
     target,
-    closedPositions,
+    closing,
     rationale: top.map(t => ({
       symbol: t.symbol,
       name: t.name,

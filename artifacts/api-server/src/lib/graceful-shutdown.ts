@@ -90,12 +90,12 @@ async function closePosition(
   logger.info({ mode, symbol: pos.symbol, pnl, reason }, "Graceful shutdown closed position");
 }
 
-async function listOpen(mode: Mode) {
+async function listOpen(mode: Mode, filter?: Set<string>) {
   const positions = await db.select().from(positionsTable).where(eq(positionsTable.mode, mode));
-  return positions.filter((p) => p.avgCost > 0 && p.quantity > 0);
+  return positions.filter((p) => p.avgCost > 0 && p.quantity > 0 && (!filter || filter.has(p.symbol)));
 }
 
-async function runShutdown(mode: Mode) {
+async function runShutdown(mode: Mode, symbolFilter?: Set<string>) {
   const configs = await db.select().from(agentConfigTable).limit(1);
   const config = configs[0];
   const tpPct = config?.takeProfitPercent ?? null;
@@ -105,7 +105,7 @@ async function runShutdown(mode: Mode) {
   state[mode].phase = "waiting-tp";
   const phase1End = Date.now() + TP_WAIT_MS;
   while (Date.now() < phase1End) {
-    const positions = await listOpen(mode);
+    const positions = await listOpen(mode, symbolFilter);
     state[mode].symbolsRemaining = positions.length;
     if (positions.length === 0) {
       state[mode].phase = "complete";
@@ -133,7 +133,7 @@ async function runShutdown(mode: Mode) {
   state[mode].phase = "exit-window";
   const bestPnlPct = new Map<string, number>();
   {
-    const positions = await listOpen(mode);
+    const positions = await listOpen(mode, symbolFilter);
     for (const pos of positions) {
       const price = getCurrentPrice(pos.symbol);
       bestPnlPct.set(pos.symbol, ((price - pos.avgCost) / pos.avgCost) * 100);
@@ -143,7 +143,7 @@ async function runShutdown(mode: Mode) {
 
   const phase2End = Date.now() + EXIT_WINDOW_MS;
   while (Date.now() < phase2End) {
-    const remaining = await listOpen(mode);
+    const remaining = await listOpen(mode, symbolFilter);
     state[mode].symbolsRemaining = remaining.length;
     if (remaining.length === 0) {
       state[mode].phase = "complete";
@@ -170,7 +170,7 @@ async function runShutdown(mode: Mode) {
 
   // Phase 3: force-close anything still open at market
   state[mode].phase = "force-close";
-  const stillOpen = await listOpen(mode);
+  const stillOpen = await listOpen(mode, symbolFilter);
   state[mode].symbolsRemaining = stillOpen.length;
   for (const pos of stillOpen) {
     const price = getCurrentPrice(pos.symbol);
@@ -188,6 +188,24 @@ async function runShutdown(mode: Mode) {
 }
 
 export function startGracefulShutdown(mode: Mode): { started: boolean; alreadyRunning: boolean } {
+  return start(mode, undefined);
+}
+
+/**
+ * Run the same 3-phase graceful close used by stop-agent, but only for the
+ * given symbols. Used when the watchlist changes so dropped assets exit via
+ * TP-wait → exit-window → force-close instead of an instant market dump.
+ */
+export function startGracefulCloseSymbols(
+  mode: Mode,
+  symbols: string[],
+): { started: boolean; alreadyRunning: boolean; symbols: string[] } {
+  const filter = new Set(symbols);
+  const r = start(mode, filter);
+  return { ...r, symbols };
+}
+
+function start(mode: Mode, filter: Set<string> | undefined): { started: boolean; alreadyRunning: boolean } {
   if (state[mode].inProgress) {
     return { started: false, alreadyRunning: true };
   }
@@ -201,7 +219,7 @@ export function startGracefulShutdown(mode: Mode): { started: boolean; alreadyRu
   // Fire-and-forget; results are observable via getShutdownState and trade history
   void (async () => {
     try {
-      await runShutdown(mode);
+      await runShutdown(mode, filter);
     } catch (err) {
       logger.error({ err, mode }, "Graceful shutdown failed");
     } finally {
