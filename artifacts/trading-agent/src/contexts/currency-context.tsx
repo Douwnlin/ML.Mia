@@ -30,7 +30,7 @@ const FALLBACK_RATES: Record<CurrencyCode, number> = {
 
 const STORAGE_KEY = "mia-currency";
 const RATES_CACHE_KEY = "mia-currency-rates";
-const CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour
+const CACHE_TTL_MS = 15 * 60 * 1000; // 15 minutes
 
 type CurrencyContextValue = {
   currency: CurrencyCode;
