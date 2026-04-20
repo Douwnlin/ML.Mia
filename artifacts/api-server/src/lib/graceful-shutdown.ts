@@ -11,17 +11,35 @@ const BEST_TOLERANCE_PCT = 0.05;
 
 type Mode = "live" | "paper";
 
+export type ShutdownPhase = "idle" | "waiting-tp" | "exit-window" | "force-close" | "complete";
+
 interface ShutdownState {
   inProgress: boolean;
   startedAt: number | null;
-  phase: "idle" | "waiting-tp" | "exit-window" | "force-close" | "complete";
+  phase: ShutdownPhase;
+  phaseEndsAt: number | null;
   symbolsRemaining: number;
+  targetSymbols: string[];
   closedSymbols: string[];
+  scope: "all" | "subset";
+}
+
+function emptyState(): ShutdownState {
+  return {
+    inProgress: false,
+    startedAt: null,
+    phase: "idle",
+    phaseEndsAt: null,
+    symbolsRemaining: 0,
+    targetSymbols: [],
+    closedSymbols: [],
+    scope: "all",
+  };
 }
 
 const state: Record<Mode, ShutdownState> = {
-  live: { inProgress: false, startedAt: null, phase: "idle", symbolsRemaining: 0, closedSymbols: [] },
-  paper: { inProgress: false, startedAt: null, phase: "idle", symbolsRemaining: 0, closedSymbols: [] },
+  live: emptyState(),
+  paper: emptyState(),
 };
 
 export function getShutdownState(mode: Mode): ShutdownState {
@@ -104,6 +122,7 @@ async function runShutdown(mode: Mode, symbolFilter?: Set<string>) {
   // Phase 1: wait up to 2 minutes for take-profit on each position
   state[mode].phase = "waiting-tp";
   const phase1End = Date.now() + TP_WAIT_MS;
+  state[mode].phaseEndsAt = phase1End;
   while (Date.now() < phase1End) {
     const positions = await listOpen(mode, symbolFilter);
     state[mode].symbolsRemaining = positions.length;
@@ -131,6 +150,7 @@ async function runShutdown(mode: Mode, symbolFilter?: Set<string>) {
 
   // Phase 2: 1-minute exit window — sell at the best (closest-to-zero) price seen
   state[mode].phase = "exit-window";
+  state[mode].phaseEndsAt = Date.now() + EXIT_WINDOW_MS;
   const bestPnlPct = new Map<string, number>();
   {
     const positions = await listOpen(mode, symbolFilter);
@@ -170,6 +190,7 @@ async function runShutdown(mode: Mode, symbolFilter?: Set<string>) {
 
   // Phase 3: force-close anything still open at market
   state[mode].phase = "force-close";
+  state[mode].phaseEndsAt = null;
   const stillOpen = await listOpen(mode, symbolFilter);
   state[mode].symbolsRemaining = stillOpen.length;
   for (const pos of stillOpen) {
@@ -185,6 +206,7 @@ async function runShutdown(mode: Mode, symbolFilter?: Set<string>) {
   }
   state[mode].symbolsRemaining = 0;
   state[mode].phase = "complete";
+  state[mode].phaseEndsAt = null;
 }
 
 export function startGracefulShutdown(mode: Mode): { started: boolean; alreadyRunning: boolean } {
@@ -213,8 +235,11 @@ function start(mode: Mode, filter: Set<string> | undefined): { started: boolean;
     inProgress: true,
     startedAt: Date.now(),
     phase: "waiting-tp",
-    symbolsRemaining: 0,
+    phaseEndsAt: Date.now() + TP_WAIT_MS,
+    symbolsRemaining: filter?.size ?? 0,
+    targetSymbols: filter ? [...filter] : [],
     closedSymbols: [],
+    scope: filter ? "subset" : "all",
   };
   // Fire-and-forget; results are observable via getShutdownState and trade history
   void (async () => {
