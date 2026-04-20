@@ -7,7 +7,7 @@ import {
   portfolioSnapshotsTable,
   securedEarningsTable,
 } from "@workspace/db";
-import { eq, desc, sql, and } from "drizzle-orm";
+import { eq, desc, sql, and, isNotNull } from "drizzle-orm";
 import { resolveStrategy } from "../lib/strategy-picker.js";
 import { detectRegime, pickStrategyForContext, applyMemoryToSignal, recordOutcome } from "../lib/self-learning.js";
 import { computeTradeBudget, getSymbolBuyHeadroomUsd, getPerSymbolBudget } from "../lib/trade-budget.js";
@@ -82,6 +82,47 @@ function applyMiaGrade(
   }
   const sizeMult = meta.positionSize !== null ? meta.positionSize : 1;
   return { signal, reasoning: tagged, sizeMult };
+}
+
+type RiskTolerance = "low" | "medium" | "high";
+
+/**
+ * Resolve the risk tolerance to a concrete level + size multiplier.
+ *
+ * - Fixed: low/medium/high → 0.5×/1.0×/1.25× per-symbol budget.
+ * - Auto: examines the last 20 closed trades for this mode and picks:
+ *     • low    if win-rate < 40% OR cumulative PnL < 0 (with ≥5 samples)
+ *     • high   if win-rate ≥ 65% AND cumulative PnL > 0 (with ≥5 samples)
+ *     • medium otherwise
+ *   Until enough closed trades exist (<5) the agent stays at medium.
+ */
+async function resolveRiskTolerance(
+  raw: string | null | undefined,
+  mode: "live" | "paper",
+): Promise<{ tolerance: RiskTolerance; sizeMult: number; note: string | null }> {
+  const fixed: RiskTolerance | null =
+    raw === "low" || raw === "medium" || raw === "high" ? raw : null;
+  if (fixed) {
+    const mult = fixed === "low" ? 0.5 : fixed === "high" ? 1.25 : 1.0;
+    return { tolerance: fixed, sizeMult: mult, note: null };
+  }
+  const recent = await db.select().from(tradesTable)
+    .where(and(eq(tradesTable.mode, mode), isNotNull(tradesTable.pnl)))
+    .orderBy(desc(tradesTable.timestamp))
+    .limit(20);
+  const samples = recent.length;
+  const wins = recent.filter(t => (t.pnl ?? 0) > 0).length;
+  const losses = samples - wins;
+  const winRate = samples > 0 ? wins / samples : 0.5;
+  const totalPnl = recent.reduce((s, t) => s + (t.pnl ?? 0), 0);
+  let tolerance: RiskTolerance;
+  if (samples < 5) tolerance = "medium";
+  else if (winRate < 0.4 || totalPnl < 0) tolerance = "low";
+  else if (winRate >= 0.65 && totalPnl > 0) tolerance = "high";
+  else tolerance = "medium";
+  const mult = tolerance === "low" ? 0.5 : tolerance === "high" ? 1.25 : 1.0;
+  const note = `[Auto risk → ${tolerance} (last ${samples}: ${wins}W/${losses}L, PnL ${totalPnl >= 0 ? "+" : ""}${totalPnl.toFixed(2)} → size ×${mult})]`;
+  return { tolerance, sizeMult: mult, note };
 }
 
 async function callExternalModel(
@@ -214,7 +255,9 @@ router.post("/run", async (req, res) => {
   }
   const graded = applyMiaGrade(signal, reasoning, modelMeta);
   signal = graded.signal; reasoning = graded.reasoning;
-  const sizeMult = graded.sizeMult;
+  const risk = await resolveRiskTolerance(config?.riskTolerance, "live");
+  if (risk.note) reasoning = [risk.note, ...reasoning];
+  const sizeMult = graded.sizeMult * risk.sizeMult;
   const adj = await applyMemoryToSignal({ signal, confidence, reasoning }, strategy, symbol, regime, "live");
   signal = adj.signal; confidence = adj.confidence;
   reasoning = [`[regime: ${regime}]`, ...adj.reasoning];
@@ -421,6 +464,8 @@ router.post("/run-all", async (req, res) => {
     });
   }
 
+  const risk = await resolveRiskTolerance(config?.riskTolerance, "live");
+
   for (const symbol of symbols) {
     if (tpSlClosed.has(symbol)) continue;
     const indicators = getLatestIndicators(symbol);
@@ -455,7 +500,8 @@ router.post("/run-all", async (req, res) => {
     }
     const graded = applyMiaGrade(signal, reasoning, modelMeta);
     signal = graded.signal; reasoning = graded.reasoning;
-    const sizeMult = graded.sizeMult;
+    if (risk.note) reasoning = [risk.note, ...reasoning];
+    const sizeMult = graded.sizeMult * risk.sizeMult;
     const adj = await applyMemoryToSignal({ signal, confidence, reasoning }, strategy, symbol, regime, "live");
     signal = adj.signal; confidence = adj.confidence;
     reasoning = [`[regime: ${regime}]`, ...adj.reasoning];

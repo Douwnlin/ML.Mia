@@ -169,6 +169,7 @@ export default function Config() {
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
+                    <SelectItem value="auto">Auto (Agent regulates)</SelectItem>
                     <SelectItem value="low">Low (Capital Preservation)</SelectItem>
                     <SelectItem value="medium">Medium (Balanced)</SelectItem>
                     <SelectItem value="high">High (Aggressive Growth)</SelectItem>
