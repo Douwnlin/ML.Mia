@@ -291,6 +291,8 @@ export default function Dashboard() {
             size="sm"
             className="border-sky-400/30 text-sky-300 hover:bg-sky-400/10 hover:text-sky-200"
             onClick={() => setPickerOpen(true)}
+            disabled={continuous.isRunning}
+            title={continuous.isRunning ? "Stop the agent before changing assets" : undefined}
           >
             <Settings2 className="w-4 h-4 mr-1.5" />
             Manage Assets
@@ -432,6 +434,7 @@ export default function Dashboard() {
         initialSelected={selectedSymbols}
         accent="sky"
         mode="live"
+        locked={continuous.isRunning}
       />
       <SellDialog
         open={sellOpen}

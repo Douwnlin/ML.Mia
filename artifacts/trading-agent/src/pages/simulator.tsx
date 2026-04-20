@@ -337,6 +337,8 @@ export default function Simulator() {
             size="sm"
             className="border-emerald-500/30 text-emerald-400 hover:bg-emerald-500/10 hover:text-emerald-300"
             onClick={() => setPickerOpen(true)}
+            disabled={continuous.isRunning}
+            title={continuous.isRunning ? "Stop the agent before changing assets" : undefined}
           >
             <Settings2 className="w-4 h-4 mr-1.5" />
             Manage Assets
@@ -510,6 +512,7 @@ export default function Simulator() {
         initialSelected={selectedSymbols}
         accent="emerald"
         mode="paper"
+        locked={continuous.isRunning}
       />
       <SellDialog
         open={sellOpen}

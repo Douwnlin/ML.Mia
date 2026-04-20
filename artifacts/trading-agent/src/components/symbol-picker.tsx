@@ -24,9 +24,11 @@ interface SymbolPickerProps {
   accent?: "sky" | "emerald";
   /** Which page's selection this picker writes to. Defaults to "live" (Dashboard). */
   mode?: "live" | "paper";
+  /** When true, all mutating actions (toggle/auto-pick/save) are disabled. */
+  locked?: boolean;
 }
 
-export function SymbolPicker({ open, onOpenChange, initialSelected, accent = "sky", mode = "live" }: SymbolPickerProps) {
+export function SymbolPicker({ open, onOpenChange, initialSelected, accent = "sky", mode = "live", locked = false }: SymbolPickerProps) {
   const { toast } = useToast();
   const { format: formatCurrency } = useCurrency();
   const queryClient = useQueryClient();
@@ -64,6 +66,10 @@ export function SymbolPicker({ open, onOpenChange, initialSelected, accent = "sk
   const accentRing = accent === "emerald" ? "ring-emerald-500/60 bg-emerald-500/5" : "ring-sky-400/60 bg-sky-400/5";
 
   const toggle = (sym: string) => {
+    if (locked) {
+      toast({ title: "Agent is running", description: "Stop the agent before changing assets.", variant: "destructive" });
+      return;
+    }
     setPicks(p => {
       if (p.includes(sym)) return p.filter(s => s !== sym);
       if (p.length >= MAX_SELECTED) {
@@ -75,6 +81,10 @@ export function SymbolPicker({ open, onOpenChange, initialSelected, accent = "sk
   };
 
   const handleSave = () => {
+    if (locked) {
+      toast({ title: "Agent is running", description: "Stop the agent before saving asset changes.", variant: "destructive" });
+      return;
+    }
     if (picks.length === 0) {
       toast({ title: "Pick at least one", description: "Select 1–5 assets to trade.", variant: "destructive" });
       return;
@@ -95,6 +105,10 @@ export function SymbolPicker({ open, onOpenChange, initialSelected, accent = "sk
 
   const pickerMode = mode;
   const runAutoSelect = async (mode: "auto" | "explorer" | "performance") => {
+    if (locked) {
+      toast({ title: "Agent is running", description: "Stop the agent before auto-picking assets.", variant: "destructive" });
+      return;
+    }
     setPickingMode(mode);
     try {
       const res = await fetch(`${API_BASE}/market/auto-select`, {
@@ -131,6 +145,7 @@ export function SymbolPicker({ open, onOpenChange, initialSelected, accent = "sk
   const handleExplorer = () => { void runAutoSelect("explorer"); };
   const handlePerformance = () => { void runAutoSelect("performance"); };
   const isPickingAny = pickingMode !== null || autoSelect.isPending;
+  const actionDisabled = isPickingAny || locked;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -144,6 +159,12 @@ export function SymbolPicker({ open, onOpenChange, initialSelected, accent = "sk
             Pick up to {MAX_SELECTED} assets. The agent will trade all selected assets simultaneously when you Run.
           </DialogDescription>
         </DialogHeader>
+
+        {locked && (
+          <div className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+            Agent is currently running — stop it before changing asset selection.
+          </div>
+        )}
 
         <div className="flex flex-col sm:flex-row sm:items-center gap-3 border-b border-border pb-3">
           <div className="relative flex-1">
@@ -160,8 +181,8 @@ export function SymbolPicker({ open, onOpenChange, initialSelected, accent = "sk
               variant="outline"
               size="sm"
               onClick={handleAutoSelect}
-              disabled={isPickingAny}
-              title="Server picks Explorer or Performance based on how much it has learned so far"
+              disabled={actionDisabled}
+              title={locked ? "Stop the agent to auto-pick" : "Server picks Explorer or Performance based on how much it has learned so far"}
             >
               {pickingMode === "auto" ? <Activity className="w-4 h-4 mr-1.5 animate-spin" /> : <Sparkles className="w-4 h-4 mr-1.5" />}
               Auto-pick top 5
@@ -170,8 +191,8 @@ export function SymbolPicker({ open, onOpenChange, initialSelected, accent = "sk
               variant="outline"
               size="sm"
               onClick={handleExplorer}
-              disabled={isPickingAny}
-              title="Picks volatile + under-tested assets to gather more lessons"
+              disabled={actionDisabled}
+              title={locked ? "Stop the agent to auto-pick" : "Picks volatile + under-tested assets to gather more lessons"}
             >
               {pickingMode === "explorer" ? <Activity className="w-4 h-4 mr-1.5 animate-spin" /> : <Compass className="w-4 h-4 mr-1.5" />}
               Asset Explorer
@@ -180,8 +201,8 @@ export function SymbolPicker({ open, onOpenChange, initialSelected, accent = "sk
               variant="outline"
               size="sm"
               onClick={handlePerformance}
-              disabled={isPickingAny}
-              title="Picks the strongest historical ROI / win-rate symbols"
+              disabled={actionDisabled}
+              title={locked ? "Stop the agent to auto-pick" : "Picks the strongest historical ROI / win-rate symbols"}
             >
               {pickingMode === "performance" ? <Activity className="w-4 h-4 mr-1.5 animate-spin" /> : <Trophy className="w-4 h-4 mr-1.5" />}
               Performance
@@ -205,7 +226,8 @@ export function SymbolPicker({ open, onOpenChange, initialSelected, accent = "sk
                 key={sym.symbol}
                 type="button"
                 onClick={() => toggle(sym.symbol)}
-                className={`text-left rounded-md border border-border px-3 py-2.5 transition-all ${checked ? `ring-2 ${accentRing}` : "hover:border-foreground/30"}`}
+                disabled={locked}
+                className={`text-left rounded-md border border-border px-3 py-2.5 transition-all ${checked ? `ring-2 ${accentRing}` : "hover:border-foreground/30"} ${locked ? "opacity-60 cursor-not-allowed" : ""}`}
               >
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
@@ -233,7 +255,7 @@ export function SymbolPicker({ open, onOpenChange, initialSelected, accent = "sk
 
         <div className="flex justify-end gap-2 border-t border-border pt-3">
           <Button variant="ghost" onClick={() => onOpenChange(false)}>Cancel</Button>
-          <Button onClick={handleSave} disabled={updateSelected.isPending} className={accentBtn}>
+          <Button onClick={handleSave} disabled={updateSelected.isPending || locked} className={accentBtn} title={locked ? "Stop the agent to save changes" : undefined}>
             {updateSelected.isPending ? <Activity className="w-4 h-4 mr-2 animate-spin" /> : null}
             Save selection
           </Button>
