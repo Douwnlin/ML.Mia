@@ -12,10 +12,25 @@ import {
 } from "../lib/trading-engine.js";
 import { detectRegime, pickStrategyForContext, applyMemoryToSignal, recordOutcome } from "../lib/self-learning.js";
 import { calcSharpeRatio } from "../lib/sharpe.js";
+import { getUsdToGbpRate, gbpToUsd, gbpToUsdSync, warmFxCache } from "../lib/fx.js";
 
 const router = Router();
 
-const PAPER_INITIAL_CASH = 10 / 0.79;
+// Paper-mode starting capital is fixed at exactly £100 (GBP). It's stored in
+// USD internally so the rest of the engine doesn't need currency awareness;
+// we recompute the USD equivalent from the live USD→GBP rate so the user
+// always sees a clean "£100.00" total at reset.
+const PAPER_INITIAL_GBP = 100;
+
+// Warm the FX cache at module load so the first request already has a value.
+warmFxCache();
+
+async function getPaperInitialCashUsd(): Promise<number> {
+  return gbpToUsd(PAPER_INITIAL_GBP);
+}
+function getPaperInitialCashUsdSync(): number {
+  return gbpToUsdSync(PAPER_INITIAL_GBP);
+}
 
 async function getPaperAdjustment(): Promise<number> {
   const configs = await db.select().from(agentConfigTable).limit(1);
@@ -29,10 +44,11 @@ async function getAvailablePaperCash(): Promise<number> {
   const earnings = await db.select().from(securedEarningsTable).where(eq(securedEarningsTable.mode, "paper"));
   const securedEarnings = earnings.reduce((s, e) => s + e.amount, 0);
   const adjustment = await getPaperAdjustment();
-  return PAPER_INITIAL_CASH + adjustment - buyCost + sellReceipts - securedEarnings;
+  const initialCash = await getPaperInitialCashUsd();
+  return initialCash + adjustment - buyCost + sellReceipts - securedEarnings;
 }
 
-function calcPaperOverview(trades: typeof tradesTable.$inferSelect[], positions: typeof positionsTable.$inferSelect[], securedEarnings: number, adjustment: number) {
+function calcPaperOverview(trades: typeof tradesTable.$inferSelect[], positions: typeof positionsTable.$inferSelect[], securedEarnings: number, adjustment: number, initialCashUsd: number) {
   let positionValue = 0;
   let unrealizedPnl = 0;
   for (const pos of positions) {
@@ -44,12 +60,12 @@ function calcPaperOverview(trades: typeof tradesTable.$inferSelect[], positions:
   const closedPnl = trades.reduce((sum, t) => sum + (t.pnl || 0), 0);
   const buyCost = trades.filter(t => t.action === "BUY").reduce((s, t) => s + t.price * t.quantity, 0);
   const sellReceipts = trades.filter(t => t.action === "SELL").reduce((s, t) => s + t.price * t.quantity, 0);
-  const startingCapital = PAPER_INITIAL_CASH + adjustment;
+  const startingCapital = initialCashUsd + adjustment;
   const cashBalance = Math.round((startingCapital - buyCost + sellReceipts - securedEarnings) * 100) / 100;
 
   const totalValue = Math.round((cashBalance + positionValue + securedEarnings) * 100) / 100;
   const totalPnl = Math.round((closedPnl + unrealizedPnl) * 100) / 100;
-  const denom = startingCapital > 0 ? startingCapital : PAPER_INITIAL_CASH;
+  const denom = startingCapital > 0 ? startingCapital : initialCashUsd;
   const totalPnlPercent = Math.round((totalPnl / denom) * 10000) / 100;
 
   const todayTrades = trades.filter(t => {
@@ -66,7 +82,7 @@ function calcPaperOverview(trades: typeof tradesTable.$inferSelect[], positions:
 
   const sharpeRatio = calcSharpeRatio(
     closedTrades.map((t) => ({ timestamp: t.timestamp, pnl: t.pnl })),
-    Math.max(startingCapital, PAPER_INITIAL_CASH),
+    Math.max(startingCapital, initialCashUsd),
   );
   const maxDrawdown = Math.max(0, -Math.min(totalPnlPercent, 0));
 
@@ -93,7 +109,8 @@ router.get("/overview", async (_req, res) => {
   const earningsRows = await db.select().from(securedEarningsTable).where(eq(securedEarningsTable.mode, "paper"));
   const securedEarnings = earningsRows.reduce((s, e) => s + e.amount, 0);
   const adjustment = await getPaperAdjustment();
-  return res.json(calcPaperOverview(trades, positions, securedEarnings, adjustment));
+  const initialCashUsd = await getPaperInitialCashUsd();
+  return res.json(calcPaperOverview(trades, positions, securedEarnings, adjustment, initialCashUsd));
 });
 
 // GET /api/simulator/earnings — secured earnings ledger (paper)
@@ -606,8 +623,8 @@ router.post("/reset", async (_req, res) => {
   }
   return res.json({
     success: true,
-    message: `Paper portfolio reset. Cash restored to $${PAPER_INITIAL_CASH.toLocaleString()}.`,
-    cashBalance: PAPER_INITIAL_CASH,
+    message: `Paper portfolio reset. Cash restored to exactly £${PAPER_INITIAL_GBP}.`,
+    cashBalance: await getPaperInitialCashUsd(),
   });
 });
 

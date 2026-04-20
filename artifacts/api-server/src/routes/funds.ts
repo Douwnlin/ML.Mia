@@ -3,10 +3,12 @@ import { db } from "@workspace/db";
 import { agentConfigTable, tradesTable, securedEarningsTable, positionsTable } from "@workspace/db";
 import { eq } from "drizzle-orm";
 import { getCurrentPrice } from "../lib/trading-engine.js";
+import { gbpToUsd } from "../lib/fx.js";
 
 const router = Router();
 
-const PAPER_INITIAL_CASH = 10 / 0.79;
+// Paper-mode starting capital is fixed at exactly £100.
+const PAPER_INITIAL_GBP = 100;
 
 async function adjustPaperCash(delta: number) {
   const configs = await db.select().from(agentConfigTable).limit(1);
@@ -30,7 +32,8 @@ async function getAvailablePaperCash(): Promise<number> {
   const securedEarnings = earnings.reduce((s, e) => s + e.amount, 0);
   const configs = await db.select().from(agentConfigTable).limit(1);
   const adjustment = configs[0]?.paperCashAdjustment ?? 0;
-  return PAPER_INITIAL_CASH + adjustment - buyCost + sellReceipts - securedEarnings;
+  const initialCash = await gbpToUsd(PAPER_INITIAL_GBP);
+  return initialCash + adjustment - buyCost + sellReceipts - securedEarnings;
 }
 
 async function getPaperTotalValue(): Promise<number> {

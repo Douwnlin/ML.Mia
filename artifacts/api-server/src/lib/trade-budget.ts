@@ -1,8 +1,10 @@
 import { db, tradesTable, positionsTable, securedEarningsTable, agentConfigTable } from "@workspace/db";
 import { and, eq } from "drizzle-orm";
 import { getCurrentPrice } from "./trading-engine.js";
+import { gbpToUsd } from "./fx.js";
 
-const PAPER_INITIAL_CASH = 10 / 0.79;
+// Paper-mode starting capital is fixed at exactly £100.
+const PAPER_INITIAL_GBP = 100;
 
 export async function getTotalValue(mode: "live" | "paper"): Promise<number> {
   const trades = await db.select().from(tradesTable).where(eq(tradesTable.mode, mode));
@@ -19,7 +21,7 @@ export async function getTotalValue(mode: "live" | "paper"): Promise<number> {
   if (mode === "paper") {
     const configs = await db.select().from(agentConfigTable).limit(1);
     const adjustment = configs[0]?.paperCashAdjustment ?? 0;
-    initialCash = PAPER_INITIAL_CASH + adjustment;
+    initialCash = (await gbpToUsd(PAPER_INITIAL_GBP)) + adjustment;
   }
   const cashBalance = initialCash - buyCost + sellReceipts - securedEarnings;
   return cashBalance + positionValue + securedEarnings;
