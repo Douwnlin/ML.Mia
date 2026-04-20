@@ -10,6 +10,7 @@ import {
   getCurrentPrice,
 } from "../lib/trading-engine.js";
 import { detectRegime, pickStrategyForContext, applyMemoryToSignal, recordOutcome } from "../lib/self-learning.js";
+import { calcSharpeRatio } from "../lib/sharpe.js";
 
 const router = Router();
 
@@ -62,10 +63,10 @@ function calcPaperOverview(trades: typeof tradesTable.$inferSelect[], positions:
     ? Math.round((closedTrades.filter(t => (t.pnl ?? 0) > 0).length / closedTrades.length) * 10000) / 100
     : 0;
 
-  const returns = closedTrades.map(t => ((t.pnl ?? 0) / (t.price * t.quantity)) || 0);
-  const avgReturn = returns.length > 0 ? returns.reduce((a, b) => a + b, 0) / returns.length : 0;
-  const stdReturn = returns.length > 1 ? Math.sqrt(returns.reduce((a, b) => a + Math.pow(b - avgReturn, 2), 0) / returns.length) : 0.01;
-  const sharpeRatio = Math.round((avgReturn / stdReturn) * Math.sqrt(252) * 100) / 100;
+  const sharpeRatio = calcSharpeRatio(
+    closedTrades.map((t) => ({ timestamp: t.timestamp, pnl: t.pnl })),
+    Math.max(startingCapital, PAPER_INITIAL_CASH),
+  );
   const maxDrawdown = Math.max(0, -Math.min(totalPnlPercent, 0));
 
   return {
@@ -79,7 +80,7 @@ function calcPaperOverview(trades: typeof tradesTable.$inferSelect[], positions:
     winRate,
     totalTrades: trades.filter(t => t.action !== "HOLD").length,
     openPositions: positions.length,
-    sharpeRatio: isFinite(sharpeRatio) ? sharpeRatio : 0,
+    sharpeRatio,
     maxDrawdown: Math.round(maxDrawdown * 100) / 100,
   };
 }
