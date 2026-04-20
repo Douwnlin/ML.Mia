@@ -22,12 +22,74 @@ import {
 
 const router = Router();
 
+export type TradeGrade = "A+" | "A" | "B" | "C";
+
+interface ExternalModelResult {
+  signal: "BUY" | "SELL" | "HOLD";
+  confidence: number;
+  reasoning: string[];
+  /** 0-1 score from upgraded MIA combining bounce + trend + volatility. */
+  entryQuality: number | null;
+  /** Letter grade for the trade. C = rejected (do not execute). */
+  tradeGrade: TradeGrade | null;
+  /** 0-1 fraction of the per-symbol budget MIA recommends deploying. */
+  positionSize: number | null;
+}
+
+function clamp01(n: number): number {
+  return Math.min(Math.max(n, 0), 1);
+}
+
+function normalizeSignal(raw: string | undefined): "BUY" | "SELL" | "HOLD" {
+  // MIA may emit "WAIT" — treat as HOLD for our action vocabulary.
+  const s = (raw ?? "").toUpperCase();
+  if (s === "BUY" || s === "SELL") return s;
+  return "HOLD";
+}
+
+function normalizeGrade(raw: unknown): TradeGrade | null {
+  if (typeof raw !== "string") return null;
+  const v = raw.toUpperCase().trim();
+  if (v === "A+" || v === "A" || v === "B" || v === "C") return v as TradeGrade;
+  return null;
+}
+
+type ModelMeta = Pick<ExternalModelResult, "entryQuality" | "tradeGrade" | "positionSize">;
+
+/**
+ * Tag reasoning with MIA's grade/quality/size, and reject grade-C trades by
+ * forcing HOLD. Returns the (possibly rewritten) signal + reasoning, plus the
+ * size multiplier (0-1) to apply to BUY quantity. When `meta` is null
+ * (built-in fallback in use), nothing changes and multiplier is 1.
+ */
+function applyMiaGrade(
+  signal: "BUY" | "SELL" | "HOLD",
+  reasoning: string[],
+  meta: ModelMeta | null,
+): { signal: "BUY" | "SELL" | "HOLD"; reasoning: string[]; sizeMult: number } {
+  if (!meta) return { signal, reasoning, sizeMult: 1 };
+  const tags: string[] = [];
+  if (meta.tradeGrade) tags.push(`grade ${meta.tradeGrade}`);
+  if (meta.entryQuality !== null) tags.push(`EQ ${(meta.entryQuality * 100).toFixed(0)}%`);
+  if (meta.positionSize !== null) tags.push(`size ${(meta.positionSize * 100).toFixed(0)}%`);
+  const tagged = tags.length > 0 ? [`[MIA: ${tags.join(", ")}]`, ...reasoning] : reasoning;
+  if (meta.tradeGrade === "C") {
+    return {
+      signal: "HOLD",
+      reasoning: ["[Grade C — trade rejected by MIA]", ...tagged],
+      sizeMult: 0,
+    };
+  }
+  const sizeMult = meta.positionSize !== null ? meta.positionSize : 1;
+  return { signal, reasoning: tagged, sizeMult };
+}
+
 async function callExternalModel(
   url: string,
   symbol: string,
   price: number,
   indicators: ReturnType<typeof getLatestIndicators>
-): Promise<{ signal: "BUY" | "SELL" | "HOLD"; confidence: number; reasoning: string[] } | null> {
+): Promise<ExternalModelResult | null> {
   try {
     const response = await fetch(url, {
       method: "POST",
@@ -36,15 +98,25 @@ async function callExternalModel(
       signal: AbortSignal.timeout(10000),
     });
     if (!response.ok) return null;
-    const data = await response.json() as { signal?: string; confidence?: number; reasoning?: string | string[] };
-    const signal = (["BUY", "SELL", "HOLD"].includes(data.signal ?? "") ? data.signal : "HOLD") as "BUY" | "SELL" | "HOLD";
-    const confidence = typeof data.confidence === "number" ? Math.min(Math.max(data.confidence, 0), 1) : 0.5;
+    const data = await response.json() as {
+      signal?: string;
+      confidence?: number;
+      reasoning?: string | string[];
+      entryQuality?: number;
+      tradeGrade?: string;
+      positionSize?: number;
+    };
+    const signal = normalizeSignal(data.signal);
+    const confidence = typeof data.confidence === "number" ? clamp01(data.confidence) : 0.5;
     const reasoning = Array.isArray(data.reasoning)
       ? data.reasoning
       : typeof data.reasoning === "string"
       ? [data.reasoning]
       : [`External model returned signal: ${signal}`];
-    return { signal, confidence, reasoning };
+    const entryQuality = typeof data.entryQuality === "number" ? clamp01(data.entryQuality) : null;
+    const tradeGrade = normalizeGrade(data.tradeGrade);
+    const positionSize = typeof data.positionSize === "number" ? clamp01(data.positionSize) : null;
+    return { signal, confidence, reasoning, entryQuality, tradeGrade, positionSize };
   } catch {
     return null;
   }
@@ -65,11 +137,14 @@ router.get("/signal", async (req, res) => {
   let signal: "BUY" | "SELL" | "HOLD";
   let confidence: number;
   let reasoning: string[];
+  let entryQuality: number | null = null;
+  let tradeGrade: TradeGrade | null = null;
+  let positionSize: number | null = null;
 
   if (externalModelUrl) {
     const result = await callExternalModel(externalModelUrl, symbol, price, indicators);
     if (result) {
-      ({ signal, confidence, reasoning } = result);
+      ({ signal, confidence, reasoning, entryQuality, tradeGrade, positionSize } = result);
       reasoning = [`[External Model] ${reasoning[0]}`, ...reasoning.slice(1)];
     } else {
       const fallback = generateTradingSignal(symbol, strategy, indicators, price);
@@ -85,6 +160,9 @@ router.get("/signal", async (req, res) => {
     symbol,
     signal,
     confidence,
+    entryQuality,
+    tradeGrade,
+    positionSize,
     price,
     reasoning,
     indicators,
@@ -118,11 +196,13 @@ router.post("/run", async (req, res) => {
   let signal: "BUY" | "SELL" | "HOLD";
   let confidence: number;
   let reasoning: string[];
+  let modelMeta: ModelMeta | null = null;
 
   if (externalModelUrl) {
     const result = await callExternalModel(externalModelUrl, symbol, price, indicators);
     if (result) {
       ({ signal, confidence, reasoning } = result);
+      modelMeta = { entryQuality: result.entryQuality, tradeGrade: result.tradeGrade, positionSize: result.positionSize };
       reasoning = [`[External Model] ${reasoning[0]}`, ...reasoning.slice(1)];
     } else {
       const fallback = generateTradingSignal(symbol, strategy, indicators, price);
@@ -132,6 +212,9 @@ router.post("/run", async (req, res) => {
   } else {
     ({ signal, confidence, reasoning } = generateTradingSignal(symbol, strategy, indicators, price));
   }
+  const graded = applyMiaGrade(signal, reasoning, modelMeta);
+  signal = graded.signal; reasoning = graded.reasoning;
+  const sizeMult = graded.sizeMult;
   const adj = await applyMemoryToSignal({ signal, confidence, reasoning }, strategy, symbol, regime, "live");
   signal = adj.signal; confidence = adj.confidence;
   reasoning = [`[regime: ${regime}]`, ...adj.reasoning];
@@ -150,9 +233,15 @@ router.post("/run", async (req, res) => {
   const cappedBudget = tradeBudget !== null
     ? Math.min(tradeBudget, perSymbolBudget)
     : perSymbolBudget;
-  const autoQty = cappedBudget > 0
+  const baseAutoQty = cappedBudget > 0
     ? Math.round((cappedBudget / price) * 1e6) / 1e6
     : Math.round(((maxPos * confidence) / price) * 1e6) / 1e6;
+  // MIA returns positionSize in 0-1 — scale the per-symbol budget down to
+  // honor its quality-based sizing recommendation (e.g. 0.32 → use 32%).
+  const autoQty = Math.round(baseAutoQty * sizeMult * 1e6) / 1e6;
+  if (modelMeta?.positionSize !== null && modelMeta?.positionSize !== undefined && sizeMult > 0 && sizeMult < 1) {
+    reasoning = [`[MIA sized to ${(sizeMult * 100).toFixed(0)}% of per-symbol budget]`, ...reasoning];
+  }
   let quantity = reqQty ?? Math.max(0.000001, autoQty);
 
   let pnl: number | null = null;
@@ -348,11 +437,13 @@ router.post("/run-all", async (req, res) => {
     }
 
     let signal: "BUY" | "SELL" | "HOLD"; let confidence: number; let reasoning: string[];
+    let modelMeta: ModelMeta | null = null;
 
     if (externalModelUrl) {
       const result = await callExternalModel(externalModelUrl, symbol, price, indicators);
       if (result) {
         ({ signal, confidence, reasoning } = result);
+        modelMeta = { entryQuality: result.entryQuality, tradeGrade: result.tradeGrade, positionSize: result.positionSize };
         reasoning = [`[External Model] ${reasoning[0]}`, ...reasoning.slice(1)];
       } else {
         const fb = generateTradingSignal(symbol, strategy, indicators, price);
@@ -362,6 +453,9 @@ router.post("/run-all", async (req, res) => {
     } else {
       ({ signal, confidence, reasoning } = generateTradingSignal(symbol, strategy, indicators, price));
     }
+    const graded = applyMiaGrade(signal, reasoning, modelMeta);
+    signal = graded.signal; reasoning = graded.reasoning;
+    const sizeMult = graded.sizeMult;
     const adj = await applyMemoryToSignal({ signal, confidence, reasoning }, strategy, symbol, regime, "live");
     signal = adj.signal; confidence = adj.confidence;
     reasoning = [`[regime: ${regime}]`, ...adj.reasoning];
@@ -375,11 +469,15 @@ router.post("/run-all", async (req, res) => {
     const baseBudget = await computeTradeBudget("live", config);
     const evenSplit = symbols.length > 0 ? symbols.length : 1;
     const tradeBudget = baseBudget !== null ? baseBudget / evenSplit : null;
-    const autoQty = tradeBudget !== null
+    const baseAutoQty = tradeBudget !== null
       ? Math.round((tradeBudget / price) * 1e6) / 1e6
       : Math.round(((maxPos * confidence) / evenSplit / price) * 1e6) / 1e6;
+    const autoQty = Math.round(baseAutoQty * sizeMult * 1e6) / 1e6;
     if (tradeBudget !== null && symbols.length > 1) {
       reasoning = [`[Even split: budget ÷ ${symbols.length} symbols]`, ...reasoning];
+    }
+    if (modelMeta?.positionSize !== null && modelMeta?.positionSize !== undefined && sizeMult > 0 && sizeMult < 1) {
+      reasoning = [`[MIA sized to ${(sizeMult * 100).toFixed(0)}% of per-symbol budget]`, ...reasoning];
     }
     let quantity = Math.max(0.000001, autoQty);
     let pnl: number | null = null;
