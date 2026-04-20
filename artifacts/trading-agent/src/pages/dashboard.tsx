@@ -226,8 +226,6 @@ export default function Dashboard() {
                   <span className="text-emerald-400 font-mono">{portfolio?.wins ?? 0}W</span>
                   <span className="mx-1">/</span>
                   <span className="text-red-400 font-mono">{portfolio?.losses ?? 0}L</span>
-                  <span className="mx-1">=</span>
-                  <span className="font-mono">{formatPercent(portfolio?.winRate || 0)}</span>
                 </div>
               </>
             )}
