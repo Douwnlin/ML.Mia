@@ -51,7 +51,10 @@ router.get("/overview", async (req, res) => {
 
   const closedTrades = trades.filter(t => t.pnl !== null);
   const winningTrades = closedTrades.filter(t => (t.pnl ?? 0) > 0);
-  const winRate = closedTrades.length > 0 ? Math.round((winningTrades.length / closedTrades.length) * 10000) / 100 : 0;
+  const losingTrades = closedTrades.filter(t => (t.pnl ?? 0) <= 0);
+  const wins = winningTrades.length;
+  const losses = losingTrades.length;
+  const winRate = closedTrades.length > 0 ? Math.round((wins / closedTrades.length) * 10000) / 100 : 0;
 
   const liveBaseCapital = Math.max(buyCost, sellReceipts, 1);
   const sharpeRatio = calcSharpeRatio(
@@ -70,6 +73,8 @@ router.get("/overview", async (req, res) => {
     dayPnl,
     dayPnlPercent,
     winRate,
+    wins,
+    losses,
     totalTrades: trades.filter(t => t.action !== "HOLD").length,
     openPositions: positions.length,
     sharpeRatio,

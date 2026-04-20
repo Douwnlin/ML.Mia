@@ -76,8 +76,10 @@ function calcPaperOverview(trades: typeof tradesTable.$inferSelect[], positions:
   const dayPnlPercent = Math.round((dayPnl / denom) * 10000) / 100;
 
   const closedTrades = trades.filter(t => t.pnl !== null);
+  const wins = closedTrades.filter(t => (t.pnl ?? 0) > 0).length;
+  const losses = closedTrades.filter(t => (t.pnl ?? 0) <= 0).length;
   const winRate = closedTrades.length > 0
-    ? Math.round((closedTrades.filter(t => (t.pnl ?? 0) > 0).length / closedTrades.length) * 10000) / 100
+    ? Math.round((wins / closedTrades.length) * 10000) / 100
     : 0;
 
   const sharpeRatio = calcSharpeRatio(
@@ -95,6 +97,8 @@ function calcPaperOverview(trades: typeof tradesTable.$inferSelect[], positions:
     dayPnl,
     dayPnlPercent,
     winRate,
+    wins,
+    losses,
     totalTrades: trades.filter(t => t.action !== "HOLD").length,
     openPositions: positions.length,
     sharpeRatio,

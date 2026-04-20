@@ -264,7 +264,11 @@ export default function Simulator() {
               <>
                 <div className="text-2xl font-bold">{formatPercent(portfolio?.winRate || 0)}</div>
                 <div className="text-xs text-muted-foreground mt-1">
-                  Across {portfolio?.totalTrades || 0} paper trades
+                  <span className="text-emerald-400 font-mono">{portfolio?.wins ?? 0}W</span>
+                  <span className="mx-1">/</span>
+                  <span className="text-red-400 font-mono">{portfolio?.losses ?? 0}L</span>
+                  <span className="mx-1">=</span>
+                  <span className="font-mono">{formatPercent(portfolio?.winRate || 0)}</span>
                 </div>
               </>
             )}
