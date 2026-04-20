@@ -34,7 +34,10 @@ export function calcSharpeRatio(
   }
 
   const days = [...byDay.entries()].sort(([a], [b]) => a.localeCompare(b));
-  if (days.length < 2) return 0;
+  // Need enough distinct trading days for the annualized ratio to be
+  // statistically meaningful. With <7 days the metric is dominated by
+  // noise (or, on a tiny starting balance, by huge daily % swings).
+  if (days.length < 7) return 0;
 
   let equity = initialCapital;
   const dailyReturns: number[] = [];
@@ -58,9 +61,9 @@ export function calcSharpeRatio(
   const annualized = (mean / std) * Math.sqrt(TRADING_DAYS_PER_YEAR);
   if (!Number.isFinite(annualized)) return 0;
 
-  // Clamp to a reasonable display range — anything beyond ±10 is almost
-  // certainly an artifact of too few samples rather than genuine alpha.
-  const clamped = Math.max(-10, Math.min(10, annualized));
+  // Clamp to a sane display range. Real-world strategies rarely exceed ±5;
+  // anything past that is almost always a small-sample artifact.
+  const clamped = Math.max(-5, Math.min(5, annualized));
   return Math.round(clamped * 100) / 100;
 }
 
