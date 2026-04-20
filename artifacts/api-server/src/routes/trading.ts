@@ -14,6 +14,12 @@ import { computeTradeBudget, getSymbolBuyHeadroomUsd, getPerSymbolBudget } from 
 import { startGracefulShutdown, getShutdownState } from "../lib/graceful-shutdown.js";
 import { adaptiveTpSlForGrade } from "../lib/adaptive-tp-sl.js";
 import {
+  callExternalModel,
+  applyMiaGrade,
+  type ModelMeta,
+  type TradeGrade,
+} from "../lib/external-model.js";
+import {
   generateCandles,
   getLatestIndicators,
   generateTradingSignal,
@@ -22,68 +28,6 @@ import {
 } from "../lib/trading-engine.js";
 
 const router = Router();
-
-export type TradeGrade = "A+" | "A" | "B" | "C";
-
-interface ExternalModelResult {
-  signal: "BUY" | "SELL" | "HOLD";
-  confidence: number;
-  reasoning: string[];
-  /** 0-1 score from upgraded MIA combining bounce + trend + volatility. */
-  entryQuality: number | null;
-  /** Letter grade for the trade. C = rejected (do not execute). */
-  tradeGrade: TradeGrade | null;
-  /** 0-1 fraction of the per-symbol budget MIA recommends deploying. */
-  positionSize: number | null;
-}
-
-function clamp01(n: number): number {
-  return Math.min(Math.max(n, 0), 1);
-}
-
-function normalizeSignal(raw: string | undefined): "BUY" | "SELL" | "HOLD" {
-  // MIA may emit "WAIT" — treat as HOLD for our action vocabulary.
-  const s = (raw ?? "").toUpperCase();
-  if (s === "BUY" || s === "SELL") return s;
-  return "HOLD";
-}
-
-function normalizeGrade(raw: unknown): TradeGrade | null {
-  if (typeof raw !== "string") return null;
-  const v = raw.toUpperCase().trim();
-  if (v === "A+" || v === "A" || v === "B" || v === "C") return v as TradeGrade;
-  return null;
-}
-
-type ModelMeta = Pick<ExternalModelResult, "entryQuality" | "tradeGrade" | "positionSize">;
-
-/**
- * Tag reasoning with MIA's grade/quality/size, and reject grade-C trades by
- * forcing HOLD. Returns the (possibly rewritten) signal + reasoning, plus the
- * size multiplier (0-1) to apply to BUY quantity. When `meta` is null
- * (built-in fallback in use), nothing changes and multiplier is 1.
- */
-function applyMiaGrade(
-  signal: "BUY" | "SELL" | "HOLD",
-  reasoning: string[],
-  meta: ModelMeta | null,
-): { signal: "BUY" | "SELL" | "HOLD"; reasoning: string[]; sizeMult: number } {
-  if (!meta) return { signal, reasoning, sizeMult: 1 };
-  const tags: string[] = [];
-  if (meta.tradeGrade) tags.push(`grade ${meta.tradeGrade}`);
-  if (meta.entryQuality !== null) tags.push(`EQ ${(meta.entryQuality * 100).toFixed(0)}%`);
-  if (meta.positionSize !== null) tags.push(`size ${(meta.positionSize * 100).toFixed(0)}%`);
-  const tagged = tags.length > 0 ? [`[MIA: ${tags.join(", ")}]`, ...reasoning] : reasoning;
-  if (meta.tradeGrade === "C") {
-    return {
-      signal: "HOLD",
-      reasoning: ["[Grade C — trade rejected by MIA]", ...tagged],
-      sizeMult: 0,
-    };
-  }
-  const sizeMult = meta.positionSize !== null ? meta.positionSize : 1;
-  return { signal, reasoning: tagged, sizeMult };
-}
 
 type RiskTolerance = "low" | "medium" | "high";
 
@@ -124,44 +68,6 @@ async function resolveRiskTolerance(
   const mult = tolerance === "low" ? 0.5 : tolerance === "high" ? 1.25 : 1.0;
   const note = `[Auto risk → ${tolerance} (last ${samples}: ${wins}W/${losses}L, PnL ${totalPnl >= 0 ? "+" : ""}${totalPnl.toFixed(2)} → size ×${mult})]`;
   return { tolerance, sizeMult: mult, note };
-}
-
-async function callExternalModel(
-  url: string,
-  symbol: string,
-  price: number,
-  indicators: ReturnType<typeof getLatestIndicators>
-): Promise<ExternalModelResult | null> {
-  try {
-    const response = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ symbol, price, indicators }),
-      signal: AbortSignal.timeout(10000),
-    });
-    if (!response.ok) return null;
-    const data = await response.json() as {
-      signal?: string;
-      confidence?: number;
-      reasoning?: string | string[];
-      entryQuality?: number;
-      tradeGrade?: string;
-      positionSize?: number;
-    };
-    const signal = normalizeSignal(data.signal);
-    const confidence = typeof data.confidence === "number" ? clamp01(data.confidence) : 0.5;
-    const reasoning = Array.isArray(data.reasoning)
-      ? data.reasoning
-      : typeof data.reasoning === "string"
-      ? [data.reasoning]
-      : [`External model returned signal: ${signal}`];
-    const entryQuality = typeof data.entryQuality === "number" ? clamp01(data.entryQuality) : null;
-    const tradeGrade = normalizeGrade(data.tradeGrade);
-    const positionSize = typeof data.positionSize === "number" ? clamp01(data.positionSize) : null;
-    return { signal, confidence, reasoning, entryQuality, tradeGrade, positionSize };
-  } catch {
-    return null;
-  }
 }
 
 // GET /api/trading/signal

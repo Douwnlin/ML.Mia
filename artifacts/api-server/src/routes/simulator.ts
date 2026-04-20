@@ -11,6 +11,8 @@ import {
   getCurrentPrice,
 } from "../lib/trading-engine.js";
 import { detectRegime, pickStrategyForContext, applyMemoryToSignal, recordOutcome } from "../lib/self-learning.js";
+import { callExternalModel, applyMiaGrade, type ModelMeta } from "../lib/external-model.js";
+import { adaptiveTpSlForGrade } from "../lib/adaptive-tp-sl.js";
 import { calcSharpeRatio } from "../lib/sharpe.js";
 import { getUsdToGbpRate, gbpToUsd, gbpToUsdSync, warmFxCache } from "../lib/fx.js";
 
@@ -203,10 +205,31 @@ router.post("/run", async (req, res) => {
     strategy = r.strategy; autoNote = r.autoNote;
   }
 
-  const baseSig = generateTradingSignal(symbol, strategy, indicators, price);
-  const adj = await applyMemoryToSignal(baseSig, strategy, symbol, regime, "paper");
-  let signal = adj.signal;
-  const confidence = adj.confidence;
+  let signal: "BUY" | "SELL" | "HOLD";
+  let confidence: number;
+  let preMemReasoning: string[];
+  let modelMeta: ModelMeta | null = null;
+  const externalModelUrl = config?.externalModelUrl;
+  if (externalModelUrl) {
+    const result = await callExternalModel(externalModelUrl, symbol, price, indicators);
+    if (result) {
+      ({ signal, confidence, reasoning: preMemReasoning } = result);
+      modelMeta = { entryQuality: result.entryQuality, tradeGrade: result.tradeGrade, positionSize: result.positionSize };
+      preMemReasoning = [`[External Model] ${preMemReasoning[0]}`, ...preMemReasoning.slice(1)];
+    } else {
+      const fb = generateTradingSignal(symbol, strategy, indicators, price);
+      signal = fb.signal; confidence = fb.confidence;
+      preMemReasoning = ["[External Model unavailable — using built-in fallback]", ...fb.reasoning];
+    }
+  } else {
+    const baseSig = generateTradingSignal(symbol, strategy, indicators, price);
+    signal = baseSig.signal; confidence = baseSig.confidence; preMemReasoning = baseSig.reasoning;
+  }
+  const graded = applyMiaGrade(signal, preMemReasoning, modelMeta);
+  signal = graded.signal;
+  const sizeMult = graded.sizeMult;
+  const adj = await applyMemoryToSignal({ signal, confidence, reasoning: graded.reasoning }, strategy, symbol, regime, "paper");
+  signal = adj.signal;
   let reasoning = [`[regime: ${regime}]`, ...adj.reasoning];
   if (autoNote) reasoning = [autoNote, ...reasoning];
   if (signal === "SELL") {
@@ -224,9 +247,13 @@ router.post("/run", async (req, res) => {
   const cappedBudget = tradeBudget !== null
     ? Math.min(tradeBudget, perSymbolBudget)
     : perSymbolBudget;
-  const autoQty = cappedBudget > 0
+  const baseAutoQty = cappedBudget > 0
     ? Math.round((cappedBudget / price) * 1e6) / 1e6
     : Math.round(((maxPos * confidence) / price) * 1e6) / 1e6;
+  const autoQty = Math.round(baseAutoQty * sizeMult * 1e6) / 1e6;
+  if (modelMeta?.positionSize !== null && modelMeta?.positionSize !== undefined && sizeMult > 0 && sizeMult < 1) {
+    reasoning = [`[MIA sized to ${(sizeMult * 100).toFixed(0)}% of per-symbol budget]`, ...reasoning];
+  }
   let quantity = reqQty ?? Math.max(0.000001, autoQty);
 
   let pnl: number | null = null;
@@ -271,7 +298,16 @@ router.post("/run", async (req, res) => {
           await db.update(positionsTable).set({ quantity: totalQty, avgCost })
             .where(and(eq(positionsTable.symbol, symbol), eq(positionsTable.mode, "paper")));
         } else {
-          await db.insert(positionsTable).values({ symbol, quantity: finalQty, avgCost: price, mode: "paper" });
+          const adapt = config?.adaptiveTpSl ? adaptiveTpSlForGrade(modelMeta?.tradeGrade) : null;
+          if (adapt) {
+            reasoning = [`[Adaptive TP/SL → grade ${adapt.label}: TP ${adapt.tpPercent}% / SL ${adapt.slPercent}%]`, ...reasoning];
+          }
+          await db.insert(positionsTable).values({
+            symbol, quantity: finalQty, avgCost: price, mode: "paper",
+            tpPercentOverride: adapt?.tpPercent ?? null,
+            slPercentOverride: adapt?.slPercent ?? null,
+            tradeGrade: modelMeta?.tradeGrade ?? null,
+          });
         }
         quantity = finalQty;
       }
@@ -421,10 +457,31 @@ router.post("/run-all", async (req, res) => {
       strategy = globalFallbackStrategy;
     }
 
-    const baseSig = generateTradingSignal(symbol, strategy, indicators, price);
-    const adj = await applyMemoryToSignal(baseSig, strategy, symbol, regime, "paper");
-    let signal = adj.signal;
-    const confidence = adj.confidence;
+    let signal: "BUY" | "SELL" | "HOLD";
+    let confidence: number;
+    let preMemReasoning: string[];
+    let modelMeta: ModelMeta | null = null;
+    const externalModelUrl = config?.externalModelUrl;
+    if (externalModelUrl) {
+      const result = await callExternalModel(externalModelUrl, symbol, price, indicators);
+      if (result) {
+        ({ signal, confidence, reasoning: preMemReasoning } = result);
+        modelMeta = { entryQuality: result.entryQuality, tradeGrade: result.tradeGrade, positionSize: result.positionSize };
+        preMemReasoning = [`[External Model] ${preMemReasoning[0]}`, ...preMemReasoning.slice(1)];
+      } else {
+        const fb = generateTradingSignal(symbol, strategy, indicators, price);
+        signal = fb.signal; confidence = fb.confidence;
+        preMemReasoning = ["[External Model unavailable — using built-in fallback]", ...fb.reasoning];
+      }
+    } else {
+      const baseSig = generateTradingSignal(symbol, strategy, indicators, price);
+      signal = baseSig.signal; confidence = baseSig.confidence; preMemReasoning = baseSig.reasoning;
+    }
+    const graded = applyMiaGrade(signal, preMemReasoning, modelMeta);
+    signal = graded.signal;
+    const sizeMult = graded.sizeMult;
+    const adj = await applyMemoryToSignal({ signal, confidence, reasoning: graded.reasoning }, strategy, symbol, regime, "paper");
+    signal = adj.signal;
     let reasoning: string[] = [`[regime: ${regime}]`, ...adj.reasoning];
     if (perSymbolNote) reasoning = [perSymbolNote, ...reasoning];
     else if (globalAutoNote) reasoning = [globalAutoNote, ...reasoning];
@@ -436,11 +493,15 @@ router.post("/run-all", async (req, res) => {
     const baseBudget = await computeTradeBudget("paper", config);
     const evenSplit = symbols.length > 0 ? symbols.length : 1;
     const tradeBudget = baseBudget !== null ? baseBudget / evenSplit : null;
-    const autoQty = tradeBudget !== null
+    const baseAutoQty = tradeBudget !== null
       ? Math.round((tradeBudget / price) * 1e6) / 1e6
       : Math.round(((maxPos * confidence) / evenSplit / price) * 1e6) / 1e6;
+    const autoQty = Math.round(baseAutoQty * sizeMult * 1e6) / 1e6;
     if (tradeBudget !== null && symbols.length > 1) {
       reasoning = [`[Even split: budget ÷ ${symbols.length} symbols]`, ...reasoning];
+    }
+    if (modelMeta?.positionSize !== null && modelMeta?.positionSize !== undefined && sizeMult > 0 && sizeMult < 1) {
+      reasoning = [`[MIA sized to ${(sizeMult * 100).toFixed(0)}% of per-symbol budget]`, ...reasoning];
     }
     let quantity = Math.max(0.000001, autoQty);
 
@@ -493,7 +554,16 @@ router.post("/run-all", async (req, res) => {
               await db.update(positionsTable).set({ quantity: totalQty, avgCost })
                 .where(and(eq(positionsTable.symbol, symbol), eq(positionsTable.mode, "paper")));
             } else {
-              await db.insert(positionsTable).values({ symbol, quantity: cappedQty, avgCost: price, mode: "paper" });
+              const adapt = config?.adaptiveTpSl ? adaptiveTpSlForGrade(modelMeta?.tradeGrade) : null;
+              if (adapt) {
+                reasoning = [`[Adaptive TP/SL → grade ${adapt.label}: TP ${adapt.tpPercent}% / SL ${adapt.slPercent}%]`, ...reasoning];
+              }
+              await db.insert(positionsTable).values({
+                symbol, quantity: cappedQty, avgCost: price, mode: "paper",
+                tpPercentOverride: adapt?.tpPercent ?? null,
+                slPercentOverride: adapt?.slPercent ?? null,
+                tradeGrade: modelMeta?.tradeGrade ?? null,
+              });
             }
           }
         }
