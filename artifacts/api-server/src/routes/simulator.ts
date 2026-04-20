@@ -4,6 +4,7 @@ import { agentConfigTable, tradesTable, positionsTable, securedEarningsTable } f
 import { eq, desc, and } from "drizzle-orm";
 import { resolveStrategy } from "../lib/strategy-picker.js";
 import { computeTradeBudget, getSymbolBuyHeadroomUsd, getPerSymbolBudget } from "../lib/trade-budget.js";
+import { startGracefulShutdown, getShutdownState } from "../lib/graceful-shutdown.js";
 import {
   getLatestIndicators,
   generateTradingSignal,
@@ -289,6 +290,17 @@ router.post("/run", async (req, res) => {
     timestamp: trade.timestamp.toISOString(),
     pnl: trade.pnl ?? null,
   });
+});
+
+// POST /api/simulator/stop  (graceful simulator shutdown — closes all open paper positions)
+router.post("/stop", async (_req, res) => {
+  const result = startGracefulShutdown("paper");
+  return res.json({ ...result, state: getShutdownState("paper") });
+});
+
+// GET /api/simulator/stop/status
+router.get("/stop/status", async (_req, res) => {
+  return res.json(getShutdownState("paper"));
 });
 
 // POST /api/simulator/run-all  (run paper agent on all selected symbols)

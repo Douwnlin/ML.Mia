@@ -1,0 +1,213 @@
+import { db, agentConfigTable, positionsTable, tradesTable, securedEarningsTable } from "@workspace/db";
+import { and, eq } from "drizzle-orm";
+import { getCurrentPrice, getLatestIndicators } from "./trading-engine.js";
+import { detectRegime, recordOutcome } from "./self-learning.js";
+import { logger } from "./logger.js";
+
+const TP_WAIT_MS = 2 * 60 * 1000;
+const EXIT_WINDOW_MS = 60 * 1000;
+const POLL_MS = 2000;
+const BEST_TOLERANCE_PCT = 0.05;
+
+type Mode = "live" | "paper";
+
+interface ShutdownState {
+  inProgress: boolean;
+  startedAt: number | null;
+  phase: "idle" | "waiting-tp" | "exit-window" | "force-close" | "complete";
+  symbolsRemaining: number;
+  closedSymbols: string[];
+}
+
+const state: Record<Mode, ShutdownState> = {
+  live: { inProgress: false, startedAt: null, phase: "idle", symbolsRemaining: 0, closedSymbols: [] },
+  paper: { inProgress: false, startedAt: null, phase: "idle", symbolsRemaining: 0, closedSymbols: [] },
+};
+
+export function getShutdownState(mode: Mode): ShutdownState {
+  return { ...state[mode] };
+}
+
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+async function closePosition(
+  mode: Mode,
+  pos: typeof positionsTable.$inferSelect,
+  price: number,
+  strategy: string,
+  reason: string,
+) {
+  const pnl = Math.round((price - pos.avgCost) * pos.quantity * 100) / 100;
+  await db.delete(positionsTable).where(and(eq(positionsTable.symbol, pos.symbol), eq(positionsTable.mode, mode)));
+
+  const tagged = mode === "paper" ? "[PAPER] " + reason : reason;
+  const [trade] = await db
+    .insert(tradesTable)
+    .values({
+      symbol: pos.symbol,
+      action: "SELL",
+      quantity: pos.quantity,
+      price,
+      confidence: 1,
+      pnl,
+      strategy,
+      reasoning: tagged,
+      mode,
+    })
+    .returning();
+
+  if (pnl > 0 && trade) {
+    await db.insert(securedEarningsTable).values({
+      mode,
+      amount: pnl,
+      symbol: pos.symbol,
+      source: "graceful-shutdown",
+      tradeId: trade.id,
+    });
+  }
+
+  try {
+    const ind = getLatestIndicators(pos.symbol);
+    const regime = detectRegime(ind, price);
+    const holdSeconds = Math.max(0, Math.floor((Date.now() - new Date(pos.openedAt).getTime()) / 1000));
+    await recordOutcome({
+      symbol: pos.symbol,
+      strategy,
+      mode,
+      entryPrice: pos.avgCost,
+      exitPrice: price,
+      quantity: pos.quantity,
+      pnl,
+      regime,
+      indicators: ind,
+      holdSeconds,
+    });
+  } catch (e) {
+    logger.warn({ err: e }, "recordOutcome failed in graceful shutdown");
+  }
+
+  state[mode].closedSymbols.push(pos.symbol);
+  logger.info({ mode, symbol: pos.symbol, pnl, reason }, "Graceful shutdown closed position");
+}
+
+async function listOpen(mode: Mode) {
+  const positions = await db.select().from(positionsTable).where(eq(positionsTable.mode, mode));
+  return positions.filter((p) => p.avgCost > 0 && p.quantity > 0);
+}
+
+async function runShutdown(mode: Mode) {
+  const configs = await db.select().from(agentConfigTable).limit(1);
+  const config = configs[0];
+  const tpPct = config?.takeProfitPercent ?? null;
+  const strategy = config?.strategy || "momentum";
+
+  // Phase 1: wait up to 2 minutes for take-profit on each position
+  state[mode].phase = "waiting-tp";
+  const phase1End = Date.now() + TP_WAIT_MS;
+  while (Date.now() < phase1End) {
+    const positions = await listOpen(mode);
+    state[mode].symbolsRemaining = positions.length;
+    if (positions.length === 0) {
+      state[mode].phase = "complete";
+      return;
+    }
+    if (tpPct !== null) {
+      for (const pos of positions) {
+        const price = getCurrentPrice(pos.symbol);
+        const pnlPct = ((price - pos.avgCost) / pos.avgCost) * 100;
+        if (pnlPct >= tpPct) {
+          await closePosition(
+            mode,
+            pos,
+            price,
+            strategy,
+            `Graceful shutdown TP-close: PnL ${pnlPct.toFixed(2)}% ≥ target ${tpPct}%`,
+          );
+        }
+      }
+    }
+    await sleep(POLL_MS);
+  }
+
+  // Phase 2: 1-minute exit window — sell at the best (closest-to-zero) price seen
+  state[mode].phase = "exit-window";
+  const bestPnlPct = new Map<string, number>();
+  {
+    const positions = await listOpen(mode);
+    for (const pos of positions) {
+      const price = getCurrentPrice(pos.symbol);
+      bestPnlPct.set(pos.symbol, ((price - pos.avgCost) / pos.avgCost) * 100);
+    }
+    state[mode].symbolsRemaining = positions.length;
+  }
+
+  const phase2End = Date.now() + EXIT_WINDOW_MS;
+  while (Date.now() < phase2End) {
+    const remaining = await listOpen(mode);
+    state[mode].symbolsRemaining = remaining.length;
+    if (remaining.length === 0) {
+      state[mode].phase = "complete";
+      return;
+    }
+    for (const pos of remaining) {
+      const price = getCurrentPrice(pos.symbol);
+      const pnlPct = ((price - pos.avgCost) / pos.avgCost) * 100;
+      const prev = bestPnlPct.get(pos.symbol) ?? pnlPct;
+      const best = Math.max(prev, pnlPct);
+      bestPnlPct.set(pos.symbol, best);
+      if (pnlPct >= best - BEST_TOLERANCE_PCT) {
+        await closePosition(
+          mode,
+          pos,
+          price,
+          strategy,
+          `Graceful shutdown exit-window close at best price: PnL ${pnlPct.toFixed(2)}% (window best ${best.toFixed(2)}%)`,
+        );
+      }
+    }
+    await sleep(POLL_MS);
+  }
+
+  // Phase 3: force-close anything still open at market
+  state[mode].phase = "force-close";
+  const stillOpen = await listOpen(mode);
+  state[mode].symbolsRemaining = stillOpen.length;
+  for (const pos of stillOpen) {
+    const price = getCurrentPrice(pos.symbol);
+    const pnlPct = ((price - pos.avgCost) / pos.avgCost) * 100;
+    await closePosition(
+      mode,
+      pos,
+      price,
+      strategy,
+      `Graceful shutdown forced market close after exit window: PnL ${pnlPct.toFixed(2)}%`,
+    );
+  }
+  state[mode].symbolsRemaining = 0;
+  state[mode].phase = "complete";
+}
+
+export function startGracefulShutdown(mode: Mode): { started: boolean; alreadyRunning: boolean } {
+  if (state[mode].inProgress) {
+    return { started: false, alreadyRunning: true };
+  }
+  state[mode] = {
+    inProgress: true,
+    startedAt: Date.now(),
+    phase: "waiting-tp",
+    symbolsRemaining: 0,
+    closedSymbols: [],
+  };
+  // Fire-and-forget; results are observable via getShutdownState and trade history
+  void (async () => {
+    try {
+      await runShutdown(mode);
+    } catch (err) {
+      logger.error({ err, mode }, "Graceful shutdown failed");
+    } finally {
+      state[mode].inProgress = false;
+      if (state[mode].phase !== "complete") state[mode].phase = "complete";
+    }
+  })();
+  return { started: true, alreadyRunning: false };
+}

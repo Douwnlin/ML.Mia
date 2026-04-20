@@ -11,6 +11,7 @@ import { eq, desc, sql, and } from "drizzle-orm";
 import { resolveStrategy } from "../lib/strategy-picker.js";
 import { detectRegime, pickStrategyForContext, applyMemoryToSignal, recordOutcome } from "../lib/self-learning.js";
 import { computeTradeBudget, getSymbolBuyHeadroomUsd, getPerSymbolBudget } from "../lib/trade-budget.js";
+import { startGracefulShutdown, getShutdownState } from "../lib/graceful-shutdown.js";
 import {
   generateCandles,
   getLatestIndicators,
@@ -236,6 +237,17 @@ router.post("/run", async (req, res) => {
     timestamp: trade.timestamp.toISOString(),
     pnl: trade.pnl ?? null,
   });
+});
+
+// POST /api/trading/stop  (graceful agent shutdown — closes all open live positions)
+router.post("/stop", async (_req, res) => {
+  const result = startGracefulShutdown("live");
+  return res.json({ ...result, state: getShutdownState("live") });
+});
+
+// GET /api/trading/stop/status
+router.get("/stop/status", async (_req, res) => {
+  return res.json(getShutdownState("live"));
 });
 
 // POST /api/trading/run-all  (run live agent on all selected symbols)

@@ -163,33 +163,58 @@ export function AgentRunnerProvider({ children }: { children: ReactNode }) {
   fireLiveRef.current = fireLive;
   firePaperRef.current = firePaper;
 
+  const API_BASE = `${import.meta.env.BASE_URL}api`;
+
+  const triggerGracefulStop = useCallback(
+    async (mode: Mode) => {
+      try {
+        const path = mode === "live" ? "trading/stop" : "simulator/stop";
+        await fetch(`${API_BASE}/${path}`, { method: "POST" });
+        pushActivity({
+          mode,
+          title: `${mode === "live" ? "Live" : "Paper"} Agent stopping — closing positions`,
+          description:
+            "Waiting up to 2 min for take-profit; then a 1-min exit window selling at the closest-to-zero loss. Forced market close after that.",
+        });
+      } catch {
+        pushActivity({
+          mode,
+          title: "Graceful stop failed to start",
+          description: "Could not reach the API. Positions remain open.",
+          variant: "destructive",
+        });
+      }
+    },
+    [API_BASE, pushActivity],
+  );
+
   const toggleLive = useCallback(() => {
     if (liveTimer.current) {
       clearInterval(liveTimer.current);
       liveTimer.current = null;
       setLiveRunning(false);
-      pushActivity({ mode: "live", title: "Live Agent stopped", description: "The trading agent is no longer running." });
+      void triggerGracefulStop("live");
       return;
     }
     setLiveRunning(true);
     pushActivity({ mode: "live", title: "Live Agent started", description: `Trading every ${Math.round(intervalMs / 1000)}s.` });
     fireLiveRef.current();
     liveTimer.current = setInterval(() => fireLiveRef.current(), intervalMs);
-  }, [intervalMs, pushActivity]);
+  }, [intervalMs, pushActivity, triggerGracefulStop]);
 
   const togglePaper = useCallback(() => {
     if (paperTimer.current) {
       clearInterval(paperTimer.current);
       paperTimer.current = null;
       setPaperRunning(false);
-      pushActivity({ mode: "paper", title: "Paper Agent stopped", description: "The simulator agent is no longer running." });
+      void triggerGracefulStop("paper");
       return;
     }
     setPaperRunning(true);
     pushActivity({ mode: "paper", title: "Paper Agent started", description: `Trading every ${Math.round(intervalMs / 1000)}s.` });
     firePaperRef.current();
     paperTimer.current = setInterval(() => firePaperRef.current(), intervalMs);
-  }, [intervalMs, pushActivity]);
+  }, [intervalMs, pushActivity, triggerGracefulStop]);
 
   // Re-arm intervals if executionTiming changes mid-run
   useEffect(() => {
