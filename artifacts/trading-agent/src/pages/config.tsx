@@ -192,12 +192,12 @@ export default function Config() {
               <div className="space-y-4">
                 <div className="flex justify-between">
                   <Label>Take Profit</Label>
-                  <span className="text-sm font-mono text-muted-foreground">{formData.takeProfitPercent}%</span>
+                  <span className="text-sm font-mono text-muted-foreground">{formData.takeProfitPercent.toFixed(1)}%</span>
                 </div>
                 <Slider 
                   value={[formData.takeProfitPercent]} 
-                  min={1} max={50} step={1}
-                  onValueChange={([v]) => setFormData({ ...formData, takeProfitPercent: v })}
+                  min={0.1} max={50} step={0.1}
+                  onValueChange={([v]) => setFormData({ ...formData, takeProfitPercent: Math.round(v * 10) / 10 })}
                 />
               </div>
             </div>
