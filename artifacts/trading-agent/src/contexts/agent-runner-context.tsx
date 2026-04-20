@@ -56,6 +56,8 @@ interface CtxShape {
   paper: RunnerState;
   activity: AgentActivityEntry[];
   clearActivity: () => void;
+  agentStartedAt: number | null;
+  agentLastDurationMs: number;
 }
 
 const MAX_ACTIVITY = 20;
@@ -76,6 +78,20 @@ export function AgentRunnerProvider({ children }: { children: ReactNode }) {
   const [liveLastRun, setLiveLastRun] = useState<number | null>(null);
   const [paperLastRun, setPaperLastRun] = useState<number | null>(null);
   const [activity, setActivity] = useState<AgentActivityEntry[]>([]);
+  const [agentStartedAt, setAgentStartedAt] = useState<number | null>(null);
+  const [agentLastDurationMs, setAgentLastDurationMs] = useState<number>(0);
+
+  // Track aggregated agent uptime: clock starts when either mode begins, stops
+  // (and freezes its last duration) when both modes are idle.
+  useEffect(() => {
+    const anyRunning = liveRunning || paperRunning;
+    if (anyRunning && agentStartedAt === null) {
+      setAgentStartedAt(Date.now());
+    } else if (!anyRunning && agentStartedAt !== null) {
+      setAgentLastDurationMs(Date.now() - agentStartedAt);
+      setAgentStartedAt(null);
+    }
+  }, [liveRunning, paperRunning, agentStartedAt]);
 
   const pushActivity = useCallback((entry: Omit<AgentActivityEntry, "id" | "at">) => {
     setActivity((prev) => {
@@ -311,6 +327,8 @@ export function AgentRunnerProvider({ children }: { children: ReactNode }) {
     paper: { isRunning: paperRunning, intervalMs, lastRunAt: paperLastRun, toggle: togglePaper },
     activity,
     clearActivity,
+    agentStartedAt,
+    agentLastDurationMs,
   };
 
   return <AgentRunnerContext.Provider value={value}>{children}</AgentRunnerContext.Provider>;
@@ -326,4 +344,10 @@ export function useAgentActivity(): { activity: AgentActivityEntry[]; clear: () 
   const ctx = useContext(AgentRunnerContext);
   if (!ctx) throw new Error("useAgentActivity must be used inside AgentRunnerProvider");
   return { activity: ctx.activity, clear: ctx.clearActivity };
+}
+
+export function useAgentUptime(): { startedAt: number | null; lastDurationMs: number } {
+  const ctx = useContext(AgentRunnerContext);
+  if (!ctx) throw new Error("useAgentUptime must be used inside AgentRunnerProvider");
+  return { startedAt: ctx.agentStartedAt, lastDurationMs: ctx.agentLastDurationMs };
 }

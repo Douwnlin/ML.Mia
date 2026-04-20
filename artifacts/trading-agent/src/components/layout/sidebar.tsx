@@ -4,6 +4,7 @@ import { Activity, LayoutDashboard, LineChart, Settings, FlaskConical, Brain } f
 import { cn } from "@/lib/utils";
 import { CurrencyPicker } from "@/components/currency-picker";
 import { AgentActivityPanel } from "@/components/layout/agent-activity-panel";
+import { useAgentUptime } from "@/contexts/agent-runner-context";
 
 function fmtUptime(ms: number): string {
   const totalMin = Math.max(0, Math.floor(ms / 60000));
@@ -15,32 +16,32 @@ function fmtUptime(ms: number): string {
 }
 
 function SystemUptime() {
-  const [startedAt, setStartedAt] = useState<number | null>(null);
+  const { startedAt, lastDurationMs } = useAgentUptime();
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
-    let cancelled = false;
-    const API = `${import.meta.env.BASE_URL}api/system/uptime`;
-    async function poll() {
-      try {
-        const r = await fetch(API);
-        if (!r.ok) return;
-        const j = (await r.json()) as { startedAt: number };
-        if (!cancelled) setStartedAt(j.startedAt);
-      } catch { /* ignore */ }
-    }
-    poll();
+    if (startedAt === null) return;
     const tick = setInterval(() => setNow(Date.now()), 1000);
-    const repoll = setInterval(poll, 30_000);
-    return () => { cancelled = true; clearInterval(tick); clearInterval(repoll); };
-  }, []);
+    return () => clearInterval(tick);
+  }, [startedAt]);
 
-  const uptimeMs = startedAt !== null ? now - startedAt : 0;
+  const running = startedAt !== null;
+  const uptimeMs = running ? now - startedAt : lastDurationMs;
   return (
     <div className="flex items-center justify-start text-xs">
-      <div className="flex items-center gap-1.5 text-emerald-500 font-mono tabular-nums">
-        <div className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-        <span>{startedAt !== null ? fmtUptime(uptimeMs) : "—"}</span>
+      <div
+        className={cn(
+          "flex items-center gap-1.5 font-mono tabular-nums",
+          running ? "text-emerald-500" : "text-muted-foreground",
+        )}
+      >
+        <div
+          className={cn(
+            "w-2 h-2 rounded-full",
+            running ? "bg-emerald-500 animate-pulse" : "bg-muted-foreground/50",
+          )}
+        />
+        <span>{fmtUptime(uptimeMs)}</span>
       </div>
     </div>
   );
