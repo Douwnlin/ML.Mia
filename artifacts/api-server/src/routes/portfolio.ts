@@ -143,50 +143,66 @@ router.get("/performance", async (req, res) => {
     startingCapital = (await gbpToUsd(PAPER_INITIAL_GBP)) + adjustment;
   }
 
-  // Group cumulative realized PnL (closed-trade pnl) by day.
-  const dayPnl = new Map<string, number>();
+  // Bucket cumulative realized PnL by minute. Each map key is an ISO
+  // timestamp truncated to the minute.
+  const minutePnl = new Map<string, number>();
   for (const t of trades) {
     if (t.pnl == null) continue;
-    const day = new Date(t.timestamp).toISOString().slice(0, 10);
-    dayPnl.set(day, (dayPnl.get(day) ?? 0) + t.pnl);
+    const key = new Date(t.timestamp).toISOString().slice(0, 16); // YYYY-MM-DDTHH:MM
+    minutePnl.set(key, (minutePnl.get(key) ?? 0) + t.pnl);
   }
 
-  // Build a continuous date series from the first trade (or today) to today.
-  const today = new Date();
-  today.setUTCHours(0, 0, 0, 0);
-  const firstTradeDate = trades[0]?.timestamp ? new Date(trades[0].timestamp) : today;
-  firstTradeDate.setUTCHours(0, 0, 0, 0);
+  const now = new Date();
+  const nowMinute = new Date(now);
+  nowMinute.setUTCSeconds(0, 0);
+  const firstTradeTs = trades[0]?.timestamp ? new Date(trades[0].timestamp) : nowMinute;
+  const firstMinute = new Date(firstTradeTs);
+  firstMinute.setUTCSeconds(0, 0);
+
+  // Cap the rendered window so we never produce an unbounded series.
+  const MAX_MINUTES = 24 * 60; // last 24h
+  const windowStart = new Date(Math.max(
+    firstMinute.getTime(),
+    nowMinute.getTime() - MAX_MINUTES * 60_000,
+  ));
+
+  // Replay realized PnL from the very first trade so the curve starts at the
+  // correct cumulative value at `windowStart`.
+  let cumPnl = 0;
+  for (const t of trades) {
+    if (t.pnl == null) continue;
+    if (new Date(t.timestamp).getTime() < windowStart.getTime()) cumPnl += t.pnl;
+  }
 
   const series: { date: string; portfolioValue: number; benchmarkValue: number; dailyReturn: number }[] = [];
-  let cumPnl = 0;
-  let prevValue = startingCapital;
-  for (let d = new Date(firstTradeDate); d.getTime() <= today.getTime(); d.setUTCDate(d.getUTCDate() + 1)) {
-    const key = d.toISOString().slice(0, 10);
-    cumPnl += dayPnl.get(key) ?? 0;
+  let prevValue = startingCapital + cumPnl;
+
+  for (let t = new Date(windowStart); t.getTime() <= nowMinute.getTime(); t.setUTCMinutes(t.getUTCMinutes() + 1)) {
+    const key = t.toISOString().slice(0, 16);
+    cumPnl += minutePnl.get(key) ?? 0;
     let value = startingCapital + cumPnl;
-    // On the latest day, also include unrealized PnL on open positions so the
-    // curve's endpoint matches the overview's totalValue.
-    if (d.getTime() === today.getTime()) {
+    // On the latest minute add current unrealized PnL so the endpoint matches
+    // the overview's live totalValue.
+    if (t.getTime() === nowMinute.getTime()) {
       let unrealized = 0;
       for (const pos of positions) {
         unrealized += (getCurrentPrice(pos.symbol) - pos.avgCost) * pos.quantity;
       }
       value += unrealized;
     }
-    const dailyReturn = prevValue > 0 ? ((value - prevValue) / prevValue) * 100 : 0;
+    const ret = prevValue > 0 ? ((value - prevValue) / prevValue) * 100 : 0;
     series.push({
-      date: key,
+      date: t.toISOString(),
       portfolioValue: Math.round(value * 100) / 100,
       benchmarkValue: Math.round(startingCapital * 100) / 100,
-      dailyReturn: Math.round(dailyReturn * 10000) / 10000,
+      dailyReturn: Math.round(ret * 10000) / 10000,
     });
     prevValue = value;
   }
 
-  // Always return at least one point so the chart can render.
   if (series.length === 0) {
     series.push({
-      date: today.toISOString().slice(0, 10),
+      date: nowMinute.toISOString(),
       portfolioValue: Math.round(startingCapital * 100) / 100,
       benchmarkValue: Math.round(startingCapital * 100) / 100,
       dailyReturn: 0,

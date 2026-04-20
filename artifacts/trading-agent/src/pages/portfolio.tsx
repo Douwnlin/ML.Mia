@@ -29,7 +29,7 @@ export default function Portfolio() {
       if (!res.ok) throw new Error("Failed to load equity curve");
       return res.json();
     },
-    refetchInterval: 30_000,
+    refetchInterval: 60_000,
   });
   const { data: trades, isLoading: tradesLoading } = useGetTradeHistory({ limit: 100, mode: "all" });
 
@@ -56,7 +56,12 @@ export default function Portfolio() {
                 <ResponsiveContainer width="100%" height="100%">
                   <AreaChart data={performance}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#333" vertical={false} />
-                    <XAxis dataKey="date" stroke="#888" tickFormatter={(val) => val.split('T')[0]} minTickGap={30} />
+                    <XAxis
+                      dataKey="date"
+                      stroke="#888"
+                      tickFormatter={(val) => format(new Date(val), "HH:mm")}
+                      minTickGap={40}
+                    />
                     <YAxis stroke="#888" domain={['auto', 'auto']} tickFormatter={(val) => formatCurrency(val, { compact: true, decimals: 0 })} />
                     <RechartsTooltip 
                       contentStyle={{ backgroundColor: '#111', border: '1px solid #333', borderRadius: '6px' }}
