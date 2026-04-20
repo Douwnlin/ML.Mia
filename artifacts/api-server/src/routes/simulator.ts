@@ -3,7 +3,7 @@ import { db } from "@workspace/db";
 import { agentConfigTable, tradesTable, positionsTable, securedEarningsTable } from "@workspace/db";
 import { eq, desc, and } from "drizzle-orm";
 import { resolveStrategy } from "../lib/strategy-picker.js";
-import { computeTradeBudget } from "../lib/trade-budget.js";
+import { computeTradeBudget, getSymbolBuyHeadroomUsd, getPerSymbolBudget } from "../lib/trade-budget.js";
 import {
   getLatestIndicators,
   generateTradingSignal,
@@ -192,10 +192,17 @@ router.post("/run", async (req, res) => {
     signal = "HOLD";
   }
 
+  const selectedAll = (config?.selectedSymbols as string[] | undefined) ?? [];
+  const numSymbols = selectedAll.length || 1;
+  const perSymbolBudget = await getPerSymbolBudget("paper", numSymbols);
   const maxPos = config?.maxPositionSize || 10000;
   const tradeBudget = await computeTradeBudget("paper", config);
-  const autoQty = tradeBudget !== null
-    ? Math.round((tradeBudget / price) * 1e6) / 1e6
+  // Per-symbol equal-weight cap is the hard ceiling regardless of % sizing.
+  const cappedBudget = tradeBudget !== null
+    ? Math.min(tradeBudget, perSymbolBudget)
+    : perSymbolBudget;
+  const autoQty = cappedBudget > 0
+    ? Math.round((cappedBudget / price) * 1e6) / 1e6
     : Math.round(((maxPos * confidence) / price) * 1e6) / 1e6;
   let quantity = reqQty ?? Math.max(0.000001, autoQty);
 
@@ -216,11 +223,15 @@ router.post("/run", async (req, res) => {
     }
   } else if (signal === "BUY") {
     const cash = await getAvailablePaperCash();
+    const headroomUsd = await getSymbolBuyHeadroomUsd("paper", symbol, numSymbols);
     if (cash <= 0.01) {
       effectiveSignal = "HOLD";
       reasoning = [`Insufficient paper cash ($${cash.toFixed(2)}) — cannot BUY without going negative`, ...reasoning];
+    } else if (headroomUsd <= 0.01) {
+      effectiveSignal = "HOLD";
+      reasoning = [`[Equal-weight cap reached for ${symbol}: position already at its 1/${numSymbols} share of book]`, ...reasoning];
     } else {
-      const maxAffordableQty = Math.floor((cash / price) * 1e6) / 1e6;
+      const maxAffordableQty = Math.floor((Math.min(cash, headroomUsd) / price) * 1e6) / 1e6;
       if (maxAffordableQty < quantity) {
         reasoning = [`Trimmed BUY qty from ${quantity} to ${maxAffordableQty} to stay within available cash $${cash.toFixed(2)}`, ...reasoning];
       }
@@ -414,32 +425,31 @@ router.post("/run-all", async (req, res) => {
         reasoning = [`No open ${symbol} position to sell — skipping`, ...reasoning];
       }
     } else if (signal === "BUY") {
-      const MAX_QTY_PER_SYMBOL = 10;
       const HOLD_LOCK_MS = 5 * 60 * 1000;
       const existing = await db.select().from(positionsTable)
         .where(and(eq(positionsTable.symbol, symbol), eq(positionsTable.mode, "paper")));
-      const currentQty = existing[0]?.quantity ?? 0;
       const heldForMs = existing[0] ? Date.now() - new Date(existing[0].openedAt).getTime() : 0;
+      const headroomUsd = await getSymbolBuyHeadroomUsd("paper", symbol, symbols.length || 1);
       if (existing[0] && heldForMs >= HOLD_LOCK_MS) {
         effectiveSignal = "HOLD";
         reasoning = [`[Holding ${symbol} for ${Math.floor(heldForMs / 60000)}m — locked: no more BUYs until TP/SL closes the position]`, ...reasoning];
-      } else if (currentQty >= MAX_QTY_PER_SYMBOL) {
+      } else if (headroomUsd <= 0.01) {
         effectiveSignal = "HOLD";
-        reasoning = [`Position cap reached for ${symbol}: holding ${currentQty} ≥ max ${MAX_QTY_PER_SYMBOL} units — no further BUYs`, ...reasoning];
+        reasoning = [`[Equal-weight cap reached for ${symbol}: position already at its 1/${symbols.length} share of book]`, ...reasoning];
       } else {
         const cash = await getAvailablePaperCash();
         if (cash <= 0.01) {
           effectiveSignal = "HOLD";
           reasoning = [`Insufficient paper cash ($${cash.toFixed(2)}) — cannot BUY without going negative`, ...reasoning];
         } else {
-          const maxAffordableQty = Math.floor((cash / price) * 1e6) / 1e6;
-          const cappedQty = Math.min(quantity, MAX_QTY_PER_SYMBOL - currentQty, maxAffordableQty);
+          const maxAffordableQty = Math.floor((Math.min(cash, headroomUsd) / price) * 1e6) / 1e6;
+          const cappedQty = Math.min(quantity, maxAffordableQty);
           if (cappedQty <= 0) {
             effectiveSignal = "HOLD";
             reasoning = [`Cash too low to buy any fractional unit at $${price.toFixed(2)}`, ...reasoning];
           } else {
             if (cappedQty < quantity) {
-              reasoning = [`Trimmed BUY qty from ${quantity} to ${cappedQty} (cash $${cash.toFixed(2)} / cap)`, ...reasoning];
+              reasoning = [`Trimmed BUY qty from ${quantity} to ${cappedQty} (cash $${cash.toFixed(2)} / equal-weight headroom $${headroomUsd.toFixed(2)})`, ...reasoning];
             }
             quantity = cappedQty;
             if (existing[0]) {

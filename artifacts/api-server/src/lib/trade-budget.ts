@@ -1,5 +1,5 @@
 import { db, tradesTable, positionsTable, securedEarningsTable, agentConfigTable } from "@workspace/db";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { getCurrentPrice } from "./trading-engine.js";
 
 const PAPER_INITIAL_CASH = 10 / 0.79;
@@ -23,6 +23,48 @@ export async function getTotalValue(mode: "live" | "paper"): Promise<number> {
   }
   const cashBalance = initialCash - buyCost + sellReceipts - securedEarnings;
   return cashBalance + positionValue + securedEarnings;
+}
+
+/**
+ * Per-symbol USD budget = (totalValue − securedEarnings) ÷ numSymbols.
+ * The agent must never let any single symbol's *current position value*
+ * exceed this share of the deployable book — keeps holdings balanced
+ * across the watchlist so no asset becomes a "stuck bag".
+ */
+export async function getPerSymbolBudget(
+  mode: "live" | "paper",
+  numSymbols: number,
+): Promise<number> {
+  if (numSymbols <= 0) return 0;
+  const total = await getTotalValue(mode);
+  const earnings = await db
+    .select()
+    .from(securedEarningsTable)
+    .where(eq(securedEarningsTable.mode, mode));
+  const secured = earnings.reduce((s, e) => s + e.amount, 0);
+  const deployable = Math.max(0, total - secured);
+  return deployable / numSymbols;
+}
+
+/**
+ * USD headroom we can still BUY for one symbol before its position value
+ * would exceed the per-symbol share of deployable equity.
+ */
+export async function getSymbolBuyHeadroomUsd(
+  mode: "live" | "paper",
+  symbol: string,
+  numSymbols: number,
+): Promise<number> {
+  const budget = await getPerSymbolBudget(mode, numSymbols);
+  const positions = await db
+    .select()
+    .from(positionsTable)
+    .where(and(eq(positionsTable.mode, mode), eq(positionsTable.symbol, symbol)));
+  const currentValue = positions.reduce(
+    (s, p) => s + getCurrentPrice(p.symbol) * p.quantity,
+    0,
+  );
+  return Math.max(0, budget - currentValue);
 }
 
 /**
