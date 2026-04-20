@@ -70,48 +70,58 @@ router.post("/withdraw", async (req, res) => {
   if (mode === "paper") {
     if (fromSource === "secured") {
       const secured = await getSecuredEarnings("paper");
-      if (amount > secured) {
-        return res.status(400).json({
-          error: `Insufficient secured earnings. Available: $${secured.toFixed(2)}, requested: $${amount.toFixed(2)}.`,
-        });
+      let withdrawAmount = amount;
+      if (withdrawAmount > secured) {
+        if (withdrawAmount - secured <= 0.05) {
+          withdrawAmount = secured;
+        } else {
+          return res.status(400).json({
+            error: `Insufficient secured earnings. Available: $${secured.toFixed(2)}, requested: $${amount.toFixed(2)}.`,
+          });
+        }
       }
       await db.insert(securedEarningsTable).values({
         mode: "paper",
-        amount: -amount,
+        amount: -withdrawAmount,
         symbol: "WITHDRAW",
         source: "withdrawal",
         tradeId: null,
       });
-      await adjustPaperCash(-amount);
+      await adjustPaperCash(-withdrawAmount);
       const newTotal = await getPaperTotalValue();
       const newSecured = await getSecuredEarnings("paper");
       return res.json({
         success: true,
         mode: "paper",
         source: "secured",
-        amount,
+        amount: withdrawAmount,
         newTotalValue: Math.round(newTotal * 100) / 100,
         newSecuredEarnings: Math.round(newSecured * 100) / 100,
-        message: `Withdrew $${amount.toFixed(2)} from paper secured earnings. Locked profits now $${newSecured.toFixed(2)}; paper total $${newTotal.toFixed(2)}.`,
+        message: `Withdrew $${withdrawAmount.toFixed(2)} from paper secured earnings. Locked profits now $${newSecured.toFixed(2)}; paper total $${newTotal.toFixed(2)}.`,
         transactionId: `PAPER-W-${Date.now()}`,
       });
     }
     // source === "total" — deduct from trading cash (original behavior)
     const cash = await getAvailablePaperCash();
-    if (amount > cash) {
-      return res.status(400).json({
-        error: `Insufficient paper cash. Available: $${cash.toFixed(2)}, requested: $${amount.toFixed(2)}.`,
-      });
+    let withdrawAmount = amount;
+    if (withdrawAmount > cash) {
+      if (withdrawAmount - cash <= 0.05) {
+        withdrawAmount = cash;
+      } else {
+        return res.status(400).json({
+          error: `Insufficient paper cash. Available: $${cash.toFixed(2)}, requested: $${amount.toFixed(2)}.`,
+        });
+      }
     }
-    await adjustPaperCash(-amount);
+    await adjustPaperCash(-withdrawAmount);
     const newTotal = await getPaperTotalValue();
     return res.json({
       success: true,
       mode: "paper",
       source: "total",
-      amount,
+      amount: withdrawAmount,
       newTotalValue: Math.round(newTotal * 100) / 100,
-      message: `Withdrew $${amount.toFixed(2)} from paper total. New paper total: $${newTotal.toFixed(2)}.`,
+      message: `Withdrew $${withdrawAmount.toFixed(2)} from paper total. New paper total: $${newTotal.toFixed(2)}.`,
       transactionId: `PAPER-W-${Date.now()}`,
     });
   }
