@@ -19,7 +19,15 @@ type EquityPoint = { date: string; portfolioValue: number; benchmarkValue: numbe
 
 export default function Portfolio() {
   const { format: formatCurrency } = useCurrency();
-  const [equityMode, setEquityMode] = useState<"live" | "paper">("live");
+  const [equityMode, setEquityModeState] = useState<"live" | "paper">(() => {
+    if (typeof window === "undefined") return "live";
+    const stored = window.localStorage.getItem("mia-equity-mode");
+    return stored === "paper" || stored === "live" ? stored : "live";
+  });
+  const setEquityMode = (mode: "live" | "paper") => {
+    setEquityModeState(mode);
+    try { window.localStorage.setItem("mia-equity-mode", mode); } catch {}
+  };
   const { data: overview, isLoading: overviewLoading } = useGetPortfolioOverview();
   const { data: performance, isLoading: performanceLoading } = useQuery<EquityPoint[]>({
     queryKey: ["portfolio-performance", equityMode],
