@@ -39,7 +39,7 @@ type ModalType = "withdraw" | "send" | null;
 
 export default function Dashboard() {
   const { toast } = useToast();
-  const { format: formatCurrency } = useCurrency();
+  const { format: formatCurrency, toUSD, currency } = useCurrency();
   const { data: portfolio, isLoading: portfolioLoading } = useGetPortfolioOverview({ query: { refetchInterval: 2000 } });
   const { data: watchlist, isLoading: watchlistLoading } = useGetWatchlist({ query: { refetchInterval: 2000 } });
   const { data: positions, isLoading: positionsLoading } = useGetPositions({ query: { refetchInterval: 2000 } });
@@ -71,7 +71,8 @@ export default function Dashboard() {
   const handleWithdraw = () => {
     const amt = parseFloat(amount);
     if (!amt || amt <= 0) return;
-    withdrawFunds.mutate({ data: { amount: amt, mode: "live", source: withdrawSource } }, {
+    const usdAmt = toUSD(amt);
+    withdrawFunds.mutate({ data: { amount: usdAmt, mode: "live", source: withdrawSource } }, {
       onSuccess: (result) => {
         if (result.requiresCoinbase) {
           toast({ title: "Coinbase Required", description: result.message, variant: "destructive" });
@@ -87,7 +88,8 @@ export default function Dashboard() {
   const handleSend = () => {
     const amt = parseFloat(amount);
     if (!amt || amt <= 0) return;
-    sendFunds.mutate({ data: { amount: amt, mode: "live", toAddress } }, {
+    const usdAmt = toUSD(amt);
+    sendFunds.mutate({ data: { amount: usdAmt, mode: "live", toAddress, asset: currency } }, {
       onSuccess: (result) => {
         if (result.requiresCoinbase) {
           toast({ title: "Coinbase Required", description: result.message, variant: "destructive" });
@@ -484,7 +486,7 @@ export default function Dashboard() {
               </div>
             </div>
             <div className="space-y-1.5">
-              <Label>Amount (USD)</Label>
+              <Label>Amount ({currency})</Label>
               <Input type="number" placeholder="0.00" value={amount} onChange={(e) => setAmount(e.target.value)} />
             </div>
             <div className="flex gap-2 justify-end">
@@ -525,7 +527,7 @@ export default function Dashboard() {
               <Input placeholder="0x... or wallet address" value={toAddress} onChange={(e) => setToAddress(e.target.value)} disabled />
             </div>
             <div className="space-y-1.5">
-              <Label>Amount (USD)</Label>
+              <Label>Amount ({currency})</Label>
               <Input type="number" placeholder="0.00" value={amount} onChange={(e) => setAmount(e.target.value)} disabled />
             </div>
             <div className="flex gap-2 justify-end">

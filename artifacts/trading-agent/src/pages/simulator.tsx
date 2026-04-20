@@ -44,7 +44,7 @@ function formatQty(qty: number) {
 type ModalType = "withdraw" | "send" | null;
 
 export default function Simulator() {
-  const { format: formatCurrency } = useCurrency();
+  const { format: formatCurrency, toUSD, currency } = useCurrency();
   const { toast } = useToast();
   const { data: portfolio, isLoading: portfolioLoading } = useGetSimulatorOverview({ query: { refetchInterval: 2000 } });
   const { data: positions, isLoading: positionsLoading } = useGetSimulatorPositions({ query: { refetchInterval: 2000 } });
@@ -90,7 +90,8 @@ export default function Simulator() {
   const handleWithdraw = () => {
     const amt = parseFloat(amount);
     if (!amt || amt <= 0) return;
-    withdrawFunds.mutate({ data: { amount: amt, mode: "paper", source: withdrawSource } }, {
+    const usdAmt = toUSD(amt);
+    withdrawFunds.mutate({ data: { amount: usdAmt, mode: "paper", source: withdrawSource } }, {
       onSuccess: (result) => {
         toast({ title: "Paper Withdrawal", description: result.message });
         queryClient.invalidateQueries({ queryKey: getGetSimulatorOverviewQueryKey() });
@@ -108,7 +109,8 @@ export default function Simulator() {
     const amt = parseFloat(amount);
     if (!amt || amt <= 0) return;
     const dest = sendMode === "topup" ? "paper-total" : toAddress;
-    sendFunds.mutate({ data: { amount: amt, mode: "paper", toAddress: dest, asset: "USD" } }, {
+    const usdAmt = toUSD(amt);
+    sendFunds.mutate({ data: { amount: usdAmt, mode: "paper", toAddress: dest, asset: currency } }, {
       onSuccess: (result) => {
         toast({
           title: sendMode === "topup" ? "Paper Top-up" : "Paper Transfer",
@@ -587,7 +589,7 @@ export default function Simulator() {
               </div>
             </div>
             <div className="space-y-1.5">
-              <Label>Amount (USD)</Label>
+              <Label>Amount ({currency})</Label>
               <Input
                 type="number"
                 placeholder="0.00"
@@ -662,7 +664,7 @@ export default function Simulator() {
               </div>
             )}
             <div className="space-y-1.5">
-              <Label>Amount (USD)</Label>
+              <Label>Amount ({currency})</Label>
               <Input
                 type="number"
                 placeholder="0.00"

@@ -41,6 +41,8 @@ type CurrencyContextValue = {
   ratesUpdatedAt: number | null;
   format: (usdValue: number, opts?: { decimals?: number; compact?: boolean }) => string;
   convert: (usdValue: number) => number;
+  toUSD: (localValue: number) => number;
+  symbol: string;
 };
 
 const CurrencyContext = createContext<CurrencyContextValue | null>(null);
@@ -139,7 +141,12 @@ export function CurrencyProvider({ children }: { children: ReactNode }) {
         return `${opt?.symbol ?? ""}${converted.toFixed(decimals)}`;
       }
     };
-    return { currency, setCurrency, rates, ratesLoading, ratesError, ratesUpdatedAt, format, convert };
+    const toUSD = (localValue: number) => {
+      const rate = rates[currency] ?? 1;
+      return rate ? localValue / rate : localValue;
+    };
+    const symbol = CURRENCY_OPTIONS.find((c) => c.code === currency)?.symbol ?? "$";
+    return { currency, setCurrency, rates, ratesLoading, ratesError, ratesUpdatedAt, format, convert, toUSD, symbol };
   }, [currency, rates, ratesLoading, ratesError, ratesUpdatedAt, setCurrency]);
 
   return <CurrencyContext.Provider value={value}>{children}</CurrencyContext.Provider>;
