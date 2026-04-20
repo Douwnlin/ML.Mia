@@ -496,11 +496,6 @@ export default function Simulator() {
           )}
         </CardContent>
       </Card>
-      {/* Paper disclaimer */}
-      <div className="flex items-center gap-2 text-xs text-emerald-300/90 bg-emerald-400/5 border border-emerald-400/20 rounded-lg px-4 py-3">
-        <FlaskConical className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
-        All trades on this page use simulated paper funds starting at {formatCurrency(100000)}. Market data and signals are live. No real money is at risk.
-      </div>
       <SymbolPicker
         open={pickerOpen}
         onOpenChange={setPickerOpen}
