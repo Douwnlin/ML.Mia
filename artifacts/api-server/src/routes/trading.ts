@@ -262,10 +262,6 @@ router.post("/run", async (req, res) => {
   signal = adj.signal; confidence = adj.confidence;
   reasoning = [`[regime: ${regime}]`, ...adj.reasoning];
   if (autoNote) reasoning = [autoNote, ...reasoning];
-  if (signal === "SELL") {
-    reasoning = ["[SELL suppressed — agent only exits via stop-loss]", ...reasoning];
-    signal = "HOLD";
-  }
 
   const { getSelectedSymbolsFor } = await import("./market.js");
   const selectedAll = await getSelectedSymbolsFor("live");
@@ -507,10 +503,6 @@ router.post("/run-all", async (req, res) => {
     reasoning = [`[regime: ${regime}]`, ...adj.reasoning];
     if (perSymbolNote) reasoning = [perSymbolNote, ...reasoning];
     else if (globalAutoNote) reasoning = [globalAutoNote, ...reasoning];
-    if (signal === "SELL") {
-      reasoning = ["[SELL suppressed — agent only exits via stop-loss]", ...reasoning];
-      signal = "HOLD";
-    }
 
     const baseBudget = await computeTradeBudget("live", config);
     const evenSplit = symbols.length > 0 ? symbols.length : 1;
