@@ -6,6 +6,13 @@ import { getLatestIndicators, getCurrentPrice, generateTradingSignal, generateCa
 
 const router = Router();
 
+const SERVER_STARTED_AT = Date.now();
+
+// GET /api/system/uptime — lightweight, used by sidebar ticker
+router.get("/uptime", (_req, res) => {
+  res.json({ startedAt: SERVER_STARTED_AT, uptimeMs: Date.now() - SERVER_STARTED_AT });
+});
+
 type ComponentStatus = "online" | "offline" | "degraded" | "unknown";
 
 interface HealthComponent {

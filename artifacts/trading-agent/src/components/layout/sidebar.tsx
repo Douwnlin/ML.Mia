@@ -1,8 +1,50 @@
 import { Link, useLocation } from "wouter";
+import { useEffect, useState } from "react";
 import { Activity, LayoutDashboard, LineChart, Settings, FlaskConical, Brain } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { CurrencyPicker } from "@/components/currency-picker";
 import { AgentActivityPanel } from "@/components/layout/agent-activity-panel";
+
+function fmtUptime(ms: number): string {
+  const totalMin = Math.max(0, Math.floor(ms / 60000));
+  const w = Math.floor(totalMin / (60 * 24 * 7));
+  const d = Math.floor((totalMin % (60 * 24 * 7)) / (60 * 24));
+  const h = Math.floor((totalMin % (60 * 24)) / 60);
+  const m = totalMin % 60;
+  return `${w}w ${d}d ${h}h ${m}m`;
+}
+
+function SystemUptime() {
+  const [startedAt, setStartedAt] = useState<number | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    let cancelled = false;
+    const API = `${import.meta.env.BASE_URL}api/system/uptime`;
+    async function poll() {
+      try {
+        const r = await fetch(API);
+        if (!r.ok) return;
+        const j = (await r.json()) as { startedAt: number };
+        if (!cancelled) setStartedAt(j.startedAt);
+      } catch { /* ignore */ }
+    }
+    poll();
+    const tick = setInterval(() => setNow(Date.now()), 1000);
+    const repoll = setInterval(poll, 30_000);
+    return () => { cancelled = true; clearInterval(tick); clearInterval(repoll); };
+  }, []);
+
+  const uptimeMs = startedAt !== null ? now - startedAt : 0;
+  return (
+    <div className="flex items-center justify-end text-xs">
+      <div className="flex items-center gap-1.5 text-emerald-500 font-mono tabular-nums">
+        <div className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+        <span>{startedAt !== null ? fmtUptime(uptimeMs) : "—"}</span>
+      </div>
+    </div>
+  );
+}
 
 const NAV_ITEMS = [
   { href: "/", label: "Dashboard", icon: LayoutDashboard },
@@ -49,13 +91,7 @@ export function Sidebar() {
       <AgentActivityPanel />
       <div className="p-4 border-t border-border space-y-3">
         <CurrencyPicker />
-        <div className="flex items-center justify-between text-xs">
-          <span className="text-muted-foreground">System Status</span>
-          <div className="flex items-center gap-1.5 text-emerald-500">
-            <div className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-            <span>Online</span>
-          </div>
-        </div>
+        <SystemUptime />
       </div>
     </aside>
   );
