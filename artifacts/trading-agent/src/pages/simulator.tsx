@@ -93,8 +93,13 @@ export default function Simulator() {
     withdrawFunds.mutate({ data: { amount: amt, mode: "paper", source: withdrawSource } }, {
       onSuccess: (result) => {
         toast({ title: "Paper Withdrawal", description: result.message });
+        queryClient.invalidateQueries({ queryKey: getGetSimulatorOverviewQueryKey() });
+        queryClient.invalidateQueries({ queryKey: getGetSimulatorPositionsQueryKey() });
         setModal(null);
         setAmount("");
+      },
+      onError: (err: any) => {
+        toast({ title: "Withdrawal failed", description: err?.message ?? "Unknown error", variant: "destructive" });
       },
     });
   };
