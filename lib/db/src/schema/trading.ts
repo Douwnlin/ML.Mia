@@ -22,6 +22,7 @@ export const agentConfigTable = pgTable("agent_config", {
   tradeSizeUsd: real("trade_size_usd"),
   tradeSizePercent: real("trade_size_percent"),
   paperCashAdjustment: real("paper_cash_adjustment").notNull().default(0),
+  adaptiveTpSl: boolean("adaptive_tp_sl").notNull().default(false),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
 
@@ -46,6 +47,9 @@ export const positionsTable = pgTable("positions", {
   avgCost: real("avg_cost").notNull(),
   mode: text("mode").notNull().default("live"),
   openedAt: timestamp("opened_at").defaultNow().notNull(),
+  tpPercentOverride: real("tp_percent_override"),
+  slPercentOverride: real("sl_percent_override"),
+  tradeGrade: text("trade_grade"),
 });
 
 export const securedEarningsTable = pgTable("secured_earnings", {

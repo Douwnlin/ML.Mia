@@ -178,27 +178,46 @@ export default function Config() {
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-8 pt-4">
+            <div className="space-y-3 pt-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <Label>Adaptive TP/SL (MIA grade-driven)</Label>
+                  <p className="text-xs text-muted-foreground mt-1">
+                    When ON, each new live BUY uses TP/SL chosen from MIA's trade grade —
+                    A+: 2.5%/1.1% &middot; A: 1.75%/1.0% &middot; B: 1.0%/0.8%. Manual sliders below are ignored for new positions.
+                  </p>
+                </div>
+                <Switch
+                  checked={!!formData.adaptiveTpSl}
+                  onCheckedChange={(v) => setFormData({ ...formData, adaptiveTpSl: v })}
+                  className="data-[state=checked]:bg-emerald-500"
+                />
+              </div>
+            </div>
+
+            <div className={`grid grid-cols-2 gap-8 pt-4 ${formData.adaptiveTpSl ? "opacity-50 pointer-events-none" : ""}`}>
               <div className="space-y-4">
                 <div className="flex justify-between">
-                  <Label>Stop Loss</Label>
+                  <Label>Stop Loss {formData.adaptiveTpSl && <span className="text-xs text-muted-foreground">(adaptive)</span>}</Label>
                   <span className="text-sm font-mono text-muted-foreground">{formData.stopLossPercent}%</span>
                 </div>
                 <Slider 
                   value={[formData.stopLossPercent]} 
                   min={0.5} max={20} step={0.5}
                   onValueChange={([v]) => setFormData({ ...formData, stopLossPercent: v })}
+                  disabled={!!formData.adaptiveTpSl}
                 />
               </div>
               <div className="space-y-4">
                 <div className="flex justify-between">
-                  <Label>Take Profit</Label>
+                  <Label>Take Profit {formData.adaptiveTpSl && <span className="text-xs text-muted-foreground">(adaptive)</span>}</Label>
                   <span className="text-sm font-mono text-muted-foreground">{formData.takeProfitPercent.toFixed(1)}%</span>
                 </div>
                 <Slider 
                   value={[formData.takeProfitPercent]} 
                   min={0.1} max={50} step={0.1}
                   onValueChange={([v]) => setFormData({ ...formData, takeProfitPercent: Math.round(v * 10) / 10 })}
+                  disabled={!!formData.adaptiveTpSl}
                 />
               </div>
             </div>

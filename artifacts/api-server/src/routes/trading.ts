@@ -12,6 +12,7 @@ import { resolveStrategy } from "../lib/strategy-picker.js";
 import { detectRegime, pickStrategyForContext, applyMemoryToSignal, recordOutcome } from "../lib/self-learning.js";
 import { computeTradeBudget, getSymbolBuyHeadroomUsd, getPerSymbolBudget } from "../lib/trade-budget.js";
 import { startGracefulShutdown, getShutdownState } from "../lib/graceful-shutdown.js";
+import { adaptiveTpSlForGrade } from "../lib/adaptive-tp-sl.js";
 import {
   generateCandles,
   getLatestIndicators,
@@ -320,7 +321,16 @@ router.post("/run", async (req, res) => {
         await db.update(positionsTable).set({ quantity: totalQty, avgCost })
           .where(and(eq(positionsTable.symbol, symbol), eq(positionsTable.mode, "live")));
       } else {
-        await db.insert(positionsTable).values({ symbol, quantity: cappedQty, avgCost: price, mode: "live" });
+        const adapt = config?.adaptiveTpSl ? adaptiveTpSlForGrade(modelMeta?.tradeGrade) : null;
+        if (adapt) {
+          reasoning = [`[Adaptive TP/SL → grade ${adapt.label}: TP ${adapt.tpPercent}% / SL ${adapt.slPercent}%]`, ...reasoning];
+        }
+        await db.insert(positionsTable).values({
+          symbol, quantity: cappedQty, avgCost: price, mode: "live",
+          tpPercentOverride: adapt?.tpPercent ?? null,
+          slPercentOverride: adapt?.slPercent ?? null,
+          tradeGrade: modelMeta?.tradeGrade ?? null,
+        });
       }
     }
   }
@@ -555,7 +565,16 @@ router.post("/run-all", async (req, res) => {
           await db.update(positionsTable).set({ quantity: totalQty, avgCost })
             .where(and(eq(positionsTable.symbol, symbol), eq(positionsTable.mode, "live")));
         } else {
-          await db.insert(positionsTable).values({ symbol, quantity: cappedQty, avgCost: price, mode: "live" });
+          const adapt = config?.adaptiveTpSl ? adaptiveTpSlForGrade(modelMeta?.tradeGrade) : null;
+          if (adapt) {
+            reasoning = [`[Adaptive TP/SL → grade ${adapt.label}: TP ${adapt.tpPercent}% / SL ${adapt.slPercent}%]`, ...reasoning];
+          }
+          await db.insert(positionsTable).values({
+            symbol, quantity: cappedQty, avgCost: price, mode: "live",
+            tpPercentOverride: adapt?.tpPercent ?? null,
+            slPercentOverride: adapt?.slPercent ?? null,
+            tradeGrade: modelMeta?.tradeGrade ?? null,
+          });
         }
       }
     }
@@ -637,6 +656,7 @@ router.get("/config", async (req, res) => {
     coinbaseConnected: !!(c.coinbaseApiKey && c.coinbaseApiSecret),
     maxConcurrentTrades: c.maxConcurrentTrades,
     tradeSizePercent: c.tradeSizePercent ?? null,
+    adaptiveTpSl: !!c.adaptiveTpSl,
   });
 });
 
@@ -644,7 +664,7 @@ router.get("/config", async (req, res) => {
 router.put("/config", async (req, res) => {
   const configs = await db.select().from(agentConfigTable).limit(1);
   const updates: Partial<typeof req.body> = {};
-  const allowed = ["strategy", "riskTolerance", "maxPositionSize", "stopLossPercent", "takeProfitPercent", "rebalanceInterval", "executionTiming", "enabled", "externalModelUrl", "coinbaseApiKey", "coinbaseApiSecret", "maxConcurrentTrades", "tradeSizeUsd", "tradeSizePercent"];
+  const allowed = ["strategy", "riskTolerance", "maxPositionSize", "stopLossPercent", "takeProfitPercent", "rebalanceInterval", "executionTiming", "enabled", "externalModelUrl", "coinbaseApiKey", "coinbaseApiSecret", "maxConcurrentTrades", "tradeSizeUsd", "tradeSizePercent", "adaptiveTpSl"];
   for (const key of allowed) {
     if (req.body[key] !== undefined) updates[key] = req.body[key];
   }
@@ -685,6 +705,7 @@ router.put("/config", async (req, res) => {
       dbUpdates.tradeSizePercent = Number.isFinite(n) && n > 0 ? Math.min(100, n) : null;
     }
   }
+  if (updates.adaptiveTpSl !== undefined) dbUpdates.adaptiveTpSl = !!updates.adaptiveTpSl;
   dbUpdates.updatedAt = new Date();
 
   const [c] = await db.update(agentConfigTable).set(dbUpdates).where(eq(agentConfigTable.id, configs[0].id)).returning();

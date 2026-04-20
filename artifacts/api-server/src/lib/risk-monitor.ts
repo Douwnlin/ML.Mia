@@ -125,7 +125,10 @@ async function sweepMode(mode: "live" | "paper", takeProfitPct: number | null, s
     const price = getCurrentPrice(pos.symbol);
     const pnlPct = ((price - pos.avgCost) / pos.avgCost) * 100;
     const state = getPosState(mode, pos.symbol);
-    const triggerReason = decideTriggerReason(pos, price, pnlPct, state, takeProfitPct, stopLossPct);
+    // Per-position adaptive TP/SL overrides win over global config
+    const effTp = pos.tpPercentOverride ?? takeProfitPct;
+    const effSl = pos.slPercentOverride ?? stopLossPct;
+    const triggerReason = decideTriggerReason(pos, price, pnlPct, state, effTp, effSl);
     if (!triggerReason) continue;
 
     const pnl = Math.round((price - pos.avgCost) * pos.quantity * 100) / 100;
