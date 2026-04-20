@@ -37,7 +37,7 @@ function SystemUptime() {
 
   const uptimeMs = startedAt !== null ? now - startedAt : 0;
   return (
-    <div className="flex items-center justify-end text-xs">
+    <div className="flex items-center justify-start text-xs">
       <div className="flex items-center gap-1.5 text-emerald-500 font-mono tabular-nums">
         <div className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
         <span>{startedAt !== null ? fmtUptime(uptimeMs) : "—"}</span>
