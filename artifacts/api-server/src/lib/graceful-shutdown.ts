@@ -8,6 +8,14 @@ const TP_WAIT_MS = 2 * 60 * 1000;
 const EXIT_WINDOW_MS = 60 * 1000;
 const POLL_MS = 2000;
 const BEST_TOLERANCE_PCT = 0.05;
+/**
+ * Take-profit threshold used *only* during the graceful-shutdown TP-wait
+ * countdown. We deliberately drop it to 0.1% so positions exit in the green
+ * as soon as they tick above break-even. The configured TP in
+ * `agentConfigTable` is never modified, so normal trading reverts to the
+ * user's setting automatically once shutdown completes.
+ */
+const SHUTDOWN_TP_PCT = 0.1;
 
 type Mode = "live" | "paper";
 
@@ -116,8 +124,10 @@ async function listOpen(mode: Mode, filter?: Set<string>) {
 async function runShutdown(mode: Mode, symbolFilter?: Set<string>) {
   const configs = await db.select().from(agentConfigTable).limit(1);
   const config = configs[0];
-  const tpPct = config?.takeProfitPercent ?? null;
   const strategy = config?.strategy || "momentum";
+  // Use a low 0.1% TP target during the shutdown countdown only; the stored
+  // config TP is left untouched so it reverts automatically afterwards.
+  const tpPct: number | null = SHUTDOWN_TP_PCT;
 
   // Phase 1: wait up to 2 minutes for take-profit on each position
   state[mode].phase = "waiting-tp";
@@ -140,7 +150,7 @@ async function runShutdown(mode: Mode, symbolFilter?: Set<string>) {
             pos,
             price,
             strategy,
-            `Graceful shutdown TP-close: PnL ${pnlPct.toFixed(2)}% ≥ target ${tpPct}%`,
+            `Graceful shutdown TP-close: PnL ${pnlPct.toFixed(2)}% ≥ shutdown target ${tpPct}%`,
           );
         }
       }
