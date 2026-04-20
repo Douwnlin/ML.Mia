@@ -1,7 +1,10 @@
-import { useGetPortfolioOverview, useGetPerformanceHistory, useGetTradeHistory } from "@workspace/api-client-react";
+import { useGetPortfolioOverview, useGetTradeHistory } from "@workspace/api-client-react";
+import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer } from "recharts";
 import { format } from "date-fns";
@@ -12,10 +15,22 @@ function formatPercent(value: number) {
   return new Intl.NumberFormat("en-US", { style: "percent", minimumFractionDigits: 2 }).format(value / 100);
 }
 
+type EquityPoint = { date: string; portfolioValue: number; benchmarkValue: number; dailyReturn: number };
+
 export default function Portfolio() {
   const { format: formatCurrency } = useCurrency();
+  const [equityMode, setEquityMode] = useState<"live" | "paper">("live");
   const { data: overview, isLoading: overviewLoading } = useGetPortfolioOverview();
-  const { data: performance, isLoading: performanceLoading } = useGetPerformanceHistory();
+  const { data: performance, isLoading: performanceLoading } = useQuery<EquityPoint[]>({
+    queryKey: ["portfolio-performance", equityMode],
+    queryFn: async () => {
+      const base = import.meta.env.BASE_URL;
+      const res = await fetch(`${base}api/portfolio/performance?mode=${equityMode}`);
+      if (!res.ok) throw new Error("Failed to load equity curve");
+      return res.json();
+    },
+    refetchInterval: 30_000,
+  });
   const { data: trades, isLoading: tradesLoading } = useGetTradeHistory({ limit: 100, mode: "all" });
 
   return (
@@ -27,8 +42,13 @@ export default function Portfolio() {
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <Card className="lg:col-span-2">
-          <CardHeader>
-            <CardTitle>Equity Curve</CardTitle>
+          <CardHeader className="flex flex-row items-center justify-between">
+            <CardTitle>
+              Equity Curve
+              <span className="ml-2 text-xs font-normal text-muted-foreground uppercase tracking-wide">
+                {equityMode === "live" ? "Live" : "Simulator"}
+              </span>
+            </CardTitle>
           </CardHeader>
           <CardContent>
             <div className="h-[350px] w-full">
@@ -97,6 +117,29 @@ export default function Portfolio() {
               )}
             </CardContent>
           </Card>
+
+          <div className="grid grid-cols-2 gap-3">
+            <Button
+              type="button"
+              size="lg"
+              variant={equityMode === "live" ? "default" : "outline"}
+              onClick={() => setEquityMode("live")}
+              className={`h-14 text-base font-semibold ${equityMode === "live" ? "bg-sky-500 hover:bg-sky-500/90 text-white" : "border-sky-500/40 text-sky-400 hover:bg-sky-500/10"}`}
+              data-testid="button-equity-mode-live"
+            >
+              LIVE
+            </Button>
+            <Button
+              type="button"
+              size="lg"
+              variant={equityMode === "paper" ? "default" : "outline"}
+              onClick={() => setEquityMode("paper")}
+              className={`h-14 text-base font-semibold ${equityMode === "paper" ? "bg-emerald-500 hover:bg-emerald-500/90 text-white" : "border-emerald-500/40 text-emerald-400 hover:bg-emerald-500/10"}`}
+              data-testid="button-equity-mode-sim"
+            >
+              SIM
+            </Button>
+          </div>
         </div>
       </div>
 

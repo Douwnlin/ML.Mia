@@ -4,8 +4,12 @@ import { tradesTable, positionsTable, portfolioSnapshotsTable, securedEarningsTa
 import { desc, eq, and } from "drizzle-orm";
 import { getCurrentPrice } from "../lib/trading-engine.js";
 import { calcSharpeRatio } from "../lib/sharpe.js";
+import { gbpToUsd } from "../lib/fx.js";
+import { agentConfigTable } from "@workspace/db";
 
 const router = Router();
+
+const PAPER_INITIAL_GBP = 100;
 
 const INITIAL_CASH = 0;
 
@@ -116,15 +120,80 @@ router.get("/positions", async (req, res) => {
   return res.json(result);
 });
 
-// GET /api/portfolio/performance
+// GET /api/portfolio/performance?mode=live|paper
+// Builds an equity curve from real trade data. For each day from the first
+// trade to today we compute: starting capital + cumulative realized PnL +
+// (today only) current unrealized PnL on open positions. Prices on past
+// dates aren't stored, so historical points reflect realized P&L only —
+// honest rather than fabricated.
 router.get("/performance", async (req, res) => {
-  const snapshots = await db.select().from(portfolioSnapshotsTable).orderBy(portfolioSnapshotsTable.date);
-  return res.json(snapshots.map(s => ({
-    date: s.date,
-    portfolioValue: s.portfolioValue,
-    benchmarkValue: s.benchmarkValue,
-    dailyReturn: s.dailyReturn,
-  })));
+  const modeParam = String(req.query.mode ?? "live").toLowerCase();
+  const mode: "live" | "paper" = modeParam === "paper" ? "paper" : "live";
+
+  const trades = await db.select().from(tradesTable)
+    .where(eq(tradesTable.mode, mode))
+    .orderBy(tradesTable.timestamp);
+  const positions = await db.select().from(positionsTable)
+    .where(eq(positionsTable.mode, mode));
+
+  let startingCapital = 0;
+  if (mode === "paper") {
+    const configs = await db.select().from(agentConfigTable).limit(1);
+    const adjustment = configs[0]?.paperCashAdjustment ?? 0;
+    startingCapital = (await gbpToUsd(PAPER_INITIAL_GBP)) + adjustment;
+  }
+
+  // Group cumulative realized PnL (closed-trade pnl) by day.
+  const dayPnl = new Map<string, number>();
+  for (const t of trades) {
+    if (t.pnl == null) continue;
+    const day = new Date(t.timestamp).toISOString().slice(0, 10);
+    dayPnl.set(day, (dayPnl.get(day) ?? 0) + t.pnl);
+  }
+
+  // Build a continuous date series from the first trade (or today) to today.
+  const today = new Date();
+  today.setUTCHours(0, 0, 0, 0);
+  const firstTradeDate = trades[0]?.timestamp ? new Date(trades[0].timestamp) : today;
+  firstTradeDate.setUTCHours(0, 0, 0, 0);
+
+  const series: { date: string; portfolioValue: number; benchmarkValue: number; dailyReturn: number }[] = [];
+  let cumPnl = 0;
+  let prevValue = startingCapital;
+  for (let d = new Date(firstTradeDate); d.getTime() <= today.getTime(); d.setUTCDate(d.getUTCDate() + 1)) {
+    const key = d.toISOString().slice(0, 10);
+    cumPnl += dayPnl.get(key) ?? 0;
+    let value = startingCapital + cumPnl;
+    // On the latest day, also include unrealized PnL on open positions so the
+    // curve's endpoint matches the overview's totalValue.
+    if (d.getTime() === today.getTime()) {
+      let unrealized = 0;
+      for (const pos of positions) {
+        unrealized += (getCurrentPrice(pos.symbol) - pos.avgCost) * pos.quantity;
+      }
+      value += unrealized;
+    }
+    const dailyReturn = prevValue > 0 ? ((value - prevValue) / prevValue) * 100 : 0;
+    series.push({
+      date: key,
+      portfolioValue: Math.round(value * 100) / 100,
+      benchmarkValue: Math.round(startingCapital * 100) / 100,
+      dailyReturn: Math.round(dailyReturn * 10000) / 10000,
+    });
+    prevValue = value;
+  }
+
+  // Always return at least one point so the chart can render.
+  if (series.length === 0) {
+    series.push({
+      date: today.toISOString().slice(0, 10),
+      portfolioValue: Math.round(startingCapital * 100) / 100,
+      benchmarkValue: Math.round(startingCapital * 100) / 100,
+      dailyReturn: 0,
+    });
+  }
+
+  return res.json(series);
 });
 
 // POST /api/portfolio/sell — manual sell of a held position (live mode)
