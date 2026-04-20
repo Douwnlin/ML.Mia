@@ -91,6 +91,48 @@ def default_runtime_config() -> dict:
         # Minimum order quantity (base asset units) after precision floor; 0 = disabled.
         # Full position liquidations are exempt on SELL so the book can still flatten.
         "min_trade_quantity": 0.0,
+        # Post-sell re-entry gate (replaces time-based re-entry cooldown when enabled)
+        "reentry_gating_enabled": True,
+        "reentry_dip_base_threshold": 0.015,
+        "reentry_vol_threshold_multiplier": 0.35,
+        "reentry_vol_threshold_cap": 0.04,
+        "reentry_bounce_confidence_threshold": 0.72,
+        "reentry_downtrend_15m_threshold": -0.35,
+        "reentry_chop_block_enabled": True,
+        "reentry_chop_range_ratio_max": 0.006,
+        # Entry Quality Score — grading, dynamic size, floor reject (grade C)
+        "entry_quality_enabled": True,
+        "entry_quality_trade_floor": 0.60,
+        "entry_quality_sizing_mode": "smooth",
+        "entry_quality_smooth_min_mult": 0.2,
+        "entry_quality_smooth_max_mult": 1.0,
+        "entry_quality_grade_aplus_min": 0.85,
+        "entry_quality_grade_a_min": 0.70,
+        "entry_quality_tier_mult_aplus": 1.0,
+        "entry_quality_tier_mult_a": 0.7,
+        "entry_quality_tier_mult_b": 0.3,
+        "entry_quality_sizing_log_max": 500,
+        "entry_quality_outcomes_log_max": 500,
+        "entry_quality_w_bounce": 0.4,
+        "entry_quality_w_regime": 0.35,
+        "entry_quality_w_volatility": 0.25,
+        # Position sizing guardrails + linear stability scaling
+        "sizing_guardrails_enabled": True,
+        "sizing_use_config_portfolio_cap": True,
+        "sizing_max_portfolio_exposure_pct": 0.75,
+        "sizing_max_base_trade_pct": 0.35,
+        "sizing_min_trade_pct": 0.12,
+        "sizing_linear_stability_enabled": True,
+        "sizing_block_new_below_stability": False,
+        "sizing_stability_block_threshold": 0.4,
+        # Drawdown → stability (EMA-smoothed), sizing & PROTECTION gate
+        "drawdown_stability_enabled": True,
+        "drawdown_stability_smooth_alpha": 0.25,
+        "drawdown_defensive_threshold": 0.15,
+        "drawdown_protection_threshold": 0.20,
+        "drawdown_defensive_size_mult": 0.65,
+        "drawdown_protection_block_entries": True,
+        "drawdown_protection_allow_sim": False,
     }
 
 
@@ -195,4 +237,105 @@ def clamp_runtime_config(config: dict) -> dict:
             out["display_fx_per_usd"] = float(max(1e-9, min(float(_fxd), 1.0e6)))
         except (TypeError, ValueError):
             out["display_fx_per_usd"] = None
+    out["reentry_gating_enabled"] = bool(out.get("reentry_gating_enabled", True))
+    out["reentry_dip_base_threshold"] = float(
+        max(0.005, min(float(out.get("reentry_dip_base_threshold", 0.015)), 0.08))
+    )
+    out["reentry_vol_threshold_multiplier"] = float(
+        max(0.0, min(float(out.get("reentry_vol_threshold_multiplier", 0.5)), 5.0))
+    )
+    out["reentry_vol_threshold_cap"] = float(
+        max(0.01, min(float(out.get("reentry_vol_threshold_cap", 0.04)), 0.15))
+    )
+    out["reentry_bounce_confidence_threshold"] = float(
+        max(0.5, min(float(out.get("reentry_bounce_confidence_threshold", 0.72)), 0.95))
+    )
+    out["reentry_downtrend_15m_threshold"] = float(
+        min(-0.0005, float(out.get("reentry_downtrend_15m_threshold", -0.35)))
+    )
+    out["reentry_chop_block_enabled"] = bool(out.get("reentry_chop_block_enabled", True))
+    out["reentry_chop_range_ratio_max"] = float(
+        max(0.001, min(float(out.get("reentry_chop_range_ratio_max", 0.0045)), 0.05))
+    )
+    out["entry_quality_enabled"] = bool(out.get("entry_quality_enabled", True))
+    out["entry_quality_trade_floor"] = float(
+        max(0.45, min(float(out.get("entry_quality_trade_floor", 0.60)), 0.85))
+    )
+    _eq_mode = str(out.get("entry_quality_sizing_mode", "smooth")).lower()
+    out["entry_quality_sizing_mode"] = "tier" if _eq_mode == "tier" else "smooth"
+    out["entry_quality_smooth_min_mult"] = float(
+        max(0.05, min(float(out.get("entry_quality_smooth_min_mult", 0.2)), 0.95))
+    )
+    out["entry_quality_smooth_max_mult"] = float(
+        max(0.2, min(float(out.get("entry_quality_smooth_max_mult", 1.0)), 1.0))
+    )
+    if out["entry_quality_smooth_min_mult"] > out["entry_quality_smooth_max_mult"]:
+        out["entry_quality_smooth_min_mult"] = out["entry_quality_smooth_max_mult"]
+    out["entry_quality_grade_aplus_min"] = float(
+        max(0.75, min(float(out.get("entry_quality_grade_aplus_min", 0.85)), 0.98))
+    )
+    out["entry_quality_grade_a_min"] = float(
+        max(0.55, min(float(out.get("entry_quality_grade_a_min", 0.70)), 0.9))
+    )
+    if out["entry_quality_grade_a_min"] > out["entry_quality_grade_aplus_min"]:
+        out["entry_quality_grade_a_min"] = out["entry_quality_grade_aplus_min"] - 0.05
+    out["entry_quality_tier_mult_aplus"] = float(
+        max(0.5, min(float(out.get("entry_quality_tier_mult_aplus", 1.0)), 1.0))
+    )
+    out["entry_quality_tier_mult_a"] = float(
+        max(0.2, min(float(out.get("entry_quality_tier_mult_a", 0.7)), 1.0))
+    )
+    out["entry_quality_tier_mult_b"] = float(
+        max(0.05, min(float(out.get("entry_quality_tier_mult_b", 0.3)), 1.0))
+    )
+    out["entry_quality_sizing_log_max"] = int(
+        min(max(int(out.get("entry_quality_sizing_log_max", 500)), 50), 5000)
+    )
+    out["entry_quality_outcomes_log_max"] = int(
+        min(max(int(out.get("entry_quality_outcomes_log_max", 500)), 50), 5000)
+    )
+    out["entry_quality_w_bounce"] = float(
+        max(0.05, min(float(out.get("entry_quality_w_bounce", 0.4)), 0.7))
+    )
+    out["entry_quality_w_regime"] = float(
+        max(0.05, min(float(out.get("entry_quality_w_regime", 0.35)), 0.7))
+    )
+    out["entry_quality_w_volatility"] = float(
+        max(0.05, min(float(out.get("entry_quality_w_volatility", 0.25)), 0.7))
+    )
+    out["sizing_guardrails_enabled"] = bool(out.get("sizing_guardrails_enabled", True))
+    out["sizing_use_config_portfolio_cap"] = bool(out.get("sizing_use_config_portfolio_cap", True))
+    out["sizing_max_portfolio_exposure_pct"] = float(
+        max(0.5, min(float(out.get("sizing_max_portfolio_exposure_pct", 0.75)), 0.95))
+    )
+    out["sizing_max_base_trade_pct"] = float(
+        max(0.15, min(float(out.get("sizing_max_base_trade_pct", 0.35)), 0.5))
+    )
+    out["sizing_min_trade_pct"] = float(
+        max(0.05, min(float(out.get("sizing_min_trade_pct", 0.12)), 0.25))
+    )
+    if out["sizing_min_trade_pct"] > out["sizing_max_base_trade_pct"]:
+        out["sizing_min_trade_pct"] = out["sizing_max_base_trade_pct"] * 0.5
+    out["sizing_linear_stability_enabled"] = bool(out.get("sizing_linear_stability_enabled", True))
+    out["sizing_block_new_below_stability"] = bool(out.get("sizing_block_new_below_stability", False))
+    out["sizing_stability_block_threshold"] = float(
+        max(0.15, min(float(out.get("sizing_stability_block_threshold", 0.4)), 0.6))
+    )
+    out["drawdown_stability_enabled"] = bool(out.get("drawdown_stability_enabled", True))
+    out["drawdown_stability_smooth_alpha"] = float(
+        max(0.05, min(float(out.get("drawdown_stability_smooth_alpha", 0.25)), 0.95))
+    )
+    out["drawdown_defensive_threshold"] = float(
+        max(0.03, min(float(out.get("drawdown_defensive_threshold", 0.15)), 0.5))
+    )
+    out["drawdown_protection_threshold"] = float(
+        max(0.05, min(float(out.get("drawdown_protection_threshold", 0.20)), 0.6))
+    )
+    if out["drawdown_protection_threshold"] <= out["drawdown_defensive_threshold"]:
+        out["drawdown_protection_threshold"] = min(0.6, out["drawdown_defensive_threshold"] + 0.02)
+    out["drawdown_defensive_size_mult"] = float(
+        max(0.2, min(float(out.get("drawdown_defensive_size_mult", 0.65)), 1.0))
+    )
+    out["drawdown_protection_block_entries"] = bool(out.get("drawdown_protection_block_entries", True))
+    out["drawdown_protection_allow_sim"] = bool(out.get("drawdown_protection_allow_sim", False))
     return out

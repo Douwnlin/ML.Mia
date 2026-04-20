@@ -6,7 +6,7 @@ from typing import Any
 
 import pandas as pd
 
-from core.capital_guard import can_execute_buy, capital_snapshot
+from core.capital_guard import can_execute_buy, capital_snapshot, clamp_notional_to_spendable
 from core.auto_adjust import auto_adjuster
 from core.auto_response import AutoResponseEngine
 from core.config_runtime import clamp_runtime_config, default_runtime_config
@@ -30,6 +30,26 @@ from core.persistence import (
 )
 from core.profit_lock import ProfitLockEngine
 from core.recovery_engine import RecoveryEngine
+from core.reentry_gate import (
+    evaluate_reentry,
+    load_reentry_states,
+    mark_wait_after_sell,
+    persist_reentry_states,
+    reset_after_buy,
+)
+from core.entry_quality import entry_quality_snapshot
+from core.drawdown_stability import (
+    drawdown_sizing_mode,
+    drawdown_sizing_note,
+    smooth_drawdown_stability,
+    stability_from_drawdown,
+)
+from core.position_sizing_guardrails import (
+    build_sizing_ui_snapshot,
+    get_system_stability_score_01,
+    merge_sizing_notes,
+    stability_sizing_note,
+)
 from core.replay import log_step
 from core.shutdown import shutdown_bot
 from core.strategy_manager import get_strategy_performance, is_strategy_allowed
@@ -401,6 +421,38 @@ def run_sim_loop(poll_seconds=20):
         drawdown = dd_manager.update(risk_nav)
         drawdown_delta_risk = max(0.0, float(drawdown) - float(prev_iter_drawdown))
         dd_mode = dd_manager.get_mode(drawdown)
+        _dd_stab_enabled = bool(runtime_config.get("drawdown_stability_enabled", True))
+        _dd_inst_stab = float(stability_from_drawdown(drawdown)) if _dd_stab_enabled else 1.0
+        try:
+            _prev_dd_ema = runtime_config.get("drawdown_stability_ema")
+            _prev_dd_ema_f = float(_prev_dd_ema) if _prev_dd_ema is not None else None
+        except (TypeError, ValueError):
+            _prev_dd_ema_f = None
+        drawdown_stability_smoothed = (
+            smooth_drawdown_stability(
+                _dd_inst_stab,
+                _prev_dd_ema_f,
+                alpha=float(runtime_config.get("drawdown_stability_smooth_alpha", 0.25)),
+            )
+            if _dd_stab_enabled
+            else 1.0
+        )
+        if _dd_stab_enabled:
+            runtime_config["drawdown_stability_ema"] = float(drawdown_stability_smoothed)
+        drawdown_sizing_mode_label = drawdown_sizing_mode(
+            drawdown,
+            defensive_threshold=float(runtime_config.get("drawdown_defensive_threshold", 0.15)),
+            protection_threshold=float(runtime_config.get("drawdown_protection_threshold", 0.20)),
+        )
+        drawdown_stability_snapshot = {
+            "drawdown_pct": round(float(drawdown) * 100.0, 2),
+            "current_nav": float(risk_nav),
+            "peak_equity": float(dd_manager.peak_equity) if dd_manager.peak_equity is not None else None,
+            "stability_instantaneous": float(_dd_inst_stab),
+            "stability_smoothed": float(drawdown_stability_smoothed),
+            "mode": str(drawdown_sizing_mode_label),
+            "legacy_dd_mode": str(dd_mode),
+        }
         recovery_engine.update(risk_nav)
         recovery_drawdown = recovery_engine.drawdown()
         recovery_mode = recovery_engine.mode()
@@ -601,7 +653,10 @@ def run_sim_loop(poll_seconds=20):
             mode = mode
         else:
             mode = mode
-        max_exposure = brain.allowed_exposure(mode) * equity
+        if bool(runtime_config.get("sizing_use_config_portfolio_cap", True)):
+            max_exposure = float(equity) * float(runtime_config.get("sizing_max_portfolio_exposure_pct", 0.75))
+        else:
+            max_exposure = brain.allowed_exposure(mode) * equity
         # Extra reduction from drawdown (session drawdown vs peak equity — not binary shutdown)
         if dd_mode == "DEFENSIVE":
             max_exposure *= 0.5
@@ -626,16 +681,27 @@ def run_sim_loop(poll_seconds=20):
 
         trades_for_meta = load_sim_trades(limit=100)
         wr_global = win_rate_last_n(trades_for_meta)
+        reentry_states = load_reentry_states(runtime_config)
 
         for symbol in symbols:
             if symbol not in prepared:
                 continue
+            if positions.get(symbol) is not None:
+                _rrec = reentry_states.get(str(symbol))
+                if _rrec and str(_rrec.get("state")) == "WAIT_FOR_REENTRY":
+                    reset_after_buy(reentry_states, symbol)
             structure_conf_mult = 1.0
             df, scenario, conf = prepared[symbol]
             latest = df.iloc[-1]
             ts_raw = latest["timestamp"]
             ck = ts_raw.isoformat() if hasattr(ts_raw, "isoformat") else str(ts_raw)
             price = float(latest["close"])
+            try:
+                raw_mtf = fetch_multi_tf_cached(symbol)
+                feats_mtf = build_multi_tf(raw_mtf)
+            except Exception:
+                raw_mtf = {}
+                feats_mtf = None
             volatility = float(latest.get("volatility", 0.0) or 0.0) if latest.get("volatility") is not None else 0.0
             candle_volume = float(latest.get("volume", 0.0)) if latest.get("volume") is not None else 0.0
             candle_volume_notional = max(price * max(candle_volume, 0.0), 1e-12)
@@ -780,6 +846,30 @@ def run_sim_loop(poll_seconds=20):
             else:
                 sig_side = "long" if raw_action == "BUY" else "short" if raw_action == "SELL" else None
             effective_action = "WAIT" if (pos_gate is None and raw_action == "SELL") else raw_action
+            reentry_snap = evaluate_reentry(
+                states=reentry_states,
+                symbol=symbol,
+                price=float(price),
+                feats=feats_mtf,
+                raw=raw_mtf if isinstance(raw_mtf, dict) else {},
+                runtime_config=runtime_config,
+            )
+            reentry_blocked = False
+            if pos_gate is None and bool(runtime_config.get("reentry_gating_enabled", True)):
+                if sig_side == "long" and not bool(reentry_snap.get("allow_entry", True)):
+                    sig_side = None
+                    effective_action = "WAIT"
+                    reentry_blocked = True
+                    log_step(
+                        {
+                            "time": _now(),
+                            "symbol": symbol,
+                            "price": price,
+                            "scenario": scenario,
+                            "action": "BLOCK",
+                            "reason": str(reentry_snap.get("reason") or "reentry_gate"),
+                        }
+                    )
             dom_ens = str(ensemble.get("dominant_strategy") or selected_strategy or "TREND").upper()
             selected_for_signal = legacy_allocation_key(
                 str(dyn_meta.get("strategy") or "") if dyn_meta.get("dynamic") else None,
@@ -821,6 +911,21 @@ def run_sim_loop(poll_seconds=20):
                     sig_side = None
                     effective_action = "WAIT"
                     entry_masked = True
+            _vol_eng = float(volatility_snapshot.get(symbol, {}).get("value", 0.0) or 0.0)
+            entry_quality_snap = entry_quality_snapshot(
+                runtime_config,
+                feats=feats_mtf,
+                raw=raw_mtf if isinstance(raw_mtf, dict) else {},
+                strategy=str(selected_for_signal or selected_strategy or "TREND"),
+                mia_regime=str(mia_regime),
+                regime_confidence=float(regime_info.get("confidence") or 0.5),
+                scenario=str(scenario),
+                forward_regime=forward_regime if isinstance(forward_regime, dict) else None,
+                vol_bar=float(volatility),
+                vol_engine=_vol_eng,
+            )
+            entry_quality_snap["system_stability_score"] = float(stability_01_loop)
+            entry_quality_snap["system_stability_pct"] = round(float(stability_01_loop) * 100.0, 1)
             latest_ensemble_by_symbol[symbol] = {
                 "scenario": str(scenario),
                 "dominant_strategy": selected_for_signal,
@@ -853,6 +958,10 @@ def run_sim_loop(poll_seconds=20):
                 "dynamic_strategy_performance": dynamic_strategy_perf_snapshot(),
                 "risk_adjusted_score": float(ensemble.get("risk_adjusted_score", 0.0) or 0.0),
                 "confidence_calibration": ensemble.get("confidence_calibration"),
+                "reentry": reentry_snap,
+                "reentry_blocked": bool(reentry_blocked),
+                "entry_quality": entry_quality_snap,
+                "drawdown_stability": drawdown_stability_snapshot,
                 "signals": [
                     {
                         "strategy": vote.strategy,
@@ -965,25 +1074,26 @@ def run_sim_loop(poll_seconds=20):
                         }
                     )
                     continue
-                on_cd, cd_remaining, cd_reason = cooldown_engine.is_on_cooldown(symbol)
-                if on_cd:
-                    cooldown_snapshot = {
-                        "active": True,
-                        "remaining_sec": int(cd_remaining),
-                        "reason": cd_reason,
-                        "loss_streak": cooldown_engine.loss_streak,
-                    }
-                    log_step(
-                        {
-                            "time": _now(),
-                            "symbol": symbol,
-                            "price": price,
-                            "scenario": scenario,
-                            "action": "BLOCK",
-                            "reason": f"Cooldown active: {cd_reason} ({int(cd_remaining)}s)",
+                if not bool(runtime_config.get("reentry_gating_enabled", False)):
+                    on_cd, cd_remaining, cd_reason = cooldown_engine.is_on_cooldown(symbol)
+                    if on_cd:
+                        cooldown_snapshot = {
+                            "active": True,
+                            "remaining_sec": int(cd_remaining),
+                            "reason": cd_reason,
+                            "loss_streak": cooldown_engine.loss_streak,
                         }
-                    )
-                    continue
+                        log_step(
+                            {
+                                "time": _now(),
+                                "symbol": symbol,
+                                "price": price,
+                                "scenario": scenario,
+                                "action": "BLOCK",
+                                "reason": f"Cooldown active: {cd_reason} ({int(cd_remaining)}s)",
+                            }
+                        )
+                        continue
                 if dd_mode == "STOP" and execution_mode != "SIM":
                     log_step({"time": _now(), "symbol": symbol, "price": price, "scenario": scenario, "action": "BLOCK", "reason": "Drawdown STOP"})
                     continue
@@ -1077,6 +1187,72 @@ def run_sim_loop(poll_seconds=20):
                         )
                     continue
 
+                if sig_side == "long" and bool(runtime_config.get("entry_quality_enabled", True)):
+                    _eq = float(entry_quality_snap.get("entry_quality_score", 0.0) or 0.0)
+                    _eq_floor = float(runtime_config.get("entry_quality_trade_floor", 0.60))
+                    if _eq < _eq_floor:
+                        log_step(
+                            {
+                                "time": _now(),
+                                "symbol": symbol,
+                                "price": price,
+                                "scenario": scenario,
+                                "strategy": strat,
+                                "action": "BLOCK",
+                                "reason": (
+                                    f"Entry quality grade C ({_eq:.3f} < {_eq_floor:.2f}) "
+                                    f"(bounce={float(entry_quality_snap.get('entry_quality_bounce', 0.0)):.2f} "
+                                    f"regime={float(entry_quality_snap.get('entry_quality_regime', 0.0)):.2f} "
+                                    f"vol={float(entry_quality_snap.get('entry_quality_volatility', 0.0)):.2f})"
+                                ),
+                            }
+                        )
+                        continue
+
+                if sig_side == "long" and bool(runtime_config.get("drawdown_protection_block_entries", True)):
+                    _prot_th = float(runtime_config.get("drawdown_protection_threshold", 0.20))
+                    if float(drawdown) + 1e-12 >= _prot_th:
+                        _allow_prot_sim = bool(
+                            str(execution_mode).upper() == "SIM"
+                            and bool(runtime_config.get("drawdown_protection_allow_sim", False))
+                        )
+                        if not _allow_prot_sim:
+                            log_step(
+                                {
+                                    "time": _now(),
+                                    "symbol": symbol,
+                                    "price": price,
+                                    "scenario": scenario,
+                                    "strategy": strat,
+                                    "action": "BLOCK",
+                                    "reason": (
+                                        f"PROTECTION mode: drawdown {float(drawdown):.2%} >= {_prot_th:.0%} "
+                                        f"(exits only)"
+                                    ),
+                                }
+                            )
+                            continue
+
+                if sig_side == "long" and bool(runtime_config.get("sizing_guardrails_enabled", True)):
+                    if bool(runtime_config.get("sizing_block_new_below_stability", False)):
+                        _st_blk = float(stability_01_loop)
+                        if _st_blk < float(runtime_config.get("sizing_stability_block_threshold", 0.4)):
+                            log_step(
+                                {
+                                    "time": _now(),
+                                    "symbol": symbol,
+                                    "price": price,
+                                    "scenario": scenario,
+                                    "strategy": strat,
+                                    "action": "BLOCK",
+                                    "reason": (
+                                        f"System stability {_st_blk:.2f} < "
+                                        f"{float(runtime_config.get('sizing_stability_block_threshold', 0.4)):.2f}"
+                                    ),
+                                }
+                            )
+                            continue
+
                 # 3. Strategy gating
                 if not is_strategy_allowed(strat, strategy_perf):
                     log_step({"time": _now(), "symbol": symbol, "price": price, "scenario": scenario, "strategy": strat, "action": "BLOCK", "reason": "Strategy gate blocked"})
@@ -1122,11 +1298,43 @@ def run_sim_loop(poll_seconds=20):
                     size_usd *= 0.25
                 size_usd *= recovery_size_mult
                 size_usd *= position_size_multiplier(mia_regime)
-                # News sentiment sizing penalty
+                _buf_pre_q = float(size_usd)
+                if bool(runtime_config.get("sizing_guardrails_enabled", True)):
+                    _mxb = float(equity) * float(runtime_config.get("sizing_max_base_trade_pct", 0.35))
+                    _buf_pre_q = min(_buf_pre_q, _mxb)
                 if market_sentiment == "RISK_OFF":
-                    size_usd *= 0.7
+                    _buf_pre_q *= 0.7
                 elif market_sentiment == "HIGH_RISK":
-                    size_usd *= 0.4
+                    _buf_pre_q *= 0.4
+                if (
+                    bool(runtime_config.get("drawdown_stability_enabled", True))
+                    and str(drawdown_sizing_mode_label) == "DEFENSIVE"
+                ):
+                    _buf_pre_q *= float(runtime_config.get("drawdown_defensive_size_mult", 0.65))
+                _qm_apply = 1.0
+                if sig_side == "long" and bool(runtime_config.get("entry_quality_enabled", True)):
+                    _qm_apply = float(entry_quality_snap.get("quality_size_multiplier", 1.0) or 1.0)
+                    _qm_apply = max(0.0, min(1.0, _qm_apply))
+                _stab_sys = float(stability_01_loop)
+                _stab_dd = float(drawdown_stability_smoothed) if bool(
+                    runtime_config.get("drawdown_stability_enabled", True)
+                ) else 1.0
+                _stab_apply = _stab_sys * _stab_dd
+                if bool(runtime_config.get("sizing_linear_stability_enabled", True)):
+                    size_usd = float(_buf_pre_q) * _qm_apply * _stab_sys * _stab_dd
+                else:
+                    size_usd = float(_buf_pre_q) * _qm_apply * _stab_dd
+                size_usd_pre_quality = float(_buf_pre_q)
+                if sig_side == "long" and bool(runtime_config.get("entry_quality_enabled", True)):
+                    entry_quality_snap["stability_size_multiplier"] = float(_stab_apply)
+                    entry_quality_snap["system_stability_multiplier"] = float(_stab_sys)
+                    entry_quality_snap["drawdown_stability_multiplier"] = float(_stab_dd)
+                    entry_quality_snap["quality_sizing_note"] = merge_sizing_notes(
+                        str(entry_quality_snap.get("quality_sizing_note") or ""),
+                        stability_sizing_note(_stab_sys),
+                        drawdown_sizing_note(float(drawdown), float(drawdown_stability_smoothed)),
+                    )
+                    latest_ensemble_by_symbol[symbol]["entry_quality"] = entry_quality_snap
                 remaining = max_exposure - sum(
                     float(p.get("remaining_size_usd", p.get("size_usd", 0.0)) or 0.0) for p in positions.values()
                 )
@@ -1139,7 +1347,10 @@ def run_sim_loop(poll_seconds=20):
                         stop_distance_pct=float(runtime_config.get("stop_loss_pct", 0.02)),
                     )
                 pre_stability = size_usd
-                size_usd = adjust_risk_usd(size_usd)
+                if bool(runtime_config.get("sizing_linear_stability_enabled", True)):
+                    pass
+                else:
+                    size_usd = adjust_risk_usd(size_usd)
                 if size_usd <= 0 and pre_stability > 0:
                     log_step(
                         {
@@ -1156,6 +1367,28 @@ def run_sim_loop(poll_seconds=20):
                 if size_usd <= 0:
                     log_step({"time": _now(), "symbol": symbol, "price": price, "scenario": scenario, "strategy": strat, "action": "BLOCK", "reason": "No remaining exposure"})
                     continue
+                if (
+                    sig_side == "long"
+                    and bool(runtime_config.get("sizing_guardrails_enabled", True))
+                    and float(size_usd) > 0
+                ):
+                    _mnt = float(equity) * float(runtime_config.get("sizing_min_trade_pct", 0.12))
+                    if float(size_usd) + 1e-9 < _mnt:
+                        log_step(
+                            {
+                                "time": _now(),
+                                "symbol": symbol,
+                                "price": price,
+                                "scenario": scenario,
+                                "strategy": strat,
+                                "action": "BLOCK",
+                                "reason": (
+                                    f"Below min trade size ({float(size_usd):.2f} < {_mnt:.2f} USD, "
+                                    f"{float(runtime_config.get('sizing_min_trade_pct', 0.12)):.0%} of equity)"
+                                ),
+                            }
+                        )
+                        continue
                 if execution_mode == "LIVE" and not live_on:
                     log_step(
                         {
@@ -1214,6 +1447,57 @@ def run_sim_loop(poll_seconds=20):
                 _buf_usd = float(runtime_config.get("capital_min_buffer_usd", 0.0))
                 _csm_flag = bool(runtime_config.get("capital_safe_mode", False))
                 _cap_snap_pre = capital_snapshot(equity, gain_pot, positions, price_data)
+                _fee_rt = float(getattr(execution, "fee_rate", 0.001))
+                _afford_cap, _afford_clamped = clamp_notional_to_spendable(
+                    size_usd,
+                    available_balance=float(_cap_snap_pre["available_balance"]),
+                    fee_rate=_fee_rt,
+                    min_buffer=_buf_usd,
+                )
+                if _afford_clamped:
+                    size_usd = _afford_cap
+                    if sig_side == "long" and bool(runtime_config.get("entry_quality_enabled", True)):
+                        _notes = str(entry_quality_snap.get("quality_sizing_note") or "")
+                        _cap_msg = "Reduced size to fit available balance"
+                        entry_quality_snap["quality_sizing_note"] = (
+                            f"{_notes}; {_cap_msg}" if _notes else _cap_msg
+                        )
+                        latest_ensemble_by_symbol[symbol]["entry_quality"] = entry_quality_snap
+                if sig_side == "long" and bool(runtime_config.get("entry_quality_enabled", True)):
+                    _eq_pct_pf = round(float(size_usd) / max(float(equity), 1e-12) * 100.0, 2)
+                    entry_quality_snap["position_size_pct_portfolio"] = _eq_pct_pf
+                    entry_quality_snap["position_size_pre_quality_pct_portfolio"] = round(
+                        float(size_usd_pre_quality) / max(float(equity), 1e-12) * 100.0, 2
+                    )
+                    _tg = str(entry_quality_snap.get("trade_grade") or "?")
+                    _pqpct = float(entry_quality_snap.get("entry_quality_pct") or 0.0)
+                    entry_quality_snap["trade_display_line"] = f"Trade: {_tg} ({_pqpct:.0f}%)"
+                    entry_quality_snap["position_sizing_display_line"] = (
+                        f"Position Size: {_eq_pct_pf:.0f}% of portfolio"
+                    )
+                    _eff_stab = float(entry_quality_snap.get("stability_size_multiplier", 1.0) or 1.0)
+                    entry_quality_snap["sizing_summary_line"] = (
+                        f"Drawdown: {float(drawdown) * 100.0:.1f}% | Mode: {drawdown_sizing_mode_label} | "
+                        f"DD-Stab: {float(entry_quality_snap.get('drawdown_stability_multiplier', 1.0) or 1.0):.2f} | "
+                        f"Quality: {float(entry_quality_snap.get('entry_quality_pct', 0.0) or 0.0):.0f}% "
+                        f"({entry_quality_snap.get('trade_grade', '?')}) | "
+                        f"Sys-Stab: {float(stability_01_loop) * 100.0:.0f}% | "
+                        f"Eff-Stab: {_eff_stab:.2f} | "
+                        f"Position Size: {_eq_pct_pf:.0f}%"
+                    )
+                    _ps = build_sizing_ui_snapshot(
+                        entry_quality_snap=entry_quality_snap,
+                        stability_01=float(stability_01_loop),
+                        equity=float(equity),
+                        size_usd=float(size_usd),
+                        quality_mult=float(entry_quality_snap.get("quality_size_multiplier", 1.0) or 1.0),
+                    )
+                    _ps["drawdown_pct"] = float(drawdown_stability_snapshot["drawdown_pct"])
+                    _ps["drawdown_mode"] = str(drawdown_sizing_mode_label)
+                    _ps["drawdown_stability_smoothed"] = float(drawdown_stability_smoothed)
+                    _ps["effective_stability_multiplier"] = _eff_stab
+                    entry_quality_snap["position_sizing"] = _ps
+                    latest_ensemble_by_symbol[symbol]["entry_quality"] = entry_quality_snap
                 _fee_pre = execution.apply_fees(size_usd)
                 _cost_pre = float(size_usd) + float(_fee_pre)
                 _pre_ok, _pre_reason = can_execute_buy(
@@ -1397,6 +1681,41 @@ def run_sim_loop(poll_seconds=20):
                     "registry_strategy": (str(dyn_meta.get("strategy")) if dyn_meta.get("dynamic") else None),
                     "entry_mia_regime": str(mia_regime),
                 }
+                if _is_long and bool(runtime_config.get("entry_quality_enabled", True)):
+                    positions[symbol]["entry_quality_score"] = float(
+                        entry_quality_snap.get("entry_quality_score", 0.0) or 0.0
+                    )
+                    positions[symbol]["trade_grade"] = str(entry_quality_snap.get("trade_grade") or "")
+                    positions[symbol]["quality_size_multiplier"] = float(
+                        entry_quality_snap.get("quality_size_multiplier", 1.0) or 1.0
+                    )
+                    positions[symbol]["entry_notional_pre_quality_usd"] = float(size_usd_pre_quality)
+                    positions[symbol]["entry_notional_ordered_usd"] = float(size_usd)
+                    positions[symbol]["system_stability_at_entry"] = float(stability_01_loop)
+                    positions[symbol]["drawdown_at_entry"] = float(drawdown)
+                    positions[symbol]["drawdown_stability_at_entry"] = float(drawdown_stability_smoothed)
+                    _eqlog = list(runtime_config.get("entry_quality_sizing_log") or [])
+                    _eqlog.append(
+                        {
+                            "time": _now(),
+                            "symbol": str(symbol),
+                            "entry_quality_score": float(entry_quality_snap.get("entry_quality_score", 0.0) or 0.0),
+                            "trade_grade": str(entry_quality_snap.get("trade_grade") or ""),
+                            "quality_size_multiplier": float(
+                                entry_quality_snap.get("quality_size_multiplier", 1.0) or 1.0
+                            ),
+                            "notional_pre_quality_usd": float(size_usd_pre_quality),
+                            "notional_ordered_usd": float(size_usd),
+                            "filled_invested_usd": float(_inv_open),
+                            "system_stability_score": float(stability_01_loop),
+                            "drawdown_at_entry": float(drawdown),
+                            "drawdown_stability_at_entry": float(drawdown_stability_smoothed),
+                        }
+                    )
+                    _lmx = int(runtime_config.get("entry_quality_sizing_log_max", 500))
+                    runtime_config["entry_quality_sizing_log"] = _eqlog[-_lmx:]
+                if bool(runtime_config.get("reentry_gating_enabled", True)) and _is_long:
+                    reset_after_buy(reentry_states, symbol)
                 note_strategy_entry_executed(symbol, _dynamic_strategy_locks)
                 log_step(
                     {
@@ -1724,9 +2043,58 @@ def run_sim_loop(poll_seconds=20):
                             "exit_reason": exit_reason_tag,
                             "closed_notional_usd": closed_usd,
                             "min_unrealized_pnl_usd": float(pos.get("min_unrealized_pnl_usd", 0.0)),
+                            **(
+                                {
+                                    "entry_quality_score": float(pos.get("entry_quality_score", 0.0) or 0.0),
+                                    "trade_grade": str(pos.get("trade_grade") or ""),
+                                    "quality_size_multiplier": float(pos.get("quality_size_multiplier", 0.0) or 0.0),
+                                    "entry_notional_pre_quality_usd": float(
+                                        pos.get("entry_notional_pre_quality_usd", 0.0) or 0.0
+                                    ),
+                                    "entry_notional_ordered_usd": float(
+                                        pos.get("entry_notional_ordered_usd", 0.0) or 0.0
+                                    ),
+                                    "system_stability_at_entry": float(
+                                        pos.get("system_stability_at_entry", 0.0) or 0.0
+                                    ),
+                                    "drawdown_at_entry": float(pos.get("drawdown_at_entry", 0.0) or 0.0),
+                                    "drawdown_stability_at_entry": float(
+                                        pos.get("drawdown_stability_at_entry", 0.0) or 0.0
+                                    ),
+                                    "pnl_at_exit": float(pnl),
+                                }
+                                if "entry_quality_score" in pos
+                                else {}
+                            ),
                         }
                     ),
                 }
+                if side == "long" and "entry_quality_score" in pos:
+                    _eol = list(runtime_config.get("entry_quality_outcomes_log") or [])
+                    _eol.append(
+                        {
+                            "time": _now(),
+                            "symbol": str(symbol),
+                            "entry_quality_score": float(pos.get("entry_quality_score", 0.0) or 0.0),
+                            "trade_grade": str(pos.get("trade_grade") or ""),
+                            "quality_size_multiplier": float(pos.get("quality_size_multiplier", 0.0) or 0.0),
+                            "entry_notional_pre_quality_usd": float(
+                                pos.get("entry_notional_pre_quality_usd", 0.0) or 0.0
+                            ),
+                            "entry_notional_ordered_usd": float(pos.get("entry_notional_ordered_usd", 0.0) or 0.0),
+                            "closed_notional_usd": float(closed_usd),
+                            "pnl": float(pnl),
+                            "system_stability_at_entry": float(
+                                pos.get("system_stability_at_entry", 0.0) or 0.0
+                            ),
+                            "drawdown_at_entry": float(pos.get("drawdown_at_entry", 0.0) or 0.0),
+                            "drawdown_stability_at_entry": float(
+                                pos.get("drawdown_stability_at_entry", 0.0) or 0.0
+                            ),
+                        }
+                    )
+                    _omx = int(runtime_config.get("entry_quality_outcomes_log_max", 500))
+                    runtime_config["entry_quality_outcomes_log"] = _eol[-_omx:]
                 if bool(runtime_config.get("ml_exit_online_learning", True)) and exit_reason_tag in (
                     "ml_exit",
                     "ml_partial",
@@ -1880,6 +2248,8 @@ def run_sim_loop(poll_seconds=20):
                 _new_qty = max(0.0, _old_qty * (1.0 - _frac_close))
                 if new_rem <= 1e-6:
                     positions.pop(symbol, None)
+                    if side == "long" and bool(runtime_config.get("reentry_gating_enabled", True)):
+                        mark_wait_after_sell(reentry_states, symbol, float(fill_price))
                 else:
                     pos["remaining_size_usd"] = new_rem
                     pos["size_usd"] = new_rem
@@ -2114,6 +2484,7 @@ def run_sim_loop(poll_seconds=20):
             news_positive_score=news_scores["positive"],
             updated_at=_now(),
         )
+        persist_reentry_states(runtime_config, reentry_states)
         if use_home_ledger:
             save_sim_state(
                 home_equity=equity,

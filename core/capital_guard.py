@@ -141,3 +141,29 @@ def can_execute_sell_leg(*, has_open_position: bool) -> tuple[bool, str]:
     if has_open_position:
         return True, ""
     return False, "NO_OPEN_POSITION"
+
+
+def clamp_notional_to_spendable(
+    notional_usd: float,
+    *,
+    available_balance: float,
+    fee_rate: float,
+    min_buffer: float = 0.0,
+) -> tuple[float, bool]:
+    """
+    Cap BUY notional so notional + fees <= available_balance - min_buffer.
+    Fees modeled as notional * fee_rate. Returns (clamped_notional, was_clamped).
+    """
+    try:
+        spendable = max(0.0, float(available_balance) - max(0.0, float(min_buffer)))
+        r = max(0.0, float(fee_rate))
+        n = max(0.0, float(notional_usd))
+    except (TypeError, ValueError):
+        return 0.0, True
+    denom = 1.0 + r
+    if denom <= 0.0:
+        return 0.0, True
+    cap = spendable / denom
+    if n > cap + _EPS:
+        return float(cap), True
+    return float(n), False

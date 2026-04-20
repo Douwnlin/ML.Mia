@@ -9,6 +9,7 @@ from core.capital_guard import (
     can_execute_buy,
     can_execute_trade,
     capital_snapshot,
+    clamp_notional_to_spendable,
     locked_capital_usd,
 )
 from core.execution_router import ExecutionRouter
@@ -24,6 +25,16 @@ def test_buy_ok_when_within_balance():
     ok, reason = can_execute_buy(50.0, 100.0, min_buffer=0.0, capital_safe_mode=False)
     assert ok
     assert reason == ""
+
+
+def test_clamp_notional_to_spendable():
+    # spendable 100, fee 10% → max notional 100/1.1
+    n, clipped = clamp_notional_to_spendable(200.0, available_balance=100.0, fee_rate=0.1, min_buffer=0.0)
+    assert clipped is True
+    assert n == pytest.approx(100.0 / 1.1)
+    n2, clipped2 = clamp_notional_to_spendable(50.0, available_balance=100.0, fee_rate=0.1, min_buffer=0.0)
+    assert clipped2 is False
+    assert n2 == pytest.approx(50.0)
 
 
 def test_can_execute_trade_helper():
