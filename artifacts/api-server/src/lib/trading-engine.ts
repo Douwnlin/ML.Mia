@@ -316,6 +316,14 @@ export function getAllSymbols() {
   return Object.entries(SYMBOLS).map(([symbol, info]) => ({ symbol, ...info }));
 }
 
+/**
+ * Recent close prices (oldest → newest) for analysis like flat-range detection.
+ */
+export function getRecentCloses(symbol: string, n: number): number[] {
+  const candles = generateCandles(symbol, Math.max(n, 2));
+  return candles.slice(-n).map(c => c.close);
+}
+
 export function getCurrentPrice(symbol: string): number {
   const candles = generateCandles(symbol, 2);
   const seedShift = (Date.now() / 1000) | 0;

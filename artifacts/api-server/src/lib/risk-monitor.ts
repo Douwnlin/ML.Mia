@@ -1,33 +1,137 @@
 import { db, agentConfigTable, positionsTable, tradesTable, securedEarningsTable } from "@workspace/db";
 import { and, eq } from "drizzle-orm";
-import { getCurrentPrice, getLatestIndicators } from "./trading-engine.js";
+import { getCurrentPrice, getLatestIndicators, getRecentCloses } from "./trading-engine.js";
 import { detectRegime, recordOutcome } from "./self-learning.js";
 import { logger } from "./logger.js";
 
 const TICK_MS = 250;
 
+// Smart-exit rule constants
+const STAGNATION_MS = 10 * 60 * 1000;          // 10 minutes
+const STAGNATION_MAX_PNL_PCT = 0.2;            // < +0.2% PnL is "stagnant"
+const BREAKEVEN_TRIGGER_PCT = 0.5;             // +0.5% → arm breakeven stop
+const TRAILING_TRIGGER_PCT = 1.0;              // +1.0% → arm trailing stop
+const TRAIL_DRAWDOWN_PCT = 0.5;                // sell if PnL drops 0.5% from peak
+const FLAT_LOOKBACK_CANDLES = 10;
+const FLAT_RANGE_PCT = 0.3;                    // < 0.3% range → flat
+const MIN_AGE_FOR_RULES_MS = 60 * 1000;        // 1 min — let position breathe before smart exits
+
 let started = false;
 let running = false;
 
+type PosState = { peakPnlPct: number; breakeven: boolean; trailing: boolean };
+const posState = new Map<string, PosState>();
+
+function key(mode: string, symbol: string) { return `${mode}:${symbol}`; }
+function getPosState(mode: string, symbol: string): PosState {
+  const k = key(mode, symbol);
+  let s = posState.get(k);
+  if (!s) {
+    s = { peakPnlPct: -Infinity, breakeven: false, trailing: false };
+    posState.set(k, s);
+  }
+  return s;
+}
+function clearPosState(mode: string, symbol: string) { posState.delete(key(mode, symbol)); }
+
+function decideTriggerReason(
+  pos: { symbol: string; openedAt: Date; avgCost: number; quantity: number },
+  price: number,
+  pnlPct: number,
+  state: PosState,
+  takeProfitPct: number | null,
+  stopLossPct: number | null,
+): string | null {
+  // 1) Hard stop-loss (always wins)
+  if (stopLossPct !== null && pnlPct <= -stopLossPct) {
+    return `Stop-loss hit: PnL ${pnlPct.toFixed(2)}% ≤ -${stopLossPct}% — closing position`;
+  }
+
+  // Update state flags based on current PnL
+  if (pnlPct > state.peakPnlPct) state.peakPnlPct = pnlPct;
+  if (pnlPct >= TRAILING_TRIGGER_PCT) state.trailing = true;
+  if (pnlPct >= BREAKEVEN_TRIGGER_PCT) state.breakeven = true;
+
+  // 2) Trailing stop — once armed, exit if PnL falls TRAIL_DRAWDOWN_PCT below peak
+  if (state.trailing && state.peakPnlPct - pnlPct >= TRAIL_DRAWDOWN_PCT) {
+    return `Trailing stop: PnL ${pnlPct.toFixed(2)}% dropped ${(state.peakPnlPct - pnlPct).toFixed(2)}% below peak ${state.peakPnlPct.toFixed(2)}% — locking gains`;
+  }
+
+  // 3) Breakeven stop — once armed (saw +0.5%), exit if PnL drops to/under 0
+  if (state.breakeven && pnlPct <= 0) {
+    return `Breakeven stop: PnL ${pnlPct.toFixed(2)}% — exiting after seeing +${state.peakPnlPct.toFixed(2)}% peak`;
+  }
+
+  // 4) Fixed take-profit (kept as backstop for graceful-shutdown override etc.)
+  if (takeProfitPct !== null && pnlPct >= takeProfitPct) {
+    return `Take-profit hit: PnL ${pnlPct.toFixed(2)}% ≥ target ${takeProfitPct}% — closing position`;
+  }
+
+  // Smart rules below need a minimum age so we don't kill brand-new positions
+  const ageMs = Date.now() - new Date(pos.openedAt).getTime();
+  if (ageMs < MIN_AGE_FOR_RULES_MS) return null;
+
+  // 5) Stagnation — held > 10min and PnL still under +0.2%
+  if (ageMs >= STAGNATION_MS && pnlPct < STAGNATION_MAX_PNL_PCT) {
+    return `Stagnation exit: held ${(ageMs / 60000).toFixed(1)}m with PnL only ${pnlPct.toFixed(2)}% (< +${STAGNATION_MAX_PNL_PCT}%) — closing`;
+  }
+
+  // 6) Momentum reversal — MACD histogram turned negative on a long
+  try {
+    const ind = getLatestIndicators(pos.symbol);
+    if (ind.macdHistogram !== null && ind.macdHistogram < 0 && pnlPct < BREAKEVEN_TRIGGER_PCT) {
+      return `Momentum exit: MACD histogram ${ind.macdHistogram.toFixed(4)} turned negative — exiting before reversal`;
+    }
+  } catch { /* indicators unavailable — skip */ }
+
+  // 7) Flat-price exit — last N closes range < 0.3%
+  try {
+    const closes = getRecentCloses(pos.symbol, FLAT_LOOKBACK_CANDLES);
+    if (closes.length >= FLAT_LOOKBACK_CANDLES) {
+      const hi = Math.max(...closes);
+      const lo = Math.min(...closes);
+      const rangePct = lo > 0 ? ((hi - lo) / lo) * 100 : 0;
+      if (rangePct < FLAT_RANGE_PCT && pnlPct < BREAKEVEN_TRIGGER_PCT) {
+        return `Flat-price exit: ${FLAT_LOOKBACK_CANDLES}-candle range ${rangePct.toFixed(2)}% < ${FLAT_RANGE_PCT}% — no momentum, closing`;
+      }
+    }
+  } catch { /* candles unavailable — skip */ }
+
+  return null;
+}
+
+function sourceTagFor(reason: string): "take-profit" | "stop-loss" | "trailing-stop" | "breakeven-stop" | "stagnation" | "momentum-exit" | "flat-exit" {
+  if (reason.startsWith("Take-profit")) return "take-profit";
+  if (reason.startsWith("Stop-loss")) return "stop-loss";
+  if (reason.startsWith("Trailing stop")) return "trailing-stop";
+  if (reason.startsWith("Breakeven")) return "breakeven-stop";
+  if (reason.startsWith("Stagnation")) return "stagnation";
+  if (reason.startsWith("Momentum exit")) return "momentum-exit";
+  if (reason.startsWith("Flat-price")) return "flat-exit";
+  return "take-profit";
+}
+
 async function sweepMode(mode: "live" | "paper", takeProfitPct: number | null, stopLossPct: number | null, strategy: string) {
-  if (takeProfitPct === null && stopLossPct === null) return 0;
   const positions = await db.select().from(positionsTable).where(eq(positionsTable.mode, mode));
+  // Garbage-collect state for positions that no longer exist (closed manually, etc.)
+  const liveKeys = new Set(positions.map(p => key(mode, p.symbol)));
+  for (const k of [...posState.keys()]) {
+    if (k.startsWith(`${mode}:`) && !liveKeys.has(k)) posState.delete(k);
+  }
+
   let closed = 0;
   for (const pos of positions) {
     if (pos.avgCost <= 0 || pos.quantity <= 0) continue;
     const price = getCurrentPrice(pos.symbol);
     const pnlPct = ((price - pos.avgCost) / pos.avgCost) * 100;
-    let triggerReason: string | null = null;
-    if (takeProfitPct !== null && pnlPct >= takeProfitPct) {
-      triggerReason = `Take-profit hit: PnL ${pnlPct.toFixed(2)}% ≥ target ${takeProfitPct}% — closing position`;
-    } else if (stopLossPct !== null && pnlPct <= -stopLossPct) {
-      triggerReason = `Stop-loss hit: PnL ${pnlPct.toFixed(2)}% ≤ -${stopLossPct}% — closing position`;
-    }
+    const state = getPosState(mode, pos.symbol);
+    const triggerReason = decideTriggerReason(pos, price, pnlPct, state, takeProfitPct, stopLossPct);
     if (!triggerReason) continue;
 
     const pnl = Math.round((price - pos.avgCost) * pos.quantity * 100) / 100;
     await db.delete(positionsTable)
       .where(and(eq(positionsTable.symbol, pos.symbol), eq(positionsTable.mode, mode)));
+    clearPosState(mode, pos.symbol);
 
     const tagged = mode === "paper" ? "[PAPER] " + triggerReason : triggerReason;
     const [trade] = await db.insert(tradesTable).values({
@@ -45,7 +149,7 @@ async function sweepMode(mode: "live" | "paper", takeProfitPct: number | null, s
     if (pnl > 0 && trade) {
       await db.insert(securedEarningsTable).values({
         mode, amount: pnl, symbol: pos.symbol,
-        source: triggerReason.startsWith("Take-profit") ? "take-profit" : "stop-loss",
+        source: sourceTagFor(triggerReason),
         tradeId: trade.id,
       });
     }
@@ -75,7 +179,6 @@ async function tick() {
     const config = configs[0];
     const tp = config?.takeProfitPercent ?? null;
     const sl = config?.stopLossPercent ?? null;
-    if (tp === null && sl === null) return;
     const strategy = config?.strategy || "momentum";
     await Promise.all([
       sweepMode("live", tp, sl, strategy),
