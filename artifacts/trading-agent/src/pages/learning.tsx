@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -79,7 +79,14 @@ function winRateColor(rate: number): string {
 }
 
 export default function Learning() {
-  const [mode, setMode] = useState<Mode>("all");
+  const [mode, setMode] = useState<Mode>(() => {
+    if (typeof window === "undefined") return "all";
+    const saved = window.localStorage.getItem("mia-learning-mode");
+    return saved === "paper" || saved === "live" || saved === "all" ? saved : "all";
+  });
+  useEffect(() => {
+    try { window.localStorage.setItem("mia-learning-mode", mode); } catch { /* ignore */ }
+  }, [mode]);
   const queryClient = useQueryClient();
   const { toast } = useToast();
 
