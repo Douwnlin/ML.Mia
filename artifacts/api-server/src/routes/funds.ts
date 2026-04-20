@@ -78,9 +78,9 @@ router.post("/withdraw", async (req, res) => {
       await db.insert(securedEarningsTable).values({
         mode: "paper",
         amount: -amount,
-        symbol: null as unknown as string,
+        symbol: "WITHDRAW",
         source: "withdrawal",
-        tradeId: null as unknown as number,
+        tradeId: null,
       });
       await adjustPaperCash(-amount);
       const newTotal = await getPaperTotalValue();
@@ -141,9 +141,9 @@ router.post("/withdraw", async (req, res) => {
     await db.insert(securedEarningsTable).values({
       mode: "live",
       amount: -amount,
-      symbol: null as unknown as string,
+      symbol: "WITHDRAW",
       source: "withdrawal",
-      tradeId: null as unknown as number,
+      tradeId: null,
     });
     const newLiveSecured = await getSecuredEarnings("live");
     return res.json({
