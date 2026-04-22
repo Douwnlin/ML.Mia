@@ -415,6 +415,76 @@ def init_db():
     )
     """)
 
+    c.execute("""
+    CREATE TABLE IF NOT EXISTS agent_learning_buckets (
+        mode TEXT NOT NULL,
+        strategy TEXT NOT NULL,
+        symbol TEXT NOT NULL,
+        regime TEXT NOT NULL,
+        trades INTEGER NOT NULL DEFAULT 0,
+        wins INTEGER NOT NULL DEFAULT 0,
+        pnl_sum REAL NOT NULL DEFAULT 0,
+        mfe_sum REAL NOT NULL DEFAULT 0,
+        mae_sum REAL NOT NULL DEFAULT 0,
+        last_updated TEXT,
+        PRIMARY KEY (mode, strategy, symbol, regime)
+    )
+    """)
+
+    c.execute("""
+    CREATE TABLE IF NOT EXISTS agent_pwin_rows (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        mode TEXT NOT NULL,
+        win INTEGER NOT NULL,
+        features_json TEXT NOT NULL,
+        created_at TEXT
+    )
+    """)
+
+    c.execute("""
+    CREATE INDEX IF NOT EXISTS idx_agent_pwin_rows_mode_id
+    ON agent_pwin_rows(mode, id DESC)
+    """)
+
+    c.execute("""
+    CREATE TABLE IF NOT EXISTS agent_pwin_model (
+        mode TEXT PRIMARY KEY,
+        coef_json TEXT NOT NULL,
+        intercept REAL NOT NULL,
+        feature_dim INTEGER NOT NULL,
+        sample_count INTEGER NOT NULL,
+        accuracy REAL NOT NULL,
+        brier REAL NOT NULL,
+        last_trained_at TEXT
+    )
+    """)
+
+    c.execute("""
+    CREATE TABLE IF NOT EXISTS agent_rl_rows (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        mode TEXT NOT NULL,
+        action INTEGER NOT NULL,
+        reward REAL NOT NULL,
+        features_json TEXT NOT NULL,
+        created_at TEXT
+    )
+    """)
+
+    c.execute("""
+    CREATE INDEX IF NOT EXISTS idx_agent_rl_rows_mode_id
+    ON agent_rl_rows(mode, id DESC)
+    """)
+
+    c.execute("""
+    CREATE TABLE IF NOT EXISTS agent_rl_model (
+        mode TEXT PRIMARY KEY,
+        weights_json TEXT NOT NULL,
+        feature_dim INTEGER NOT NULL,
+        sample_count INTEGER NOT NULL,
+        last_trained_at TEXT
+    )
+    """)
+
     conn.commit()
     conn.close()
 

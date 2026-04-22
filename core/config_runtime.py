@@ -179,6 +179,22 @@ def default_runtime_config() -> dict:
         "asset_rotation_disable_score_below": 0.12,
         "asset_rotation_dd_scale": 2.5,
         "asset_rotation_loss_streak_scale": 0.14,
+        # Expectancy auto-config (core/auto_configuration.py); off by default
+        "asset_selection_sensitivity": 1.0,
+        "auto_config_enabled": False,
+        "auto_config_every_n_trades": 50,
+        "auto_config_lookback_trades": 250,
+        "auto_config_min_trades_per_regime": 25,
+        "auto_config_max_step_pct": 0.10,
+        "auto_config_ema_alpha": 0.35,
+        "auto_config_walk_forward_frac": 0.25,
+        "auto_config_min_expectancy_delta": 0.00005,
+        "auto_config_t_stat_min": 0.8,
+        "auto_config_pending_trades": 0,
+        "agent_config_table": {},
+        "auto_config_metrics": {},
+        "auto_config_safety_snapshot": {},
+        "auto_config_revert_snapshot": {},
     }
 
 
@@ -465,4 +481,33 @@ def clamp_runtime_config(config: dict) -> dict:
     out["asset_rotation_loss_streak_scale"] = float(
         max(0.01, min(float(out.get("asset_rotation_loss_streak_scale", 0.14)), 0.5))
     )
+    out["asset_selection_sensitivity"] = float(
+        max(0.6, min(float(out.get("asset_selection_sensitivity", 1.0)), 1.6))
+    )
+    out["auto_config_enabled"] = bool(out.get("auto_config_enabled", False))
+    out["auto_config_every_n_trades"] = int(min(max(int(out.get("auto_config_every_n_trades", 50)), 5), 500))
+    out["auto_config_lookback_trades"] = int(min(max(int(out.get("auto_config_lookback_trades", 250)), 50), 5000))
+    out["auto_config_min_trades_per_regime"] = int(
+        min(max(int(out.get("auto_config_min_trades_per_regime", 25)), 8), 200)
+    )
+    out["auto_config_max_step_pct"] = float(
+        max(0.02, min(float(out.get("auto_config_max_step_pct", 0.10)), 0.25))
+    )
+    out["auto_config_ema_alpha"] = float(max(0.1, min(float(out.get("auto_config_ema_alpha", 0.35)), 0.95)))
+    out["auto_config_walk_forward_frac"] = float(
+        max(0.1, min(float(out.get("auto_config_walk_forward_frac", 0.25)), 0.45))
+    )
+    out["auto_config_min_expectancy_delta"] = float(
+        max(1e-6, min(float(out.get("auto_config_min_expectancy_delta", 0.00005)), 0.01))
+    )
+    out["auto_config_t_stat_min"] = float(max(0.0, min(float(out.get("auto_config_t_stat_min", 0.8)), 4.0)))
+    out["auto_config_pending_trades"] = int(max(0, min(int(out.get("auto_config_pending_trades", 0)), 100000)))
+    _act = out.get("agent_config_table")
+    out["agent_config_table"] = dict(_act) if isinstance(_act, dict) else {}
+    _am = out.get("auto_config_metrics")
+    out["auto_config_metrics"] = dict(_am) if isinstance(_am, dict) else {}
+    _ss = out.get("auto_config_safety_snapshot")
+    out["auto_config_safety_snapshot"] = dict(_ss) if isinstance(_ss, dict) else {}
+    _rs = out.get("auto_config_revert_snapshot")
+    out["auto_config_revert_snapshot"] = dict(_rs) if isinstance(_rs, dict) else {}
     return out

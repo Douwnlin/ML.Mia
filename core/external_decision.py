@@ -1,10 +1,12 @@
 """
 Stateless decision from external market snapshot (no DB, no OHLCV fetch).
 
-Agent-aligned pipeline (paper/live identical — no env branching, deterministic path):
-  market_data → feature extraction (closes/indicators) → regime (when history sufficient)
-  → strategy / risk-weighted evaluation → entry quality + sizing (from sim state API fields)
+Agent-aligned pipeline (paper/live identical — same code path; executionMode selects thresholds):
+  market_data → indicators → regime (features) → p(win) → base confidence
+  → dynamic config filtering (auto-config, min confidence paper/live) → entry quality + sizing
   → TP/SL (confident BUY|SELL: config + adaptive; else tp=0 + baseline sl) → validate → JSON.
+
+Optional `config` in payload: clamped soft constraints (sizing, TP/SL overlays, thresholds, filters).
 
 Wire API maps internal HOLD → WAIT; never returns HOLD.
 """
@@ -29,6 +31,13 @@ from core.confidence_calibrator import calibrate as calibrate_confidence
 from core.regime_engine import classify_regime_from_features
 from core.risk_scoring import risk_weighted_decision
 from core.decision_api_fields import default_api_quality_fields, merge_api_quality_fields
+from core.external_decision_config import (
+    apply_external_config_overlay,
+    apply_external_position_cap,
+    apply_learning_aware_quality_adjustments,
+    clamp_external_request_config,
+    effective_min_confidence_to_buy,
+)
 from core.external_decision_contract import (
     MIA_EXTERNAL_DECISION_API_VERSION,
     format_safe_fallback_reason,
@@ -36,6 +45,9 @@ from core.external_decision_contract import (
     validate_external_decision,
 )
 from core.persistence import load_sim_state
+from core.agent_learning import normalize_learning_mode, predict_pwin_probability
+from core.learning_features import build_feature_vector_from_external_payload
+from core.rl_policy import policy_score_for_signal
 
 logger = logging.getLogger(__name__)
 
@@ -63,6 +75,61 @@ def _clamp01(x: float) -> float:
     return max(0.0, min(1.0, x))
 
 
+def _execution_mode_from_payload(payload: dict[str, Any]) -> str:
+    for key in ("executionMode", "execution_mode"):
+        if key in payload and payload[key] is not None:
+            return normalize_learning_mode(payload[key])
+    cfg = payload.get("config")
+    if isinstance(cfg, dict):
+        for key in ("executionMode", "execution_mode"):
+            if key in cfg and cfg[key] is not None:
+                return normalize_learning_mode(cfg[key])
+    return "SIM"
+
+
+def _predicted_regime_from_payload(payload: dict[str, Any]) -> str | None:
+    def _norm_val(v: Any) -> str | None:
+        if v is None:
+            return None
+        s = str(v).strip()
+        if not s or s.lower() in ("null", "none", "unknown", "nan"):
+            return None
+        return s
+
+    for key in ("predictedRegime", "predicted_regime"):
+        if key in payload:
+            return _norm_val(payload[key])
+    cfg = payload.get("config")
+    if isinstance(cfg, dict):
+        for key in ("predictedRegime", "predicted_regime"):
+            if key in cfg:
+                return _norm_val(cfg[key])
+    return None
+
+
+def _p_win_override_from_payload(payload: dict[str, Any]) -> float | None:
+    def _coerce(v: Any) -> float | None:
+        if v is None:
+            return None
+        try:
+            x = float(v)
+            if not math.isfinite(x):
+                return None
+            return max(0.0, min(1.0, x))
+        except (TypeError, ValueError):
+            return None
+
+    for key in ("pWin", "p_win", "probabilityWin", "probability_win"):
+        if key in payload:
+            return _coerce(payload[key])
+    cfg = payload.get("config")
+    if isinstance(cfg, dict):
+        for key in ("pWin", "p_win", "probabilityWin", "probability_win"):
+            if key in cfg:
+                return _coerce(cfg[key])
+    return None
+
+
 def compute_external_decision(payload: dict[str, Any]) -> dict[str, Any]:
     """
     Pure function: external snapshot → { signal, confidence, reasoning }.
@@ -75,7 +142,28 @@ def compute_external_decision(payload: dict[str, Any]) -> dict[str, Any]:
             return {
                 "signal": "HOLD",
                 "confidence": 0.0,
-                "reasoning": ["Invalid payload: expected JSON object."],
+                "reasoning": [format_safe_fallback_reason("expected JSON object in request body")],
+            }
+
+        ext = clamp_external_request_config(payload.get("config"))
+        if isinstance(payload.get("config"), dict) and payload["config"]:
+            reasoning.append("External config: soft constraints active (values clamped server-side).")
+
+        exe_mode = _execution_mode_from_payload(payload)
+        pred_regime_agent = _predicted_regime_from_payload(payload)
+        regime_uncertain = pred_regime_agent is None
+
+        if not ext.get("auto_config_enabled", True):
+            return {
+                "signal": "HOLD",
+                "confidence": 0.0,
+                "reasoning": [
+                    format_safe_fallback_reason(
+                        "auto-config disabled (autoConfigEnabled=false); no directional trades"
+                    )
+                ],
+                "_p_win": 0.5,
+                "_regime_uncertain": regime_uncertain,
             }
 
         symbol = str(payload.get("symbol") or "").strip() or "UNKNOWN"
@@ -199,16 +287,21 @@ def compute_external_decision(payload: dict[str, Any]) -> dict[str, Any]:
             mid_bb = 0.5 * (bu + bl)
             sigma_bb = max((bu - bl) / 4.0, 1e-9)
             z_bb = q_z(float(price), mid_bb, sigma_bb)
-            q_signals.append(mean_reversion_signal(z_bb, entry=2.0))
+            q_signals.append(mean_reversion_signal(z_bb, entry=ext["mean_reversion_z"]))
 
         if has_returns_core and fv is not None:
             try:
-                q_signals.append(mean_reversion_signal(float(fv.get("z_score", 0.0) or 0.0), entry=2.0))
+                q_signals.append(
+                    mean_reversion_signal(
+                        float(fv.get("z_score", 0.0) or 0.0),
+                        entry=ext["mean_reversion_z"],
+                    )
+                )
                 q_signals.append(
                     momentum_signal(
                         float(fv.get("return_1m", 0.0) or 0.0),
                         float(fv.get("return_5m", 0.0) or 0.0) / 5.0,
-                        threshold=0.0002,
+                        threshold=ext["momentum_threshold"],
                     )
                 )
                 rets = returns_from_closes(hist, log_returns=True)
@@ -256,11 +349,13 @@ def compute_external_decision(payload: dict[str, Any]) -> dict[str, Any]:
                 score += 0.08
                 reasoning.append("Price near lower Bollinger -> bounce risk / caution on shorts.")
 
-        # Conflict: strong RSI overbought + buy brain
-        if rsi > 72 and brain_sig == "buy":
+        # Conflict: strong RSI overbought + buy brain (levels from external config when set)
+        rob = float(ext["rsi_overbought"])
+        ros = float(ext["rsi_oversold"])
+        if rsi > rob and brain_sig == "buy":
             score -= 0.1
             reasoning.append("RSI overbought vs buy signal -> dampen conviction.")
-        if rsi < 28 and brain_sig == "sell":
+        if rsi < ros and brain_sig == "sell":
             score += 0.1
             reasoning.append("RSI oversold vs sell signal -> dampen conviction.")
 
@@ -276,6 +371,7 @@ def compute_external_decision(payload: dict[str, Any]) -> dict[str, Any]:
             conf_pre = _clamp01(abs(score) * 1.15 + 0.12)
             vol_r = max(abs(float(fv.get("volatility", 0.0) or 0.0)), 1e-6)
             dd_r = max(abs(float(fv.get("drawdown", 0.0) or 0.0)), 1e-4)
+            thr = float(ext["score_threshold"])
             pseudo = {
                 "final_signal": float(score),
                 "confidence": conf_pre,
@@ -293,6 +389,8 @@ def compute_external_decision(payload: dict[str, Any]) -> dict[str, Any]:
                 sharpe=float(fv.get("sharpe", 0.0) or 0.0),
                 regime=str(regime_pack.get("regime", "TREND")),
                 drawdown_delta=0.0,
+                buy_threshold=thr,
+                sell_threshold=-thr,
             )
             act = str(r_en.get("action", "WAIT")).upper()
             if act == "BUY":
@@ -308,9 +406,10 @@ def compute_external_decision(payload: dict[str, Any]) -> dict[str, Any]:
                 f"calibrated conf {confidence:.2f} (raw {float(cal.get('raw', confidence)):.2f})."
             )
         else:
-            if score > 0.2:
+            thr = float(ext["score_threshold"])
+            if score > thr:
                 signal = "BUY"
-            elif score < -0.2:
+            elif score < -thr:
                 signal = "SELL"
             else:
                 signal = "HOLD"
@@ -318,6 +417,78 @@ def compute_external_decision(payload: dict[str, Any]) -> dict[str, Any]:
             confidence = _clamp01(abs(score) * 1.15 + 0.12)
             if signal == "HOLD":
                 confidence = _clamp01(max(0.15, confidence * 0.65))
+
+        vol_proxy = 0.0
+        if has_returns_core and fv is not None:
+            vol_proxy = float(
+                max(0.0, min(1.0, abs(float(fv.get("volatility", 0.0) or 0.0)) * 6.0))
+            )
+        entry_q_est = _clamp01(abs(float(score)) * 0.55 + 0.2)
+        fv_dict: dict[str, Any] | None = fv if isinstance(fv, dict) else None
+        learn_vec = build_feature_vector_from_external_payload(
+            payload,
+            signal_hint=signal,
+            fv_dict=fv_dict,
+            predicted_regime=pred_regime_agent,
+        )
+        p_override = _p_win_override_from_payload(payload)
+        if p_override is not None:
+            p_win = float(p_override)
+            reasoning.append(f"P(win) from agent payload: {p_win:.3f}.")
+        else:
+            p_win = predict_pwin_probability(
+                mode=exe_mode,
+                feature_vector=learn_vec,
+                entry_quality=entry_q_est,
+                predicted_regime=pred_regime_agent,
+                strategy="EXTERNAL",
+                volatility_proxy=vol_proxy,
+                drawdown_proxy=0.0,
+                stability_proxy=0.55 if not regime_uncertain else 0.42,
+            )
+            reasoning.append(f"P(win) from brain model ({exe_mode}): {p_win:.3f}.")
+
+        if pred_regime_agent is not None:
+            reasoning.append(f"Agent predicted regime: {pred_regime_agent}.")
+        else:
+            reasoning.append(
+                "Agent regime: null/missing — conservative damp on confidence and sizing (uniform prior)."
+            )
+
+        base_conf = _clamp01(float(confidence))
+        if regime_uncertain:
+            base_conf = _clamp01(base_conf * 0.82)
+            reasoning.append("Regime-unknown damp: base confidence ×0.82 before learning fusion.")
+
+        policy_sc = _clamp01(
+            policy_score_for_signal(learn_vec, exe_mode, signal)
+        )
+        reasoning.append(
+            f"RL policy score ({exe_mode}, non-override): {policy_sc:.3f} "
+            f"(min-samples gate may neutralize)."
+        )
+
+        final_score = _clamp01(base_conf * 0.4 + p_win * 0.3 + policy_sc * 0.3)
+        reasoning.append(
+            f"Fused score (0.4·conf + 0.3·p(win) + 0.3·policy): {final_score:.3f} "
+            f"(base {base_conf:.3f})."
+        )
+
+        min_c = effective_min_confidence_to_buy(ext, exe_mode)
+        if min_c > 0.0 and signal in ("BUY", "SELL") and final_score < min_c:
+            signal = "HOLD"
+            reasoning.append(
+                f"minConfidenceToBuy gate: combined {final_score:.3f} < {min_c:.3f} ({exe_mode}) → WAIT."
+            )
+
+        confidence = final_score
+
+        if ext.get("block_buys") and signal == "BUY":
+            signal = "HOLD"
+            reasoning.append("External config: blockBuys — buy suppressed.")
+        if ext.get("block_sells") and signal == "SELL":
+            signal = "HOLD"
+            reasoning.append("External config: blockSells — sell suppressed.")
 
         filters = {"correlation_block": False, "risk_block": False}
         explained = explain_trade(
@@ -337,6 +508,8 @@ def compute_external_decision(payload: dict[str, Any]) -> dict[str, Any]:
             "signal": signal,
             "confidence": round(confidence, 4),
             "reasoning": reasoning[:24],
+            "_p_win": p_win,
+            "_regime_uncertain": regime_uncertain,
         }
         logger.info(
             "external_decision symbol=%s signal=%s confidence=%s",
@@ -390,22 +563,36 @@ def _finalize_external_dict(
 
 def safe_external_decision(payload: dict[str, Any]) -> dict[str, Any]:
     """Always returns validate_external_decision-shaped dict; never raises."""
+    sym: str | None = None
+    ext = clamp_external_request_config(
+        payload.get("config") if isinstance(payload, dict) else None
+    )
     try:
-        sym = None
         if isinstance(payload, dict):
             sym = str(payload.get("symbol") or "").strip() or None
         state = load_sim_state()
+        effective_state = apply_external_config_overlay(state, ext)
         out = compute_external_decision(payload)
+        p_win = 0.5
+        regime_uncertain = False
         if not isinstance(out, dict):
-            iq = merge_api_quality_fields(sym, state)
+            iq = merge_api_quality_fields(sym, effective_state)
+            iq = apply_external_position_cap(iq, ext)
             return _finalize_external_dict(
                 sym=sym,
                 signal="HOLD",
                 confidence=0.0,
                 reasoning=list(_FALLBACK["reasoning"]),
                 iq=iq,
-                state=state,
+                state=effective_state,
             )
+        if isinstance(out, dict):
+            try:
+                p_win = float(out.pop("_p_win", 0.5) or 0.5)
+            except (TypeError, ValueError):
+                p_win = 0.5
+            p_win = _clamp01(max(0.0, min(1.0, p_win)))
+            regime_uncertain = bool(out.pop("_regime_uncertain", False))
         sig = str(out.get("signal", "HOLD")).upper()
         if sig not in {"BUY", "SELL", "HOLD", "WAIT"}:
             sig = "HOLD"
@@ -417,22 +604,61 @@ def safe_external_decision(payload: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(reasons, list):
             reasons = [str(reasons)] if reasons is not None else []
         reasons = [str(x) for x in reasons][:32]
-        iq = merge_api_quality_fields(sym, state)
+        iq = merge_api_quality_fields(sym, effective_state)
+        exe_safe = _execution_mode_from_payload(payload) if isinstance(payload, dict) else "SIM"
+        min_c = effective_min_confidence_to_buy(ext, exe_safe)
+        if min_c > 0.0 and sig in ("BUY", "SELL"):
+            if conf < min_c:
+                sig = "HOLD"
+                reasons = list(reasons) + [
+                    f"External config: min confidence to buy ({exe_safe}) not met; deferred to WAIT."
+                ]
+        if sig in ("BUY", "SELL"):
+            iq = apply_learning_aware_quality_adjustments(
+                iq,
+                ext,
+                signal=sig,
+                p_win=p_win,
+                final_score=conf,
+                regime_uncertain=regime_uncertain,
+            )
+        iq = apply_external_position_cap(iq, ext)
+        if float(ext.get("min_entry_quality") or 0) > 0 and sig in ("BUY", "SELL"):
+            try:
+                eq = float(iq.get("entryQuality", 0.0) or 0.0)
+            except (TypeError, ValueError):
+                eq = 0.0
+            if eq < float(ext["min_entry_quality"]):
+                sig = "HOLD"
+                reasons = list(reasons) + [
+                    "External config: minEntryQuality not met; deferred to WAIT."
+                ]
+        if sig not in ("BUY", "SELL"):
+            iq = dict(iq)
+            iq["positionSize"] = 0.0
+
         return _finalize_external_dict(
-            sym=sym, signal=sig, confidence=conf, reasoning=reasons, iq=iq, state=state
+            sym=sym,
+            signal=sig,
+            confidence=conf,
+            reasoning=reasons,
+            iq=iq,
+            state=effective_state,
         )
     except Exception as exc:
         logger.exception("safe_external_decision: %s", exc)
-        sym_e = None
-        if isinstance(payload, dict):
+        sym_e = sym
+        if sym_e is None and isinstance(payload, dict):
             sym_e = str(payload.get("symbol") or "").strip() or None
         st = load_sim_state()
-        iq = merge_api_quality_fields(sym_e, st)
+        effective = apply_external_config_overlay(st, ext)
+        iq = merge_api_quality_fields(sym_e, effective)
+        iq = apply_external_position_cap(iq, ext)
         return _finalize_external_dict(
             sym=sym_e,
             signal="HOLD",
             confidence=0.0,
             reasoning=[format_safe_fallback_reason("error in decision engine")],
             iq=iq,
-            state=st,
+            state=effective,
         )

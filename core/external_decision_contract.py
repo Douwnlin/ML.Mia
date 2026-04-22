@@ -49,6 +49,10 @@ def summarize_external_payload(raw: Mapping[str, Any] | None) -> dict[str, Any]:
     for k, v in raw.items():
         if k in ("closes", "history") and isinstance(v, list):
             out[k] = f"<{len(v)} values>"
+        elif k == "config" and isinstance(v, dict):
+            out[k] = {ck: cv for ck, cv in list(v.items())[:24]}
+            if len(v) > 24:
+                out[k]["_truncated"] = True
         else:
             out[k] = v
     return out

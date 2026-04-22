@@ -86,6 +86,12 @@ from core.regime_engine import (
     regime_mr_bias,
     regime_momentum_bias,
 )
+from core.agent_learning import run_agent_learning_closed_trade
+from core.auto_configuration import (
+    maybe_run_auto_configuration,
+    on_trade_closed_bump_auto_config_counter,
+    sync_agent_auto_config_to_runtime_keys,
+)
 from core.feature_importance import (
     blend_meta_weights,
     record_trade_outcome,
@@ -2287,6 +2293,15 @@ def run_sim_loop(poll_seconds=20):
                         }
                     )
                 insert_sim_trade(trade)
+                try:
+                    runtime_config = run_agent_learning_closed_trade(
+                        trade,
+                        mode=str(execution_mode).upper(),
+                        full_close=bool(_full_position_close),
+                        runtime_config=runtime_config,
+                    )
+                except Exception as _learn_exc:
+                    log_event(f"agent_learning hook: {_learn_exc}", "WARNING")
                 _reg_st = pos.get("registry_strategy")
                 if _reg_st:
                     try:
@@ -2307,6 +2322,20 @@ def run_sim_loop(poll_seconds=20):
                     runtime_config = on_trade_closed_update_adaptive_tpsl(
                         runtime_config,
                         load_sim_trades(limit=max(80, int(runtime_config.get("tpsl_adaptive_lookback", 250)))),
+                    )
+                    _max_vol_loop = max(
+                        (
+                            float(volatility_snapshot.get(str(sym), {}).get("value", 0.0) or 0.0)
+                            for sym in symbols
+                        ),
+                        default=0.0,
+                    )
+                    runtime_config = on_trade_closed_bump_auto_config_counter(runtime_config)
+                    runtime_config = maybe_run_auto_configuration(
+                        runtime_config,
+                        equity=float(equity),
+                        drawdown=float(drawdown),
+                        max_vol=float(_max_vol_loop),
                     )
                 update_performance(
                     strategy=str(pos.get("strategy", "TREND")),

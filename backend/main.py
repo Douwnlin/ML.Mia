@@ -6,6 +6,7 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 
 from api.routes.external import router as external_router
+from api.routes.learning import router as learning_router
 from api.routes.metrics import router as metrics_router
 from api.routes.orders import router as orders_router
 from api.routes.sim import router as sim_router
@@ -39,6 +40,7 @@ app.add_middleware(
 # New product-facing backend template routes.
 app.include_router(router)
 app.include_router(external_router)
+app.include_router(learning_router)
 
 # Sim / metrics / orders for local Docker stack and integrations.
 app.include_router(sim_router, prefix="/sim", tags=["sim"])

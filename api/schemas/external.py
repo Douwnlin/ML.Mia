@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class ExternalDecisionResponse(BaseModel):
@@ -23,3 +23,19 @@ class ExternalDecisionResponse(BaseModel):
     sl: float = Field(ge=0.001, le=0.35, description="Stop-loss size as fraction of price")
     reasoning: list[str]
     version: str = Field(min_length=1, description="API contract version for agent compatibility checks")
+
+
+class ExternalDecisionRequest(BaseModel):
+    """POST /api/external/decision JSON body. Unknown fields ignored by this model; server accepts extra keys."""
+
+    model_config = ConfigDict(extra="allow")
+
+    symbol: str | None = None
+    price: float | None = None
+    indicators: dict[str, Any] | None = None
+    config: dict[str, Any] | None = Field(
+        default=None,
+        description="Soft constraints: sizing, TP/SL overlays, thresholds, blockBuys/blockSells (clamped in brain).",
+    )
+    closes: list[Any] | None = None
+    history: list[Any] | None = None

@@ -18,6 +18,23 @@ export const externalDecisionResponseSchema: z.ZodType<ExternalDecisionResponse>
   version: z.string().min(1),
 }) as z.ZodType<ExternalDecisionResponse>;
 
+/**
+ * POST /api/external/decision body (subset). Extra keys allowed; `config` is clamped server-side.
+ * See `core/external_decision_config.py` for recognized `config` keys (camelCase or snake_case).
+ */
+export const externalDecisionRequestSchema = z
+  .object({
+    symbol: z.string().optional(),
+    price: z.number().optional(),
+    indicators: z.record(z.string(), z.unknown()).optional(),
+    config: z.record(z.string(), z.unknown()).optional(),
+    closes: z.array(z.number()).optional(),
+    history: z.array(z.number()).optional(),
+  })
+  .passthrough();
+
+export type ExternalDecisionRequest = z.infer<typeof externalDecisionRequestSchema>;
+
 /** Sim trade row — optional fields align with SimTradeResponse (all optionals explicit). */
 export const simTradeResponseSchema: z.ZodType<SimTradeResponse> = z
   .object({

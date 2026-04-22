@@ -14,6 +14,11 @@ from fastapi import APIRouter, Request
 from api.schemas.external import ExternalDecisionResponse
 from core.decision_api_fields import merge_api_quality_fields
 from core.external_decision import safe_external_decision
+from core.external_decision_config import (
+    apply_external_config_overlay,
+    apply_external_position_cap,
+    clamp_external_request_config,
+)
 from core.external_decision_contract import (
     MIA_EXTERNAL_DECISION_API_VERSION,
     format_safe_fallback_reason,
@@ -44,14 +49,17 @@ async def post_external_decision(request: Request) -> ExternalDecisionResponse:
     tok = (os.getenv("MIA_EXTERNAL_DECISION_TOKEN") or os.getenv("EXTERNAL_DECISION_TOKEN") or "").strip()
     if tok:
         if request.headers.get("X-Mia-Token") != tok:
+            ext = clamp_external_request_config(raw.get("config"))
             st = load_sim_state()
+            st_eff = apply_external_config_overlay(st, ext)
             iq = merge_api_quality_fields(
                 str(raw.get("symbol") or "").strip() or None,
-                st,
+                st_eff,
             )
+            iq = apply_external_position_cap(iq, ext)
             tp, sl, _ = resolve_external_tp_sl_for_api(
                 str(raw.get("symbol") or "").strip() or None,
-                st,
+                st_eff,
                 trade_grade=str(iq.get("tradeGrade") or "C"),
                 signal="WAIT",
                 confidence=0.0,
@@ -80,12 +88,15 @@ async def post_external_decision(request: Request) -> ExternalDecisionResponse:
         return ExternalDecisionResponse.model_validate(out)
     except Exception as exc:
         logger.exception("external_decision route: %s", exc)
+        ext = clamp_external_request_config(raw.get("config"))
         st = load_sim_state()
+        st_eff = apply_external_config_overlay(st, ext)
         sym = str(raw.get("symbol") or "").strip() or None
-        iq = merge_api_quality_fields(sym, st)
+        iq = merge_api_quality_fields(sym, st_eff)
+        iq = apply_external_position_cap(iq, ext)
         tp, sl, _ = resolve_external_tp_sl_for_api(
             sym,
-            st,
+            st_eff,
             trade_grade=str(iq.get("tradeGrade") or "C"),
             signal="WAIT",
             confidence=0.0,
