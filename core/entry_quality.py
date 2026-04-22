@@ -128,38 +128,101 @@ def compute_entry_quality(
     }
 
 
-def trade_grade_label(score: float) -> str:
-    s = _clamp01(float(score))
-    if s >= 0.85:
+def blended_grade_score(
+    entry_quality: float,
+    confidence: float,
+    *,
+    p_win: float | None = None,
+) -> float:
+    """
+    Grade blend: entry quality, decision confidence, and P(win) when available.
+    Weights: 0.4 EQ + 0.4 confidence + 0.2 p_win. If p_win is omitted, uses 0.5 (neutral).
+    """
+    pw = _clamp01(float(p_win)) if p_win is not None else 0.5
+    return (
+        0.4 * _clamp01(entry_quality)
+        + 0.4 * _clamp01(confidence)
+        + 0.2 * pw
+    )
+
+
+def trade_grade_from_blended_score(blended: float) -> str:
+    """Letter grade from blended score — soft thresholds."""
+    s = _clamp01(float(blended))
+    if s >= 0.75:
         return "A+"
-    if s >= 0.70:
-        return "A"
     if s >= 0.60:
+        return "A"
+    if s >= 0.45:
         return "B"
     return "C"
 
 
-def quality_position_size_multiplier(score: float, runtime_config: dict[str, Any] | None) -> tuple[float, str, str]:
+# Minimum confidence for C→B uplift (must stay aligned with product safety).
+_MIN_CONFIDENCE_FOR_C_TO_B = 0.55
+_MIN_ENTRY_QUALITY_FOR_C_TO_B = 0.25
+
+
+def final_trade_grade(
+    entry_quality: float,
+    confidence: float,
+    p_win: float | None = None,
+) -> tuple[str, float]:
     """
-    Maps EntryQualityScore to position size multiplier and display grade.
-    Returns (multiplier, trade_grade, sizing_note). Multiplier 0 for grade C (reject before sizing).
+    Blended grade (EQ + confidence + optional P(win)) plus conditional uplift:
+    C → B when entry and confidence are both adequate.
+    Returns (grade, blended_score).
+    """
+    eq = _clamp01(float(entry_quality))
+    conf = _clamp01(float(confidence))
+    pw = _clamp01(float(p_win)) if p_win is not None else None
+    bs = blended_grade_score(eq, conf, p_win=pw)
+    g = trade_grade_from_blended_score(bs)
+    if g == "C" and eq >= _MIN_ENTRY_QUALITY_FOR_C_TO_B and conf >= _MIN_CONFIDENCE_FOR_C_TO_B:
+        g = "B"
+    return g, bs
+
+
+def trade_grade_label(score: float) -> str:
+    """Entry-only letter grade (same soft thresholds as blended mapping, on raw entry score)."""
+    return trade_grade_from_blended_score(_clamp01(float(score)))
+
+
+def quality_position_size_multiplier(
+    score: float,
+    runtime_config: dict[str, Any] | None,
+    decision_confidence: float | None = None,
+    p_win: float | None = None,
+) -> tuple[float, str, str]:
+    """
+    Maps entry quality (and optional decision confidence / P(win)) to size multiplier and trade grade.
+    When confidence is set, grade and sizing use the 0.4/0.4/0.2 blend; grade C → zero multiplier.
+    When confidence is omitted, uses entry score only vs entry_quality_trade_floor.
     """
     rc = runtime_config or {}
-    s = _clamp01(float(score))
-    floor = float(rc.get("entry_quality_trade_floor", 0.60))
-    if s < floor:
-        return 0.0, "C", "Trade grade C — below minimum quality"
-
-    grade = trade_grade_label(s)
+    s_entry = _clamp01(float(score))
+    floor = float(rc.get("entry_quality_trade_floor", 0.45))
     mode = str(rc.get("entry_quality_sizing_mode", "smooth")).lower()
     note = ""
 
+    if decision_confidence is None:
+        if s_entry < floor:
+            return 0.0, "C", "Trade grade C — below minimum quality"
+        grade = trade_grade_label(s_entry)
+        s_for_mult = s_entry
+    else:
+        conf = _clamp01(float(decision_confidence))
+        grade, _bs = final_trade_grade(s_entry, conf, p_win)
+        if grade == "C":
+            return 0.0, "C", "Trade grade C — blended entry quality + confidence below threshold"
+        s_for_mult = blended_grade_score(s_entry, conf, p_win=p_win)
+
     if mode == "tier":
-        aplus = float(rc.get("entry_quality_grade_aplus_min", 0.85))
-        amin = float(rc.get("entry_quality_grade_a_min", 0.70))
-        if s >= aplus:
+        aplus = float(rc.get("entry_quality_grade_aplus_min", 0.75))
+        amin = float(rc.get("entry_quality_grade_a_min", 0.60))
+        if s_for_mult >= aplus:
             mult = float(rc.get("entry_quality_tier_mult_aplus", 1.0))
-        elif s >= amin:
+        elif s_for_mult >= amin:
             mult = float(rc.get("entry_quality_tier_mult_a", 0.7))
         else:
             mult = float(rc.get("entry_quality_tier_mult_b", 0.3))
@@ -168,7 +231,7 @@ def quality_position_size_multiplier(score: float, runtime_config: dict[str, Any
     else:
         mn = float(rc.get("entry_quality_smooth_min_mult", 0.2))
         mx = float(rc.get("entry_quality_smooth_max_mult", 1.0))
-        mult = max(mn, min(mx, s))
+        mult = max(mn, min(mx, s_for_mult))
         if mult < mx - 1e-9:
             note = "Reduced size due to lower confidence"
 
@@ -188,6 +251,11 @@ def entry_quality_snapshot(
     forward_regime: dict[str, Any] | None,
     vol_bar: float,
     vol_engine: float,
+    decision_confidence: float | None = None,
+    p_win: float | None = None,
+    learning_mode: str | None = None,
+    drawdown_at_entry: float = 0.0,
+    system_stability: float = 0.5,
 ) -> dict[str, Any]:
     rc = runtime_config or {}
     w = (
@@ -208,8 +276,38 @@ def entry_quality_snapshot(
         weights=w,
     )
     score = float(snap.get("entry_quality_score", 0.0) or 0.0)
-    mult, grade, note = quality_position_size_multiplier(score, rc)
+
+    p_resolved: float | None = p_win
+    if p_resolved is None and learning_mode is not None:
+        from core.agent_learning import normalize_learning_mode, predict_pwin_probability
+
+        pred_reg: str | None = None
+        if isinstance(forward_regime, dict):
+            pr = forward_regime.get("predicted_regime")
+            if pr is not None and str(pr).strip():
+                pred_reg = str(pr).strip()
+        if not pred_reg and mia_regime:
+            pred_reg = str(mia_regime).strip()
+
+        vol_proxy = max(0.0, min(1.0, abs(float(vol_bar)) * 6.0))
+        p_resolved = predict_pwin_probability(
+            mode=normalize_learning_mode(learning_mode),
+            entry_quality=score,
+            predicted_regime=pred_reg,
+            strategy=str(strategy),
+            volatility_proxy=vol_proxy,
+            drawdown_proxy=max(0.0, min(1.0, float(drawdown_at_entry))),
+            stability_proxy=max(0.0, min(1.0, float(system_stability))),
+        )
+
+    p_eff = float(p_resolved) if p_resolved is not None else 0.5
+    snap["p_win"] = round(p_eff, 6)
+
+    mult, grade, note = quality_position_size_multiplier(score, rc, decision_confidence, p_resolved)
     snap["trade_grade"] = grade
+    if decision_confidence is not None:
+        _, bs = final_trade_grade(score, float(decision_confidence), p_resolved)
+        snap["grade_blend_score"] = round(bs, 6)
     snap["quality_size_multiplier"] = float(mult)
     snap["entry_quality_pct"] = round(score * 100.0, 1)
     snap["quality_sizing_note"] = note

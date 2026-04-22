@@ -38,7 +38,7 @@ from core.reentry_gate import (
     persist_reentry_states,
     reset_after_buy,
 )
-from core.entry_quality import entry_quality_snapshot
+from core.entry_quality import entry_quality_snapshot, final_trade_grade
 from core.drawdown_stability import (
     drawdown_sizing_mode,
     drawdown_sizing_note,
@@ -693,13 +693,6 @@ def run_sim_loop(poll_seconds=20):
         max_positions = brain.allowed_positions(mode)
         if dd_mode == "CRITICAL":
             max_positions = min(max_positions, 1)
-        dynamic_conf_floor = float(runtime_config.get("confidence_threshold", 0.7))
-        if str(execution_mode).upper() == "SIM":
-            dynamic_conf_floor = max(0.45, dynamic_conf_floor - 0.12)
-        if dd_mode == "CRITICAL":
-            dynamic_conf_floor = max(dynamic_conf_floor, 0.9)
-        elif dd_mode == "DEFENSIVE":
-            dynamic_conf_floor = max(dynamic_conf_floor, 0.8)
         max_positions = min(max_positions, int(runtime_config.get("max_concurrent_positions", 5)))
 
         if str(execution_mode).upper() == "SIM":
@@ -711,6 +704,7 @@ def run_sim_loop(poll_seconds=20):
         reentry_states = load_reentry_states(runtime_config)
 
         for symbol in symbols:
+            stability_01_loop = float(drawdown_stability_smoothed)
             if symbol not in prepared:
                 continue
             if positions.get(symbol) is not None:
@@ -950,6 +944,10 @@ def run_sim_loop(poll_seconds=20):
                 forward_regime=forward_regime if isinstance(forward_regime, dict) else None,
                 vol_bar=float(volatility),
                 vol_engine=_vol_eng,
+                decision_confidence=float(ensemble_conf),
+                learning_mode=str(execution_mode),
+                drawdown_at_entry=float(drawdown),
+                system_stability=float(stability_01_loop),
             )
             entry_quality_snap["system_stability_score"] = float(stability_01_loop)
             entry_quality_snap["system_stability_pct"] = round(float(stability_01_loop) * 100.0, 1)
@@ -1200,19 +1198,38 @@ def run_sim_loop(poll_seconds=20):
                                 }
                             )
                         continue
-                confidence_threshold = dynamic_conf_floor
+                rc_g = runtime_config
+                _thr = float(rc_g.get("recovery_gate_conf_normal", 0.70))
+                if float(volatility) >= float(rc_g.get("recovery_gate_volatility_high", 0.032)):
+                    _thr = float(rc_g.get("recovery_gate_conf_high_vol", 0.80))
+                elif float(stability_01_loop) >= float(rc_g.get("recovery_gate_stability_loose_above", 0.78)):
+                    _thr = float(rc_g.get("recovery_gate_conf_stable", 0.60))
+
+                if dd_mode == "STOP":
+                    confidence_threshold = max(0.92, _thr)
+                elif dd_mode == "CRITICAL":
+                    confidence_threshold = max(0.9, _thr)
+                elif dd_mode == "DEFENSIVE":
+                    confidence_threshold = max(0.8, _thr)
+                else:
+                    confidence_threshold = _thr
+
                 recovery_size_mult = 1.0
                 if recovery_mode == "CAUTIOUS":
                     recovery_size_mult = 0.7
-                    confidence_threshold += 0.05
+                    confidence_threshold += float(rc_g.get("recovery_gate_bump_cautious", 0.05))
                 elif recovery_mode == "DEFENSIVE":
                     recovery_size_mult = 0.5
-                    confidence_threshold += 0.10
+                    confidence_threshold += float(rc_g.get("recovery_gate_bump_defensive", 0.10))
                 elif recovery_mode == "RECOVERY":
                     recovery_size_mult = 0.3
-                    confidence_threshold += 0.15
-                    confidence_threshold = max(confidence_threshold, 0.8)
-                confidence_threshold = max(confidence_threshold, float(runtime_config.get("confidence_threshold", 0.7)))
+                    confidence_threshold += float(rc_g.get("recovery_gate_bump_recovery", 0.15))
+                    confidence_threshold = max(
+                        confidence_threshold,
+                        float(rc_g.get("recovery_gate_conf_recovery_state_min", 0.78)),
+                    )
+
+                confidence_threshold = float(max(0.35, min(confidence_threshold, 0.97)))
                 if conf < confidence_threshold:
                     _cb_key = f"recovery_conf:{symbol}"
                     _tnow = time.time()
@@ -1233,8 +1250,9 @@ def run_sim_loop(poll_seconds=20):
 
                 if sig_side == "long" and bool(runtime_config.get("entry_quality_enabled", True)):
                     _eq = float(entry_quality_snap.get("entry_quality_score", 0.0) or 0.0)
-                    _eq_floor = float(runtime_config.get("entry_quality_trade_floor", 0.60))
-                    if _eq < _eq_floor:
+                    _pwin_gate = float(entry_quality_snap.get("p_win") or 0.5)
+                    _tg_eff, _blend = final_trade_grade(_eq, conf, _pwin_gate)
+                    if _tg_eff == "C":
                         log_step(
                             {
                                 "time": _now(),
@@ -1244,7 +1262,7 @@ def run_sim_loop(poll_seconds=20):
                                 "strategy": strat,
                                 "action": "BLOCK",
                                 "reason": (
-                                    f"Entry quality grade C ({_eq:.3f} < {_eq_floor:.2f}) "
+                                    f"Entry quality grade C (blend={_blend:.3f}, eq={_eq:.3f}, conf={conf:.3f}) "
                                     f"(bounce={float(entry_quality_snap.get('entry_quality_bounce', 0.0)):.2f} "
                                     f"regime={float(entry_quality_snap.get('entry_quality_regime', 0.0)):.2f} "
                                     f"vol={float(entry_quality_snap.get('entry_quality_volatility', 0.0)):.2f})"

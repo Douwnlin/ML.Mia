@@ -38,6 +38,7 @@ from typing import Any, Mapping
 
 from core.agent_learning import normalize_learning_mode
 from core.config_runtime import clamp_runtime_config, default_runtime_config
+from core.entry_quality import final_trade_grade
 
 
 def _finite(x: Any, default: float = 0.0) -> float:
@@ -248,15 +249,14 @@ def apply_learning_aware_quality_adjustments(
     fs = float(max(0.0, min(final_score, 1.0)))
     agg = float(max(0.25, min(float(ext.get("auto_config_aggressiveness") or 1.0), 2.0)))
 
-    grade = str(out.get("tradeGrade") or "C").strip().upper()
+    try:
+        eq0 = float(out.get("entryQuality", 0.0) or 0.0)
+    except (TypeError, ValueError):
+        eq0 = 0.0
+    grade, _blend = final_trade_grade(eq0, fs, pw)
     if grade not in _GRADE_ORDER:
         grade = "C"
     g_idx = _GRADE_ORDER.index(grade)
-
-    if fs >= 0.72:
-        g_idx = min(g_idx + 1, len(_GRADE_ORDER) - 1)
-    elif fs < 0.38:
-        g_idx = max(g_idx - 1, 0)
     if regime_uncertain and sig in ("BUY", "SELL"):
         g_idx = min(g_idx, _GRADE_ORDER.index("B"))
 

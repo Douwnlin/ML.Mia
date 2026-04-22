@@ -120,12 +120,12 @@ def default_runtime_config() -> dict:
         "reentry_chop_range_ratio_max": 0.006,
         # Entry Quality Score — grading, dynamic size, floor reject (grade C)
         "entry_quality_enabled": True,
-        "entry_quality_trade_floor": 0.60,
+        "entry_quality_trade_floor": 0.45,
         "entry_quality_sizing_mode": "smooth",
         "entry_quality_smooth_min_mult": 0.2,
         "entry_quality_smooth_max_mult": 1.0,
-        "entry_quality_grade_aplus_min": 0.85,
-        "entry_quality_grade_a_min": 0.70,
+        "entry_quality_grade_aplus_min": 0.75,
+        "entry_quality_grade_a_min": 0.60,
         "entry_quality_tier_mult_aplus": 1.0,
         "entry_quality_tier_mult_a": 0.7,
         "entry_quality_tier_mult_b": 0.3,
@@ -195,6 +195,16 @@ def default_runtime_config() -> dict:
         "auto_config_metrics": {},
         "auto_config_safety_snapshot": {},
         "auto_config_revert_snapshot": {},
+        # Sim entry recovery gate (confidence vs ensemble conf) — not failsafe / not drawdown STOP
+        "recovery_gate_conf_normal": 0.70,
+        "recovery_gate_conf_high_vol": 0.80,
+        "recovery_gate_conf_stable": 0.60,
+        "recovery_gate_volatility_high": 0.032,
+        "recovery_gate_stability_loose_above": 0.78,
+        "recovery_gate_conf_recovery_state_min": 0.78,
+        "recovery_gate_bump_cautious": 0.05,
+        "recovery_gate_bump_defensive": 0.10,
+        "recovery_gate_bump_recovery": 0.15,
     }
 
 
@@ -339,7 +349,7 @@ def clamp_runtime_config(config: dict) -> dict:
     )
     out["entry_quality_enabled"] = bool(out.get("entry_quality_enabled", True))
     out["entry_quality_trade_floor"] = float(
-        max(0.45, min(float(out.get("entry_quality_trade_floor", 0.60)), 0.85))
+        max(0.45, min(float(out.get("entry_quality_trade_floor", 0.45)), 0.85))
     )
     _eq_mode = str(out.get("entry_quality_sizing_mode", "smooth")).lower()
     out["entry_quality_sizing_mode"] = "tier" if _eq_mode == "tier" else "smooth"
@@ -352,10 +362,10 @@ def clamp_runtime_config(config: dict) -> dict:
     if out["entry_quality_smooth_min_mult"] > out["entry_quality_smooth_max_mult"]:
         out["entry_quality_smooth_min_mult"] = out["entry_quality_smooth_max_mult"]
     out["entry_quality_grade_aplus_min"] = float(
-        max(0.75, min(float(out.get("entry_quality_grade_aplus_min", 0.85)), 0.98))
+        max(0.75, min(float(out.get("entry_quality_grade_aplus_min", 0.75)), 0.98))
     )
     out["entry_quality_grade_a_min"] = float(
-        max(0.55, min(float(out.get("entry_quality_grade_a_min", 0.70)), 0.9))
+        max(0.55, min(float(out.get("entry_quality_grade_a_min", 0.60)), 0.9))
     )
     if out["entry_quality_grade_a_min"] > out["entry_quality_grade_aplus_min"]:
         out["entry_quality_grade_a_min"] = out["entry_quality_grade_aplus_min"] - 0.05
@@ -417,6 +427,33 @@ def clamp_runtime_config(config: dict) -> dict:
         max(0.2, min(float(out.get("drawdown_defensive_size_mult", 0.65)), 1.0))
     )
     out["drawdown_protection_block_entries"] = bool(out.get("drawdown_protection_block_entries", True))
+    out["recovery_gate_conf_normal"] = float(
+        max(0.5, min(float(out.get("recovery_gate_conf_normal", 0.70)), 0.92))
+    )
+    out["recovery_gate_conf_high_vol"] = float(
+        max(0.55, min(float(out.get("recovery_gate_conf_high_vol", 0.80)), 0.95))
+    )
+    out["recovery_gate_conf_stable"] = float(
+        max(0.45, min(float(out.get("recovery_gate_conf_stable", 0.60)), 0.85))
+    )
+    out["recovery_gate_volatility_high"] = float(
+        max(0.012, min(float(out.get("recovery_gate_volatility_high", 0.032)), 0.12))
+    )
+    out["recovery_gate_stability_loose_above"] = float(
+        max(0.5, min(float(out.get("recovery_gate_stability_loose_above", 0.78)), 0.98))
+    )
+    out["recovery_gate_conf_recovery_state_min"] = float(
+        max(0.6, min(float(out.get("recovery_gate_conf_recovery_state_min", 0.78)), 0.95))
+    )
+    out["recovery_gate_bump_cautious"] = float(
+        max(0.0, min(float(out.get("recovery_gate_bump_cautious", 0.05)), 0.25))
+    )
+    out["recovery_gate_bump_defensive"] = float(
+        max(0.0, min(float(out.get("recovery_gate_bump_defensive", 0.10)), 0.35))
+    )
+    out["recovery_gate_bump_recovery"] = float(
+        max(0.0, min(float(out.get("recovery_gate_bump_recovery", 0.15)), 0.45))
+    )
     out["drawdown_protection_allow_sim"] = bool(out.get("drawdown_protection_allow_sim", False))
     out["asset_rotation_enabled"] = bool(out.get("asset_rotation_enabled", False))
     out["asset_rotation_interval_sec"] = float(
