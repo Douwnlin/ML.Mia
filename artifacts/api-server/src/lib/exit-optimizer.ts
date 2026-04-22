@@ -203,7 +203,9 @@ export async function getOptimalTpSl(
       samples: totalC,
     };
   }
-  const fb = adaptiveTpSlForGrade((grade ?? null) as "A+" | "A" | "B" | "C" | null);
+  const fb = adaptiveTpSlForGrade((grade ?? null) as "A+" | "A" | "B" | "C" | null)
+    // Default TP/SL when no grade is available (e.g. external model unavailable).
+    ?? { tpPercent: 1.0, slPercent: 0.8, label: "default" };
   return { tp: fb.tpPercent, sl: fb.slPercent, source: "fallback", samples: exact?.count ?? 0 };
 }
 

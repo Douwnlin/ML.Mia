@@ -109,6 +109,19 @@ export async function callExternalModel(
     const entryQuality = typeof data.entryQuality === "number" ? clamp01(data.entryQuality) : null;
     const tradeGrade = normalizeGrade(data.tradeGrade);
     const positionSize = typeof data.positionSize === "number" ? clamp01(data.positionSize) : null;
+    // Detect MIA's "broken default" response: HOLD with degenerate metadata
+    // (grade C, EQ 0, size 0). The upstream model is currently returning this
+    // constant payload — its scoring pipeline isn't producing a real opinion.
+    // Treat it as "model unavailable" so the caller falls back to the local
+    // technical signal (RSI/MACD/Bollinger/etc.) instead of always HOLDing.
+    // We DO trust degenerate BUY/SELL signals (handled in applyMiaGrade) since
+    // those carry directional information; only degenerate HOLD is meaningless.
+    const isBrokenDefault =
+      signal === "HOLD" &&
+      tradeGrade === "C" &&
+      (entryQuality === 0 || entryQuality === null) &&
+      (positionSize === 0 || positionSize === null);
+    if (isBrokenDefault) return null;
     return { signal, confidence, reasoning, entryQuality, tradeGrade, positionSize };
   } catch {
     return null;
