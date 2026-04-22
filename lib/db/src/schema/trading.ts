@@ -50,6 +50,30 @@ export const positionsTable = pgTable("positions", {
   tpPercentOverride: real("tp_percent_override"),
   slPercentOverride: real("sl_percent_override"),
   tradeGrade: text("trade_grade"),
+  // Max favorable / min adverse price seen since open (for MFE/MAE learning).
+  mfePrice: real("mfe_price"),
+  maePrice: real("mae_price"),
+  regimeAtEntry: text("regime_at_entry"),
+});
+
+// One row per CLOSED trade. Captures the full outcome with MFE/MAE so the
+// exit-optimizer can learn ideal TP/SL per (grade, regime).
+export const tradeOutcomesTable = pgTable("trade_outcomes", {
+  id: serial("id").primaryKey(),
+  symbol: text("symbol").notNull(),
+  mode: text("mode").notNull(),
+  entryPrice: real("entry_price").notNull(),
+  exitPrice: real("exit_price").notNull(),
+  quantity: real("quantity").notNull(),
+  pnl: real("pnl").notNull(),
+  pnlPercent: real("pnl_percent").notNull(),
+  mfePercent: real("mfe_percent").notNull().default(0),
+  maePercent: real("mae_percent").notNull().default(0),
+  holdSeconds: integer("hold_seconds").notNull().default(0),
+  regime: text("regime").notNull().default("unknown"),
+  tradeGrade: text("trade_grade"),
+  exitReason: text("exit_reason").notNull().default("agent"),
+  closedAt: timestamp("closed_at").defaultNow().notNull(),
 });
 
 export const securedEarningsTable = pgTable("secured_earnings", {

@@ -3,6 +3,7 @@ import { and, eq } from "drizzle-orm";
 import { getCurrentPrice, getLatestIndicators, getRecentCloses } from "./trading-engine.js";
 import { detectRegime, recordOutcome } from "./self-learning.js";
 import { logger } from "./logger.js";
+import { recordTradeOutcome } from "./exit-outcomes.js";
 
 const TICK_MS = 250;
 
@@ -125,6 +126,20 @@ async function sweepMode(mode: "live" | "paper", takeProfitPct: number | null, s
     const price = getCurrentPrice(pos.symbol);
     const pnlPct = ((price - pos.avgCost) / pos.avgCost) * 100;
     const state = getPosState(mode, pos.symbol);
+
+    // --- Update MFE/MAE for self-optimising exit engine ---
+    const newMfe = Math.max(pos.mfePrice ?? pos.avgCost, price);
+    const newMae = Math.min(pos.maePrice ?? pos.avgCost, price);
+    if (newMfe !== pos.mfePrice || newMae !== pos.maePrice) {
+      try {
+        await db.update(positionsTable)
+          .set({ mfePrice: newMfe, maePrice: newMae })
+          .where(and(eq(positionsTable.symbol, pos.symbol), eq(positionsTable.mode, mode)));
+        pos.mfePrice = newMfe;
+        pos.maePrice = newMae;
+      } catch { /* non-fatal */ }
+    }
+
     // Per-position adaptive TP/SL overrides win over global config
     const effTp = pos.tpPercentOverride ?? takeProfitPct;
     const effSl = pos.slPercentOverride ?? stopLossPct;
@@ -164,6 +179,16 @@ async function sweepMode(mode: "live" | "paper", takeProfitPct: number | null, s
         symbol: pos.symbol, strategy, mode,
         entryPrice: pos.avgCost, exitPrice: price, quantity: pos.quantity,
         pnl, regime, indicators: ind, holdSeconds,
+      });
+      await recordTradeOutcome({
+        symbol: pos.symbol, mode,
+        entryPrice: pos.avgCost, exitPrice: price, quantity: pos.quantity,
+        openedAt: pos.openedAt,
+        mfePrice: pos.mfePrice ?? Math.max(pos.avgCost, price),
+        maePrice: pos.maePrice ?? Math.min(pos.avgCost, price),
+        regime: pos.regimeAtEntry ?? regime,
+        tradeGrade: pos.tradeGrade ?? null,
+        exitReason: sourceTagFor(triggerReason),
       });
     } catch (e) {
       logger.warn({ err: e }, "recordOutcome failed in risk monitor");

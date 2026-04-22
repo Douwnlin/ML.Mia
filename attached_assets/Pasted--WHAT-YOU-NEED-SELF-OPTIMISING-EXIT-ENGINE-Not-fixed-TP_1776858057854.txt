@@ -1,0 +1,153 @@
+🧠 WHAT YOU NEED: “SELF-OPTIMISING EXIT ENGINE”
+
+Not fixed TP/SL.
+
+Not manual tuning.
+
+👉 You need:
+
+Mia learns:
+“What TP/SL actually works in THIS market”
+🔬 CORE IDEA
+
+Turn every trade into a learning datapoint
+
+📊 For each trade, log:
+entry_price
+max_favourable_excursion (MFE)
+max_adverse_excursion (MAE)
+exit_price
+trade_duration
+regime (trend / range)
+grade (A+, A, B)
+🧠 WHY THIS MATTERS
+
+You’ll discover:
+
+“Most trades hit +1.3% before reversing”
+“Most losses go to -0.8%, not -1.5%”
+
+👉 That tells you optimal TP/SL
+
+🧩 STEP 1 — BUILD TP/SL LEARNING DATASET
+
+👉 Master prompt for Cursor:
+
+Build a trade outcome tracker.
+
+For every trade, record:
+
+- entry_price
+- exit_price
+- max_price_seen_after_entry (MFE)
+- min_price_seen_after_entry (MAE)
+- time_in_trade
+- trade_grade
+- market_regime
+
+Store in database (SQLite or existing persistence layer).
+
+Ensure this runs in both SIM and LIVE modes.
+🧩 STEP 2 — COMPUTE OPTIMAL TP/SL
+
+Now analyse patterns.
+
+📊 Example logic:
+For each trade group (by grade + regime):
+
+Compute:
+- avg MFE
+- avg MAE
+- percentile MFE (70th, 80th)
+- percentile MAE
+🧠 Then derive:
+TP ≈ 70–80% of MFE
+SL ≈ 80–90% of MAE
+Example:
+A trades:
+MFE avg = +2.4%
+MAE avg = -0.9%
+
+→ TP = 2.0%
+→ SL = 0.8–1.0%
+🧩 STEP 3 — ADAPT TP/SL DYNAMICALLY
+
+Instead of:
+
+Fixed TP/SL ❌
+
+Use:
+
+TP/SL = function(grade, regime, volatility)
+Example:
+if grade == "A+":
+  TP = high_percentile_MFE
+  SL = tight MAE
+
+if regime == "RANGE":
+  TP smaller
+  SL tighter
+
+if regime == "TREND":
+  TP larger
+  SL wider
+🧩 STEP 4 — ONLINE LEARNING (KEY)
+
+Update continuously:
+
+Every N trades (e.g. 50):
+
+Recalculate optimal TP/SL
+Update runtime config
+
+👉 Now Mia evolves automatically.
+
+🧠 STEP 5 — ADD EXPECTANCY OPTIMIZER
+
+Don’t optimize win rate.
+
+Optimize:
+
+Expectancy = (win% × avg win) - (loss% × avg loss)
+Cursor prompt:
+Build a TP/SL optimizer.
+
+Goal:
+Maximize expectancy, not win rate.
+
+Test different TP/SL combinations on recent trades:
+
+- TP: 1% → 3%
+- SL: 0.5% → 2%
+
+Compute expectancy for each pair.
+
+Select best-performing combination.
+
+Update system parameters.
+🔥 STEP 6 — ADVANCED (NEXT LEVEL)
+Reinforcement-style reward
+
+Reward:
+
+profit - drawdown penalty
+
+👉 Mia learns:
+
+“Smaller losses > occasional big losses”
+⚠️ WHY YOUR CURRENT SYSTEM FAILS
+
+With:
+
+40% win rate
+TP 2% / SL 1.5%
+
+You need:
+
+Avg win >> Avg loss
+
+But likely:
+
+Your winners aren’t reaching full TP consistently
+
+👉 That kills expectancy

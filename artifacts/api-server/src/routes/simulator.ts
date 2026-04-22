@@ -13,6 +13,8 @@ import {
 import { detectRegime, pickStrategyForContext, applyMemoryToSignal, recordOutcome } from "../lib/self-learning.js";
 import { callExternalModel, applyMiaGrade, type ModelMeta } from "../lib/external-model.js";
 import { adaptiveTpSlForGrade } from "../lib/adaptive-tp-sl.js";
+import { getOptimalTpSl } from "../lib/exit-optimizer.js";
+import { recordTradeOutcome } from "../lib/exit-outcomes.js";
 import { calcSharpeRatio } from "../lib/sharpe.js";
 import { getUsdToGbpRate, gbpToUsd, gbpToUsdSync, warmFxCache } from "../lib/fx.js";
 
@@ -265,8 +267,19 @@ router.post("/run", async (req, res) => {
     if (positions[0]) {
       pnl = Math.round((price - positions[0].avgCost) * positions[0].quantity * 100) / 100;
       closedPos = { avgCost: positions[0].avgCost, quantity: positions[0].quantity, openedAt: positions[0].openedAt };
+      const _p = positions[0];
       await db.delete(positionsTable)
         .where(and(eq(positionsTable.symbol, symbol), eq(positionsTable.mode, "paper")));
+      await recordTradeOutcome({
+        symbol, mode: "paper",
+        entryPrice: _p.avgCost, exitPrice: price, quantity: _p.quantity,
+        openedAt: _p.openedAt,
+        mfePrice: _p.mfePrice ?? Math.max(_p.avgCost, price),
+        maePrice: _p.maePrice ?? Math.min(_p.avgCost, price),
+        regime: _p.regimeAtEntry ?? regime,
+        tradeGrade: _p.tradeGrade ?? null,
+        exitReason: "agent",
+      });
     } else {
       effectiveSignal = "HOLD";
       reasoning = [`No open ${symbol} position to sell — skipping`, ...reasoning];
@@ -298,15 +311,19 @@ router.post("/run", async (req, res) => {
           await db.update(positionsTable).set({ quantity: totalQty, avgCost })
             .where(and(eq(positionsTable.symbol, symbol), eq(positionsTable.mode, "paper")));
         } else {
-          const adapt = config?.adaptiveTpSl ? adaptiveTpSlForGrade(modelMeta?.tradeGrade) : null;
-          if (adapt) {
-            reasoning = [`[Adaptive TP/SL → grade ${adapt.label}: TP ${adapt.tpPercent}% / SL ${adapt.slPercent}%]`, ...reasoning];
+          let tpOv: number | null = null;
+          let slOv: number | null = null;
+          if (config?.adaptiveTpSl) {
+            const learned = await getOptimalTpSl(modelMeta?.tradeGrade ?? null, regime);
+            tpOv = learned.tp; slOv = learned.sl;
+            reasoning = [`[Adaptive TP/SL ${learned.source}: TP ${learned.tp}% / SL ${learned.sl}% (${learned.samples} samples, ${regime})]`, ...reasoning];
           }
           await db.insert(positionsTable).values({
             symbol, quantity: finalQty, avgCost: price, mode: "paper",
-            tpPercentOverride: adapt?.tpPercent ?? null,
-            slPercentOverride: adapt?.slPercent ?? null,
+            tpPercentOverride: tpOv,
+            slPercentOverride: slOv,
             tradeGrade: modelMeta?.tradeGrade ?? null,
+            mfePrice: price, maePrice: price, regimeAtEntry: regime,
           });
         }
         quantity = finalQty;
