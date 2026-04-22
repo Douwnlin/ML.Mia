@@ -13,6 +13,8 @@ import { detectRegime, pickStrategyForContext, applyMemoryToSignal, recordOutcom
 import { computeTradeBudget, getSymbolBuyHeadroomUsd, getPerSymbolBudget } from "../lib/trade-budget.js";
 import { startGracefulShutdown, getShutdownState } from "../lib/graceful-shutdown.js";
 import { adaptiveTpSlForGrade } from "../lib/adaptive-tp-sl.js";
+import { getOptimalTpSl } from "../lib/exit-optimizer.js";
+import { recordTradeOutcome } from "../lib/exit-outcomes.js";
 import {
   callExternalModel,
   applyMiaGrade,
@@ -199,8 +201,21 @@ router.post("/run", async (req, res) => {
     if (positions[0]) {
       pnl = Math.round((price - positions[0].avgCost) * positions[0].quantity * 100) / 100;
       closedPos = { avgCost: positions[0].avgCost, quantity: positions[0].quantity, openedAt: positions[0].openedAt };
+      const _p = positions[0];
       await db.delete(positionsTable)
         .where(and(eq(positionsTable.symbol, symbol), eq(positionsTable.mode, "live")));
+      try {
+        await recordTradeOutcome({
+          symbol, mode: "live",
+          entryPrice: _p.avgCost, exitPrice: price, quantity: _p.quantity,
+          openedAt: _p.openedAt,
+          mfePrice: _p.mfePrice ?? Math.max(_p.avgCost, price),
+          maePrice: _p.maePrice ?? Math.min(_p.avgCost, price),
+          regime: _p.regimeAtEntry ?? regime,
+          tradeGrade: _p.tradeGrade ?? null,
+          exitReason: "agent-sell",
+        });
+      } catch {}
     } else {
       effectiveSignal = "HOLD";
       reasoning = [`No open ${symbol} position to sell — skipping`, ...reasoning];
@@ -227,14 +242,18 @@ router.post("/run", async (req, res) => {
         await db.update(positionsTable).set({ quantity: totalQty, avgCost })
           .where(and(eq(positionsTable.symbol, symbol), eq(positionsTable.mode, "live")));
       } else {
-        const adapt = config?.adaptiveTpSl ? adaptiveTpSlForGrade(modelMeta?.tradeGrade) : null;
-        if (adapt) {
-          reasoning = [`[Adaptive TP/SL → grade ${adapt.label}: TP ${adapt.tpPercent}% / SL ${adapt.slPercent}%]`, ...reasoning];
+        let tpOv: number | null = null;
+        let slOv: number | null = null;
+        if (config?.adaptiveTpSl) {
+          const learned = await getOptimalTpSl(modelMeta?.tradeGrade ?? null, regime);
+          tpOv = learned.tp; slOv = learned.sl;
+          reasoning = [`[Adaptive TP/SL ${learned.source}: TP ${learned.tp}% / SL ${learned.sl}% (${learned.samples} samples, ${regime})]`, ...reasoning];
         }
         await db.insert(positionsTable).values({
           symbol, quantity: cappedQty, avgCost: price, mode: "live",
-          tpPercentOverride: adapt?.tpPercent ?? null,
-          slPercentOverride: adapt?.slPercent ?? null,
+          tpPercentOverride: tpOv,
+          slPercentOverride: slOv,
+          mfePrice: price, maePrice: price, regimeAtEntry: regime,
           tradeGrade: modelMeta?.tradeGrade ?? null,
         });
       }
@@ -320,11 +339,25 @@ router.post("/run-all", async (req, res) => {
     if (pos.avgCost <= 0) continue;
     const price = getCurrentPrice(pos.symbol);
     const pnlPct = ((price - pos.avgCost) / pos.avgCost) * 100;
+
+    const newMfe = Math.max(pos.mfePrice ?? pos.avgCost, price);
+    const newMae = Math.min(pos.maePrice ?? pos.avgCost, price);
+    if (newMfe !== pos.mfePrice || newMae !== pos.maePrice) {
+      try {
+        await db.update(positionsTable)
+          .set({ mfePrice: newMfe, maePrice: newMae })
+          .where(and(eq(positionsTable.symbol, pos.symbol), eq(positionsTable.mode, "live")));
+        pos.mfePrice = newMfe; pos.maePrice = newMae;
+      } catch {}
+    }
+
+    const effTp = pos.tpPercentOverride ?? takeProfitPct;
+    const effSl = pos.slPercentOverride ?? stopLossPct;
     let triggerReason: string | null = null;
-    if (takeProfitPct !== null && pnlPct >= takeProfitPct) {
-      triggerReason = `Take-profit hit: PnL ${pnlPct.toFixed(2)}% ≥ target ${takeProfitPct}% — closing position`;
-    } else if (stopLossPct !== null && pnlPct <= -stopLossPct) {
-      triggerReason = `Stop-loss hit: PnL ${pnlPct.toFixed(2)}% ≤ -${stopLossPct}% — closing position`;
+    if (effTp !== null && pnlPct >= effTp) {
+      triggerReason = `Take-profit hit: PnL ${pnlPct.toFixed(2)}% ≥ target ${effTp}% — closing position`;
+    } else if (effSl !== null && pnlPct <= -effSl) {
+      triggerReason = `Stop-loss hit: PnL ${pnlPct.toFixed(2)}% ≤ -${effSl}% — closing position`;
     }
     if (!triggerReason) continue;
 
@@ -359,6 +392,17 @@ router.post("/run-all", async (req, res) => {
         symbol: pos.symbol, strategy: globalFallbackStrategy, mode: "live",
         entryPrice: pos.avgCost, exitPrice: price, quantity: pos.quantity,
         pnl, regime: sweepRegime, indicators: sweepInd, holdSeconds: holdSecondsTpSl,
+      });
+    } catch {}
+    try {
+      await recordTradeOutcome({
+        symbol: pos.symbol, mode: "live",
+        entryPrice: pos.avgCost, exitPrice: price, quantity: pos.quantity,
+        openedAt: pos.openedAt,
+        mfePrice: pos.mfePrice, maePrice: pos.maePrice,
+        regime: pos.regimeAtEntry ?? sweepRegime,
+        tradeGrade: pos.tradeGrade ?? null,
+        exitReason: triggerReason.startsWith("Take-profit") ? "take-profit" : "stop-loss",
       });
     } catch {}
 
@@ -443,8 +487,21 @@ router.post("/run-all", async (req, res) => {
       if (positions[0]) {
         pnl = Math.round((price - positions[0].avgCost) * positions[0].quantity * 100) / 100;
         closedPos = { avgCost: positions[0].avgCost, quantity: positions[0].quantity, openedAt: positions[0].openedAt };
+        const _p = positions[0];
         await db.delete(positionsTable)
           .where(and(eq(positionsTable.symbol, symbol), eq(positionsTable.mode, "live")));
+        try {
+          await recordTradeOutcome({
+            symbol, mode: "live",
+            entryPrice: _p.avgCost, exitPrice: price, quantity: _p.quantity,
+            openedAt: _p.openedAt,
+            mfePrice: _p.mfePrice ?? Math.max(_p.avgCost, price),
+            maePrice: _p.maePrice ?? Math.min(_p.avgCost, price),
+            regime: _p.regimeAtEntry ?? regime,
+            tradeGrade: _p.tradeGrade ?? null,
+            exitReason: "agent-sell",
+          });
+        } catch {}
       } else {
         effectiveSignal = "HOLD";
         reasoning = [`No open ${symbol} position to sell — skipping`, ...reasoning];
@@ -471,14 +528,18 @@ router.post("/run-all", async (req, res) => {
           await db.update(positionsTable).set({ quantity: totalQty, avgCost })
             .where(and(eq(positionsTable.symbol, symbol), eq(positionsTable.mode, "live")));
         } else {
-          const adapt = config?.adaptiveTpSl ? adaptiveTpSlForGrade(modelMeta?.tradeGrade) : null;
-          if (adapt) {
-            reasoning = [`[Adaptive TP/SL → grade ${adapt.label}: TP ${adapt.tpPercent}% / SL ${adapt.slPercent}%]`, ...reasoning];
+          let tpOv: number | null = null;
+          let slOv: number | null = null;
+          if (config?.adaptiveTpSl) {
+            const learned = await getOptimalTpSl(modelMeta?.tradeGrade ?? null, regime);
+            tpOv = learned.tp; slOv = learned.sl;
+            reasoning = [`[Adaptive TP/SL ${learned.source}: TP ${learned.tp}% / SL ${learned.sl}% (${learned.samples} samples, ${regime})]`, ...reasoning];
           }
           await db.insert(positionsTable).values({
             symbol, quantity: cappedQty, avgCost: price, mode: "live",
-            tpPercentOverride: adapt?.tpPercent ?? null,
-            slPercentOverride: adapt?.slPercent ?? null,
+            tpPercentOverride: tpOv,
+            slPercentOverride: slOv,
+            mfePrice: price, maePrice: price, regimeAtEntry: regime,
             tradeGrade: modelMeta?.tradeGrade ?? null,
           });
         }

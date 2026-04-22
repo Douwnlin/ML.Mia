@@ -1,0 +1,36 @@
+What was implemented
+1. core/asset_rotation.py
+
+Builds per-symbol stats from recent sim_trades: win rate, PnL sums, loss streak (from newest trades), drawdown proxy on cumulative PnL, trade count.
+Score = weighted mix of performance (WR + mean PnL), 15m trend strength (mtf_trend15_by_symbol), vol term (preference near asset_rotation_vol_target), minus drawdown and loss-streak penalties; then min–max normalized to [0,1] over the universe.
+Stability: recomputes at most every asset_rotation_interval_sec (default 15m); asset_rotation_sticky_bonus for names already active.
+Loss / weakness rules → temporary disable with reason + asset_rotation_disable_cooldown_sec (stored under asset_rotation.disabled with until / reason).
+Selection: top asset_rotation_core_slots (capped at max_active - 1 when exploration is on), plus one exploration name from the rest (favours higher vol and fewer trades among non-core).
+Fallback if everything is disabled: still fills at least one name so the book does not go empty.
+Helpers: maybe_refresh_asset_rotation, rotation_allows_entry, traced refresh_asset_rotation_snapshot.
+2. pipeline/sim_runner.py
+
+After MTF scanner + vol snapshots, loads trades_for_meta (lookback-sized), runs maybe_refresh_asset_rotation (optional scan_top_liquid_pairs when asset_rotation_scan_universe > 0 to widen the universe).
+New entries are blocked unless the symbol is in rotation_entry_set (log: asset_rotation: symbol not in active rotation set).
+Exits / open positions unchanged.
+PortfolioBrain.approve_trade also receives rotation_active as a second line of defence.
+3. core/portfolio_brain.py
+
+approve_trade(..., rotation_active: set[str] | None = None) — rejects symbols not in the set when rotation is active.
+4. core/config_runtime.py
+
+Defaults for all asset_rotation_* knobs (feature off by default via asset_rotation_enabled: False) + clamp_runtime_config bounds.
+5. UI / API
+
+GET /markets/rotation — asset_rotation snapshot, asset_rotation_enabled, bot symbols.
+GET /markets/scan?include_rotation=true — same liquidity scan as before, plus asset_rotation, asset_rotation_config_enabled, bot_symbols.
+6. Tests
+
+tests/test_asset_rotation.py (disabled path, refresh shape, rotation_allows_entry).
+How to turn it on
+Set persisted runtime_config (or defaults in config you merge) with at least:
+
+asset_rotation_enabled: true
+Tune asset_rotation_max_active (3–5), asset_rotation_interval_sec, weights, and disable thresholds as needed.
+Note on “strategy selection”
+Per-symbol dynamic strategies are unchanged; rotation restricts which symbols may open new risk so the stack only trades names that pass the rotation filter.

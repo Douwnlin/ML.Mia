@@ -29,8 +29,10 @@ export async function recordTradeOutcome(args: {
     const pnlPercent = ((exitPrice - entryPrice) / entryPrice) * 100;
     // MFE = max favorable (highest price seen) → upside swing in % above entry.
     // MAE = min adverse (lowest price seen) → downside swing in % below entry.
-    const mfe = mfePrice !== null ? mfePrice : Math.max(entryPrice, exitPrice);
-    const mae = maePrice !== null ? maePrice : Math.min(entryPrice, exitPrice);
+    // Always fold the exit price into MFE/MAE so the close-tick extreme is captured
+    // even when the running tracker hasn't been refreshed since the last sweep.
+    const mfe = Math.max(mfePrice ?? entryPrice, exitPrice, entryPrice);
+    const mae = Math.min(maePrice ?? entryPrice, exitPrice, entryPrice);
     const mfePercent = ((mfe - entryPrice) / entryPrice) * 100;
     const maePercent = ((mae - entryPrice) / entryPrice) * 100;
     const holdSeconds = Math.max(0, Math.floor((Date.now() - new Date(openedAt).getTime()) / 1000));

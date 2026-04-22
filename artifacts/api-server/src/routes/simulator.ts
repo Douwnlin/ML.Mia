@@ -403,11 +403,27 @@ router.post("/run-all", async (req, res) => {
     if (pos.avgCost <= 0) continue;
     const price = getCurrentPrice(pos.symbol);
     const pnlPct = ((price - pos.avgCost) / pos.avgCost) * 100;
+
+    // MFE/MAE update
+    const newMfe = Math.max(pos.mfePrice ?? pos.avgCost, price);
+    const newMae = Math.min(pos.maePrice ?? pos.avgCost, price);
+    if (newMfe !== pos.mfePrice || newMae !== pos.maePrice) {
+      try {
+        await db.update(positionsTable)
+          .set({ mfePrice: newMfe, maePrice: newMae })
+          .where(and(eq(positionsTable.symbol, pos.symbol), eq(positionsTable.mode, "paper")));
+        pos.mfePrice = newMfe; pos.maePrice = newMae;
+      } catch {}
+    }
+
+    // Per-position TP/SL overrides win
+    const effTp = pos.tpPercentOverride ?? takeProfitPct;
+    const effSl = pos.slPercentOverride ?? stopLossPct;
     let triggerReason: string | null = null;
-    if (takeProfitPct !== null && pnlPct >= takeProfitPct) {
-      triggerReason = `Take-profit hit: PnL ${pnlPct.toFixed(2)}% ≥ target ${takeProfitPct}% — closing position`;
-    } else if (stopLossPct !== null && pnlPct <= -stopLossPct) {
-      triggerReason = `Stop-loss hit: PnL ${pnlPct.toFixed(2)}% ≤ -${stopLossPct}% — closing position`;
+    if (effTp !== null && pnlPct >= effTp) {
+      triggerReason = `Take-profit hit: PnL ${pnlPct.toFixed(2)}% ≥ target ${effTp}% — closing position`;
+    } else if (effSl !== null && pnlPct <= -effSl) {
+      triggerReason = `Stop-loss hit: PnL ${pnlPct.toFixed(2)}% ≤ -${effSl}% — closing position`;
     }
     if (!triggerReason) continue;
 
@@ -442,6 +458,17 @@ router.post("/run-all", async (req, res) => {
         symbol: pos.symbol, strategy: trade.strategy, mode: "paper",
         entryPrice: pos.avgCost, exitPrice: price, quantity: pos.quantity,
         pnl, regime: sweepRegime, indicators: sweepInd, holdSeconds: holdSecondsTpSl,
+      });
+    } catch {}
+    try {
+      await recordTradeOutcome({
+        symbol: pos.symbol, mode: "paper",
+        entryPrice: pos.avgCost, exitPrice: price, quantity: pos.quantity,
+        openedAt: pos.openedAt,
+        mfePrice: pos.mfePrice, maePrice: pos.maePrice,
+        regime: pos.regimeAtEntry ?? sweepRegime,
+        tradeGrade: pos.tradeGrade ?? null,
+        exitReason: triggerReason.startsWith("Take-profit") ? "take-profit" : "stop-loss",
       });
     } catch {}
 
@@ -531,8 +558,20 @@ router.post("/run-all", async (req, res) => {
       if (positions[0]) {
         pnl = Math.round((price - positions[0].avgCost) * positions[0].quantity * 100) / 100;
         closedPos = { avgCost: positions[0].avgCost, quantity: positions[0].quantity, openedAt: positions[0].openedAt };
+        const _p = positions[0];
         await db.delete(positionsTable)
           .where(and(eq(positionsTable.symbol, symbol), eq(positionsTable.mode, "paper")));
+        try {
+          await recordTradeOutcome({
+            symbol, mode: "paper",
+            entryPrice: _p.avgCost, exitPrice: price, quantity: _p.quantity,
+            openedAt: _p.openedAt,
+            mfePrice: _p.mfePrice, maePrice: _p.maePrice,
+            regime: _p.regimeAtEntry ?? regime,
+            tradeGrade: _p.tradeGrade ?? null,
+            exitReason: "agent-sell",
+          });
+        } catch {}
       } else {
         effectiveSignal = "HOLD";
         reasoning = [`No open ${symbol} position to sell — skipping`, ...reasoning];
@@ -571,15 +610,19 @@ router.post("/run-all", async (req, res) => {
               await db.update(positionsTable).set({ quantity: totalQty, avgCost })
                 .where(and(eq(positionsTable.symbol, symbol), eq(positionsTable.mode, "paper")));
             } else {
-              const adapt = config?.adaptiveTpSl ? adaptiveTpSlForGrade(modelMeta?.tradeGrade) : null;
-              if (adapt) {
-                reasoning = [`[Adaptive TP/SL → grade ${adapt.label}: TP ${adapt.tpPercent}% / SL ${adapt.slPercent}%]`, ...reasoning];
+              let tpOv: number | null = null;
+              let slOv: number | null = null;
+              if (config?.adaptiveTpSl) {
+                const learned = await getOptimalTpSl(modelMeta?.tradeGrade ?? null, regime);
+                tpOv = learned.tp; slOv = learned.sl;
+                reasoning = [`[Adaptive TP/SL ${learned.source}: TP ${learned.tp}% / SL ${learned.sl}% (${learned.samples} samples, ${regime})]`, ...reasoning];
               }
               await db.insert(positionsTable).values({
                 symbol, quantity: cappedQty, avgCost: price, mode: "paper",
-                tpPercentOverride: adapt?.tpPercent ?? null,
-                slPercentOverride: adapt?.slPercent ?? null,
+                tpPercentOverride: tpOv,
+                slPercentOverride: slOv,
                 tradeGrade: modelMeta?.tradeGrade ?? null,
+                mfePrice: price, maePrice: price, regimeAtEntry: regime,
               });
             }
           }
@@ -653,6 +696,17 @@ router.post("/sell", async (req, res) => {
   if (sellQty >= position.quantity) {
     await db.delete(positionsTable)
       .where(and(eq(positionsTable.symbol, symbol), eq(positionsTable.mode, "paper")));
+    try {
+      await recordTradeOutcome({
+        symbol, mode: "paper",
+        entryPrice: position.avgCost, exitPrice: price, quantity: sellQty,
+        openedAt: position.openedAt,
+        mfePrice: position.mfePrice, maePrice: position.maePrice,
+        regime: position.regimeAtEntry ?? "unknown",
+        tradeGrade: position.tradeGrade ?? null,
+        exitReason: "manual-sell",
+      });
+    } catch {}
   } else {
     await db.update(positionsTable)
       .set({ quantity: position.quantity - sellQty })

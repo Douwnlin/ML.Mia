@@ -245,6 +245,19 @@ router.post("/sell", async (req, res) => {
   if (sellQty >= position.quantity) {
     await db.delete(positionsTable)
       .where(and(eq(positionsTable.symbol, symbol), eq(positionsTable.mode, "live")));
+    try {
+      const { recordTradeOutcome } = await import("../lib/exit-outcomes.js");
+      await recordTradeOutcome({
+        symbol, mode: "live",
+        entryPrice: position.avgCost, exitPrice: price, quantity: sellQty,
+        openedAt: position.openedAt,
+        mfePrice: position.mfePrice ?? Math.max(position.avgCost, price),
+        maePrice: position.maePrice ?? Math.min(position.avgCost, price),
+        regime: position.regimeAtEntry ?? "unknown",
+        tradeGrade: position.tradeGrade ?? null,
+        exitReason: "manual-sell",
+      });
+    } catch {}
   } else {
     await db.update(positionsTable)
       .set({ quantity: position.quantity - sellQty })

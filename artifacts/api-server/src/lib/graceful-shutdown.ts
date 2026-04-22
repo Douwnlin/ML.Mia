@@ -112,6 +112,23 @@ async function closePosition(
     logger.warn({ err: e }, "recordOutcome failed in graceful shutdown");
   }
 
+  try {
+    const { recordTradeOutcome } = await import("./exit-outcomes.js");
+    const ind2 = getLatestIndicators(pos.symbol);
+    const regime2 = detectRegime(ind2, price);
+    await recordTradeOutcome({
+      symbol: pos.symbol, mode,
+      entryPrice: pos.avgCost, exitPrice: price, quantity: pos.quantity,
+      openedAt: pos.openedAt,
+      mfePrice: pos.mfePrice, maePrice: pos.maePrice,
+      regime: pos.regimeAtEntry ?? regime2,
+      tradeGrade: pos.tradeGrade ?? null,
+      exitReason: "graceful-shutdown",
+    });
+  } catch (e) {
+    logger.warn({ err: e }, "recordTradeOutcome failed in graceful shutdown");
+  }
+
   state[mode].closedSymbols.push(pos.symbol);
   logger.info({ mode, symbol: pos.symbol, pnl, reason }, "Graceful shutdown closed position");
 }
