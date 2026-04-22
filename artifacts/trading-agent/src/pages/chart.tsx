@@ -3,9 +3,6 @@ import {
   useGetPriceHistory,
   useGetTradingSignal,
   useGetTechnicalIndicators,
-  getGetPriceHistoryQueryKey,
-  getGetTradingSignalQueryKey,
-  getGetTechnicalIndicatorsQueryKey,
 } from "@workspace/api-client-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -26,17 +23,17 @@ export default function ChartView() {
 
   const { data: priceData, isLoading: priceLoading } = useGetPriceHistory(
     { symbol, period },
-    { query: { queryKey: getGetPriceHistoryQueryKey({ symbol, period }), enabled: !!symbol } }
+    { query: { enabled: !!symbol } }
   );
 
   const { data: signal, isLoading: signalLoading } = useGetTradingSignal(
     { symbol },
-    { query: { queryKey: getGetTradingSignalQueryKey({ symbol }), enabled: !!symbol, refetchInterval: 2000 } }
+    { query: { enabled: !!symbol, refetchInterval: 2000 } }
   );
 
   const { data: indicators, isLoading: indicatorsLoading } = useGetTechnicalIndicators(
     { symbol },
-    { query: { queryKey: getGetTechnicalIndicatorsQueryKey({ symbol }), enabled: !!symbol } }
+    { query: { enabled: !!symbol } }
   );
 
   const formatCurrency = (val: number) => formatCurrencyGlobal(val);

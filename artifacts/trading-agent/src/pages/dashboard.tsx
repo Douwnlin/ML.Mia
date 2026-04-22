@@ -6,8 +6,6 @@ import {
   useWithdrawFunds,
   useSendFunds,
   useGetPositions,
-  getGetPortfolioOverviewQueryKey,
-  getGetPositionsQueryKey,
 } from "@workspace/api-client-react";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { SellDialog, type SellTarget } from "@/components/sell-dialog";
@@ -44,7 +42,7 @@ type ModalType = "withdraw" | "send" | null;
 export default function Dashboard() {
   const { toast } = useToast();
   const { format: formatCurrency, toUSD, currency } = useCurrency();
-  const { data: portfolio, isLoading: portfolioLoading } = useGetPortfolioOverview({ query: { queryKey: getGetPortfolioOverviewQueryKey(), refetchInterval: 2000 } });
+  const { data: portfolio, isLoading: portfolioLoading } = useGetPortfolioOverview({ query: { refetchInterval: 2000 } });
   const { data: watchlist, isLoading: watchlistLoading } = useQuery({
     queryKey: ["/api/market/symbols", "live"],
     queryFn: async () => {
@@ -54,7 +52,7 @@ export default function Dashboard() {
     },
     refetchInterval: 2000,
   });
-  const { data: positions, isLoading: positionsLoading } = useGetPositions({ query: { queryKey: getGetPositionsQueryKey(), refetchInterval: 2000 } });
+  const { data: positions, isLoading: positionsLoading } = useGetPositions({ query: { refetchInterval: 2000 } });
   const { data: config } = useGetAgentConfig();
   const { data: health } = useHealthCheck();
 

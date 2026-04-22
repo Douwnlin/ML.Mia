@@ -1,4 +1,4 @@
-import { useGetAgentConfig, useUpdateAgentConfig, useGetSystemHealth, getGetAgentConfigQueryKey, getGetSystemHealthQueryKey, type AgentConfig, type UpdateAgentConfigBody } from "@workspace/api-client-react";
+import { useGetAgentConfig, useUpdateAgentConfig, useGetSystemHealth, getGetAgentConfigQueryKey, type AgentConfig, type UpdateAgentConfigBody } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -42,7 +42,7 @@ export default function Config() {
   const updateConfig = useUpdateAgentConfig();
   const invalidateConfig = () => qc.invalidateQueries({ queryKey: getGetAgentConfigQueryKey() });
   const { data: systemHealth, isLoading: healthLoading, refetch: refetchHealth, isFetching: healthFetching } =
-    useGetSystemHealth({ query: { queryKey: getGetSystemHealthQueryKey(), refetchInterval: 5000 } });
+    useGetSystemHealth({ query: { refetchInterval: 5000 } });
 
   const [formData, setFormData] = useState<AgentConfig | null>(null);
   const [coinbaseKey, setCoinbaseKey] = useState("");
