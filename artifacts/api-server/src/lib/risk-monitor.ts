@@ -218,6 +218,13 @@ async function sweepMode(mode: "live" | "paper", takeProfitPct: number | null, s
     }
     closed++;
     logger.info({ mode, symbol: pos.symbol, pnl, pnlPct, trigger: triggerReason }, "Risk monitor closed position");
+    // Notify auto-config so it can run a tuning cycle every N closed trades.
+    try {
+      const { notifyTradeClosed } = await import("./auto-config.js");
+      notifyTradeClosed(mode);
+    } catch (err) {
+      logger.warn({ err }, "auto-config notify failed");
+    }
   }
   return closed;
 }

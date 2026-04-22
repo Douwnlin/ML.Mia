@@ -760,7 +760,7 @@ router.get("/config", async (req, res) => {
 router.put("/config", async (req, res) => {
   const configs = await db.select().from(agentConfigTable).limit(1);
   const updates: Partial<typeof req.body> = {};
-  const allowed = ["strategy", "riskTolerance", "maxPositionSize", "stopLossPercent", "takeProfitPercent", "rebalanceInterval", "executionTiming", "enabled", "externalModelUrl", "coinbaseApiKey", "coinbaseApiSecret", "maxConcurrentTrades", "tradeSizeUsd", "tradeSizePercent", "adaptiveTpSl", "assetRotationEnabled", "assetRotationAutoSwap", "assetRotationMaxActive", "assetRotationCoreSlots", "assetRotationIntervalSec", "assetRotationDisableCooldownSec", "assetRotationLossStreak", "assetRotationDrawdownPct", "assetRotationStickyBonus", "assetRotationLookbackTrades", "learningEnabled", "learningAggressiveness", "minConfidenceToBuyLive", "minConfidenceToBuyPaper"];
+  const allowed = ["strategy", "riskTolerance", "maxPositionSize", "stopLossPercent", "takeProfitPercent", "rebalanceInterval", "executionTiming", "enabled", "externalModelUrl", "coinbaseApiKey", "coinbaseApiSecret", "maxConcurrentTrades", "tradeSizeUsd", "tradeSizePercent", "adaptiveTpSl", "assetRotationEnabled", "assetRotationAutoSwap", "assetRotationMaxActive", "assetRotationCoreSlots", "assetRotationIntervalSec", "assetRotationDisableCooldownSec", "assetRotationLossStreak", "assetRotationDrawdownPct", "assetRotationStickyBonus", "assetRotationLookbackTrades", "learningEnabled", "learningAggressiveness", "minConfidenceToBuyLive", "minConfidenceToBuyPaper", "autoConfigEnabled", "autoConfigAggressiveness"];
   for (const key of allowed) {
     if (req.body[key] !== undefined) updates[key] = req.body[key];
   }

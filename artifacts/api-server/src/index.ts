@@ -1,6 +1,7 @@
 import app from "./app";
 import { logger } from "./lib/logger";
 import { startRiskMonitor } from "./lib/risk-monitor";
+import { startAutoConfigScheduler } from "./lib/auto-config";
 
 const rawPort = process.env["PORT"];
 
@@ -24,4 +25,5 @@ app.listen(port, (err) => {
 
   logger.info({ port }, "Server listening");
   startRiskMonitor();
+  startAutoConfigScheduler();
 });

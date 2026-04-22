@@ -66,7 +66,9 @@ export async function predictNextRegime(
   current: string,
 ): Promise<{
   current: string;
-  predicted: Regime;
+  /** null when no transition history exists for `current` (caller should
+   *  treat as "no information" — match training-time behavior of all-zeros). */
+  predicted: Regime | null;
   prob: number;
   distribution: Array<{ regime: Regime; prob: number; count: number }>;
   sampleCount: number;
@@ -75,9 +77,24 @@ export async function predictNextRegime(
   const matrix = await getMatrix(mode);
   const cur = (REGIMES.includes(current as Regime) ? current : "unknown") as Regime;
   const total = matrix.totals[cur];
+  if (total === 0) {
+    // No transitions observed from this regime — return a uniform distribution
+    // and a null prediction so callers (p(win) inference) match the train-time
+    // representation (all-zero predicted-regime features) instead of biasing
+    // the model with a forced self-loop.
+    const distribution = REGIMES.map((r) => ({ regime: r, prob: 1 / REGIMES.length, count: 0 }));
+    return {
+      current: cur,
+      predicted: null,
+      prob: 0,
+      distribution,
+      sampleCount: matrix.sampleCount,
+      totalFromCurrent: 0,
+    };
+  }
   const distribution = REGIMES.map((r) => {
     const count = matrix.counts[cur][r];
-    const prob = total > 0 ? count / total : (r === cur ? 1 : 0);
+    const prob = count / total;
     return { regime: r, prob, count };
   }).sort((a, b) => b.prob - a.prob);
   const top = distribution[0];

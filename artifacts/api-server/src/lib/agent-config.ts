@@ -132,6 +132,7 @@ export function validateConfigPatch(patch: Record<string, unknown>): ValidationE
   boolField("enabled");
   boolField("adaptiveTpSl");
   boolField("learningEnabled");
+  boolField("autoConfigEnabled");
   numRange("stopLossPercent", 0.1, 35);
   numRange("takeProfitPercent", 0.1, 50);
   numRange("maxPositionSize", 0, 1_000_000);
@@ -242,6 +243,8 @@ export async function applyConfigPatch(
   numClamp("learningAggressiveness", "learningAggressiveness", 0, 1);
   numClamp("minConfidenceToBuyLive", "minConfidenceToBuyLive", 0, 1);
   numClamp("minConfidenceToBuyPaper", "minConfidenceToBuyPaper", 0, 1);
+  if (patch.autoConfigEnabled !== undefined) dbUpdates.autoConfigEnabled = !!patch.autoConfigEnabled;
+  numClamp("autoConfigAggressiveness", "autoConfigAggressiveness", 0, 1);
 
   if ("tradeSizePercent" in patch) {
     if (patch.tradeSizePercent === null || patch.tradeSizePercent === "" || patch.tradeSizePercent === undefined) {

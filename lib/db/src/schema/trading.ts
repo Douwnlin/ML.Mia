@@ -40,6 +40,18 @@ export const agentConfigTable = pgTable("agent_config", {
   // Auto-tuned confidence threshold (per mode). 0 = no gate.
   minConfidenceToBuyLive: real("min_confidence_to_buy_live").notNull().default(0),
   minConfidenceToBuyPaper: real("min_confidence_to_buy_paper").notNull().default(0),
+  // Master AI auto-config controls. When enabled, the auto-config tuner
+  // periodically proposes adjustments to a small whitelist of behaviour
+  // parameters and applies them only when expected performance improves and
+  // stability is preserved. Aggressiveness scales the size of each step and
+  // the speed of the trigger cadence (0 = conservative, 1 = aggressive).
+  // userOverrides records field names the user has explicitly set via the UI
+  // — auto-config will refuse to touch those fields until the user clears
+  // the override (preserving full user control as a hard guarantee).
+  autoConfigEnabled: boolean("auto_config_enabled").notNull().default(false),
+  autoConfigAggressiveness: real("auto_config_aggressiveness").notNull().default(0.3),
+  autoConfigUserOverrides: jsonb("auto_config_user_overrides").$type<string[]>().notNull().default([]),
+  autoConfigLastRunAt: timestamp("auto_config_last_run_at"),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
 
