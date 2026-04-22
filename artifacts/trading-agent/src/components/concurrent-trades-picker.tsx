@@ -6,11 +6,12 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
 
 interface Props {
-  available: number;
+  /** @deprecated retained for backwards compatibility; no longer caps the dropdown */
+  available?: number;
   accent?: "sky" | "emerald";
 }
 
-export function ConcurrentTradesPicker({ available, accent = "sky" }: Props) {
+export function ConcurrentTradesPicker({ accent = "sky" }: Props) {
   const { data: config } = useGetAgentConfig();
   const update = useUpdateAgentConfig();
   const qc = useQueryClient();
@@ -22,9 +23,11 @@ export function ConcurrentTradesPicker({ available, accent = "sky" }: Props) {
     setValue(serverValue);
   }, [serverValue]);
 
-  const max = Math.max(1, Math.min(6, available || 6));
+  // Always allow choosing 1-6 regardless of how many symbols are currently
+  // selected. The selection cap is enforced separately in SymbolPicker.
+  const max = 6;
   const options = Array.from({ length: max }, (_, i) => i + 1);
-  const effective = Math.min(value, max);
+  const effective = Math.min(Math.max(1, value), max);
 
   const accentClass =
     accent === "emerald"
