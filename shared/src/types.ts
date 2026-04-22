@@ -13,6 +13,7 @@ export type PortfolioResponse = components["schemas"]["PortfolioResponse"];
 export type SimTradeResponse = components["schemas"]["SimTradeResponse"];
 export type SimStateResponse = components["schemas"]["SimStateResponse"];
 export type SimConfigUpdate = components["schemas"]["SimConfigUpdate"];
+export type RuntimeConfigUpdate = components["schemas"]["RuntimeConfigUpdate"];
 export type SimResetRequest = components["schemas"]["SimResetRequest"];
 export type ActionResult = components["schemas"]["ActionResult"];
 

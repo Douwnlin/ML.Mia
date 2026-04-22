@@ -9,9 +9,17 @@ export const simConfigUpdateSchema = z.object({
   timeframe: z.string().min(1),
   starting_capital: z.number().positive(),
   max_pos_pct: z.number().positive().max(1),
+  runtime_config: z.record(z.string(), z.unknown()).optional(),
 });
 
 export type SimConfigUpdateInput = z.infer<typeof simConfigUpdateSchema>;
+
+/** PUT /sim/runtime-config — shallow merge patch into persisted runtime_config. */
+export const runtimeConfigUpdateSchema = z.object({
+  patch: z.record(z.string(), z.unknown()).default({}),
+});
+
+export type RuntimeConfigUpdateInput = z.infer<typeof runtimeConfigUpdateSchema>;
 
 export const simResetRequestSchema = z.object({
   symbols: z.array(z.string()).min(1).max(5).default(["BTC-USD"]),

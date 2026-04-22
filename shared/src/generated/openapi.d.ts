@@ -856,6 +856,112 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/brain/feedback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Post Brain Feedback
+         * @description Accept closed trade data → extract entry-causal features → P(win) + RL datasets.
+         *     Same auth token as external decision when MIA_EXTERNAL_DECISION_TOKEN is set.
+         */
+        post: operations["post_brain_feedback_api_brain_feedback_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/brain/health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Brain Health */
+        get: operations["brain_health_api_brain_health_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/learning/pwin-summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Pwin Summary */
+        get: operations["pwin_summary_api_learning_pwin_summary_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/learning/memory-summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Memory Summary */
+        get: operations["memory_summary_api_learning_memory_summary_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/learning/rotation-snapshot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Rotation Snapshot */
+        get: operations["rotation_snapshot_api_learning_rotation_snapshot_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/learning/threshold-optimizer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Threshold Optimizer */
+        get: operations["threshold_optimizer_api_learning_threshold_optimizer_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/sim/state": {
         parameters: {
             query?: never;
@@ -883,6 +989,23 @@ export interface paths {
         get?: never;
         /** Put Config */
         put: operations["put_config_sim_config_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/sim/runtime-config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Put Runtime Config */
+        put: operations["put_runtime_config_sim_runtime_config_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1137,6 +1260,61 @@ export interface components {
             book_currency: string;
         };
         /**
+         * BrainDecisionMetadata
+         * @description Learning/UI sync: P(win) used or supplied, regime label, effective config snapshot.
+         */
+        BrainDecisionMetadata: {
+            /**
+             * Pwin
+             * @default 0.5
+             */
+            pwin: number;
+            /**
+             * Regime
+             * @description Agent/inferred regime; UNKNOWN when missing.
+             * @default
+             */
+            regime: string;
+            /** Config Used */
+            config_used?: {
+                [key: string]: unknown;
+            };
+            /**
+             * Strategy Agent
+             * @description Selected strategy agent when multi-agent stack ran (e.g. trend_agent).
+             * @default
+             */
+            strategy_agent: string;
+        };
+        /**
+         * BrainFeedbackResponse
+         * @description POST /api/brain/feedback — always returns 200 with explicit ok flag.
+         */
+        BrainFeedbackResponse: {
+            /** Ok */
+            ok: boolean;
+            /**
+             * Ingested Pwin
+             * @default false
+             */
+            ingested_pwin: boolean;
+            /**
+             * Ingested Rl
+             * @default false
+             */
+            ingested_rl: boolean;
+            /**
+             * Feature Dim
+             * @default 0
+             */
+            feature_dim: number;
+            /**
+             * Message
+             * @default
+             */
+            message: string;
+        };
+        /**
          * ExternalDecisionResponse
          * @description Stable agent contract: WAIT = no trade / hold flat (never null fields).
          */
@@ -1169,37 +1347,12 @@ export interface components {
             sl: number;
             /** Reasoning */
             reasoning: string[];
-            /** Brain ↔ UI sync metadata */
             metadata: components["schemas"]["BrainDecisionMetadata"];
             /**
              * Version
              * @description API contract version for agent compatibility checks
              */
             version: string;
-        };
-        /** BrainDecisionMetadata */
-        BrainDecisionMetadata: {
-            /** Pwin */
-            pwin?: number;
-            /** Regime */
-            regime?: string;
-            /** Config Used */
-            config_used?: {
-                [key: string]: unknown;
-            };
-        };
-        /** BrainFeedbackResponse */
-        BrainFeedbackResponse: {
-            /** Ok */
-            ok: boolean;
-            /** Ingested Pwin */
-            ingested_pwin?: boolean;
-            /** Ingested Rl */
-            ingested_rl?: boolean;
-            /** Feature Dim */
-            feature_dim?: number;
-            /** Message */
-            message?: string;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -1328,6 +1481,19 @@ export interface components {
              */
             book_currency: string;
         };
+        /**
+         * RuntimeConfigUpdate
+         * @description PATCH-style body: shallow-merge `patch` into sim `runtime_config`, then clamp.
+         */
+        RuntimeConfigUpdate: {
+            /**
+             * Patch
+             * @description Key/value overrides for runtime_config (snake_case keys as in core/config_runtime.py).
+             */
+            patch?: {
+                [key: string]: unknown;
+            };
+        };
         /** SimConfigUpdate */
         SimConfigUpdate: {
             /** Symbols */
@@ -1338,6 +1504,13 @@ export interface components {
             starting_capital: number;
             /** Max Pos Pct */
             max_pos_pct: number;
+            /**
+             * Runtime Config
+             * @description Optional shallow merge into persisted runtime_config (then clamped). Omit to leave unchanged.
+             */
+            runtime_config?: {
+                [key: string]: unknown;
+            } | null;
         };
         /** SimResetRequest */
         SimResetRequest: {
@@ -1359,7 +1532,10 @@ export interface components {
              */
             max_pos_pct: number;
         };
-        /** SimStateResponse */
+        /**
+         * SimStateResponse
+         * @description Sim snapshot for UI — includes `runtime_config` (brain / risk / TP-SL / RL knobs).
+         */
         SimStateResponse: {
             /** Running */
             running: boolean;
@@ -1397,6 +1573,19 @@ export interface components {
             news_risk_score: number;
             /** News Positive Score */
             news_positive_score: number;
+            /**
+             * Execution Mode
+             * @description SIM / LIVE execution context
+             * @default SIM
+             */
+            execution_mode: string;
+            /**
+             * Runtime Config
+             * @description Clamped runtime brain config (merged with defaults server-side).
+             */
+            runtime_config?: {
+                [key: string]: unknown;
+            };
             /** Updated At */
             updated_at?: string | null;
         };
@@ -2882,6 +3071,169 @@ export interface operations {
             };
         };
     };
+    post_brain_feedback_api_brain_feedback_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BrainFeedbackResponse"];
+                };
+            };
+        };
+    };
+    brain_health_api_brain_health_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: string;
+                    };
+                };
+            };
+        };
+    };
+    pwin_summary_api_learning_pwin_summary_get: {
+        parameters: {
+            query?: {
+                mode?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    memory_summary_api_learning_memory_summary_get: {
+        parameters: {
+            query?: {
+                mode?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    rotation_snapshot_api_learning_rotation_snapshot_get: {
+        parameters: {
+            query?: {
+                mode?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    threshold_optimizer_api_learning_threshold_optimizer_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
     get_state_sim_state_get: {
         parameters: {
             query?: never;
@@ -2912,6 +3264,39 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["SimConfigUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActionResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_runtime_config_sim_runtime_config_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RuntimeConfigUpdate"];
             };
         };
         responses: {

@@ -1704,7 +1704,7 @@
           "brain"
         ],
         "summary": "Post Brain Feedback",
-        "description": "Closed-trade feedback → P(win) + RL datasets (entry-causal features).",
+        "description": "Accept closed trade data \u2192 extract entry-causal features \u2192 P(win) + RL datasets.\nSame auth token as external decision when MIA_EXTERNAL_DECISION_TOKEN is set.",
         "operationId": "post_brain_feedback_api_brain_feedback_post",
         "responses": {
           "200": {
@@ -1725,7 +1725,7 @@
         "tags": [
           "brain"
         ],
-        "summary": "Brain Api Health",
+        "summary": "Brain Health",
         "operationId": "brain_health_api_brain_health_get",
         "responses": {
           "200": {
@@ -1737,7 +1737,186 @@
                     "type": "string"
                   },
                   "type": "object",
-                  "title": "Response Brain Health"
+                  "title": "Response Brain Health Api Brain Health Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/learning/pwin-summary": {
+      "get": {
+        "tags": [
+          "learning"
+        ],
+        "summary": "Pwin Summary",
+        "operationId": "pwin_summary_api_learning_pwin_summary_get",
+        "parameters": [
+          {
+            "name": "mode",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": "SIM",
+              "title": "Mode"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Pwin Summary Api Learning Pwin Summary Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/learning/memory-summary": {
+      "get": {
+        "tags": [
+          "learning"
+        ],
+        "summary": "Memory Summary",
+        "operationId": "memory_summary_api_learning_memory_summary_get",
+        "parameters": [
+          {
+            "name": "mode",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": "SIM",
+              "title": "Mode"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Memory Summary Api Learning Memory Summary Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/learning/rotation-snapshot": {
+      "get": {
+        "tags": [
+          "learning"
+        ],
+        "summary": "Rotation Snapshot",
+        "operationId": "rotation_snapshot_api_learning_rotation_snapshot_get",
+        "parameters": [
+          {
+            "name": "mode",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": "SIM",
+              "title": "Mode"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Rotation Snapshot Api Learning Rotation Snapshot Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/learning/threshold-optimizer": {
+      "get": {
+        "tags": [
+          "learning"
+        ],
+        "summary": "Threshold Optimizer",
+        "operationId": "threshold_optimizer_api_learning_threshold_optimizer_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Threshold Optimizer Api Learning Threshold Optimizer Get"
                 }
               }
             }
@@ -1778,6 +1957,47 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/SimConfigUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/sim/runtime-config": {
+      "put": {
+        "tags": [
+          "sim"
+        ],
+        "summary": "Put Runtime Config",
+        "operationId": "put_runtime_config_sim_runtime_config_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RuntimeConfigUpdate"
               }
             }
           },
@@ -2231,6 +2451,71 @@
         ],
         "title": "BotStatus"
       },
+      "BrainDecisionMetadata": {
+        "properties": {
+          "pwin": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Pwin",
+            "default": 0.5
+          },
+          "regime": {
+            "type": "string",
+            "title": "Regime",
+            "description": "Agent/inferred regime; UNKNOWN when missing.",
+            "default": ""
+          },
+          "config_used": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Config Used"
+          },
+          "strategy_agent": {
+            "type": "string",
+            "title": "Strategy Agent",
+            "description": "Selected strategy agent when multi-agent stack ran (e.g. trend_agent).",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "title": "BrainDecisionMetadata",
+        "description": "Learning/UI sync: P(win) used or supplied, regime label, effective config snapshot."
+      },
+      "BrainFeedbackResponse": {
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "title": "Ok"
+          },
+          "ingested_pwin": {
+            "type": "boolean",
+            "title": "Ingested Pwin",
+            "default": false
+          },
+          "ingested_rl": {
+            "type": "boolean",
+            "title": "Ingested Rl",
+            "default": false
+          },
+          "feature_dim": {
+            "type": "integer",
+            "title": "Feature Dim",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "ok"
+        ],
+        "title": "BrainFeedbackResponse",
+        "description": "POST /api/brain/feedback \u2014 always returns 200 with explicit ok flag."
+      },
       "ExternalDecisionResponse": {
         "properties": {
           "signal": {
@@ -2316,63 +2601,6 @@
         ],
         "title": "ExternalDecisionResponse",
         "description": "Stable agent contract: WAIT = no trade / hold flat (never null fields)."
-      },
-      "BrainDecisionMetadata": {
-        "properties": {
-          "pwin": {
-            "type": "number",
-            "maximum": 1.0,
-            "minimum": 0.0,
-            "title": "Pwin",
-            "default": 0.5
-          },
-          "regime": {
-            "type": "string",
-            "title": "Regime",
-            "default": ""
-          },
-          "config_used": {
-            "type": "object",
-            "additionalProperties": true,
-            "title": "Config Used"
-          }
-        },
-        "type": "object",
-        "title": "BrainDecisionMetadata",
-        "description": "P(win), regime label, and clamped config snapshot for UI sync."
-      },
-      "BrainFeedbackResponse": {
-        "properties": {
-          "ok": {
-            "type": "boolean",
-            "title": "Ok"
-          },
-          "ingested_pwin": {
-            "type": "boolean",
-            "title": "Ingested Pwin",
-            "default": false
-          },
-          "ingested_rl": {
-            "type": "boolean",
-            "title": "Ingested Rl",
-            "default": false
-          },
-          "feature_dim": {
-            "type": "integer",
-            "title": "Feature Dim",
-            "default": 0
-          },
-          "message": {
-            "type": "string",
-            "title": "Message",
-            "default": ""
-          }
-        },
-        "type": "object",
-        "required": [
-          "ok"
-        ],
-        "title": "BrainFeedbackResponse"
       },
       "HTTPValidationError": {
         "properties": {
@@ -2596,6 +2824,19 @@
         ],
         "title": "PortfolioResponse"
       },
+      "RuntimeConfigUpdate": {
+        "properties": {
+          "patch": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Patch",
+            "description": "Key/value overrides for runtime_config (snake_case keys as in core/config_runtime.py)."
+          }
+        },
+        "type": "object",
+        "title": "RuntimeConfigUpdate",
+        "description": "PATCH-style body: shallow-merge `patch` into sim `runtime_config`, then clamp."
+      },
       "SimConfigUpdate": {
         "properties": {
           "symbols": {
@@ -2621,6 +2862,19 @@
             "maximum": 1.0,
             "exclusiveMinimum": 0.0,
             "title": "Max Pos Pct"
+          },
+          "runtime_config": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runtime Config",
+            "description": "Optional shallow merge into persisted runtime_config (then clamped). Omit to leave unchanged."
           }
         },
         "type": "object",
@@ -2741,6 +2995,18 @@
             "type": "number",
             "title": "News Positive Score"
           },
+          "execution_mode": {
+            "type": "string",
+            "title": "Execution Mode",
+            "description": "SIM / LIVE execution context",
+            "default": "SIM"
+          },
+          "runtime_config": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Runtime Config",
+            "description": "Clamped runtime brain config (merged with defaults server-side)."
+          },
           "updated_at": {
             "anyOf": [
               {
@@ -2774,7 +3040,8 @@
           "news_risk_score",
           "news_positive_score"
         ],
-        "title": "SimStateResponse"
+        "title": "SimStateResponse",
+        "description": "Sim snapshot for UI \u2014 includes `runtime_config` (brain / risk / TP-SL / RL knobs)."
       },
       "SimTradeResponse": {
         "properties": {

@@ -1,7 +1,11 @@
+from typing import Any
+
 from pydantic import BaseModel, ConfigDict, Field
 
 
 class SimStateResponse(BaseModel):
+    """Sim snapshot for UI — includes `runtime_config` (brain / risk / TP-SL / RL knobs)."""
+
     running: bool
     symbol: str
     symbols: list[str]
@@ -20,6 +24,11 @@ class SimStateResponse(BaseModel):
     market_sentiment: str
     news_risk_score: float
     news_positive_score: float
+    execution_mode: str = Field(default="SIM", description="SIM / LIVE execution context")
+    runtime_config: dict[str, Any] = Field(
+        default_factory=dict,
+        description="Clamped runtime brain config (merged with defaults server-side).",
+    )
     updated_at: str | None = None
 
 
@@ -28,6 +37,19 @@ class SimConfigUpdate(BaseModel):
     timeframe: str
     starting_capital: float = Field(gt=0)
     max_pos_pct: float = Field(gt=0, le=1)
+    runtime_config: dict[str, Any] | None = Field(
+        default=None,
+        description="Optional shallow merge into persisted runtime_config (then clamped). Omit to leave unchanged.",
+    )
+
+
+class RuntimeConfigUpdate(BaseModel):
+    """PATCH-style body: shallow-merge `patch` into sim `runtime_config`, then clamp."""
+
+    patch: dict[str, Any] = Field(
+        default_factory=dict,
+        description="Key/value overrides for runtime_config (snake_case keys as in core/config_runtime.py).",
+    )
 
 
 class SimResetRequest(BaseModel):

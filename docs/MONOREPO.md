@@ -23,6 +23,15 @@ This runs `python scripts/export_openapi.py` then `openapi-typescript`.
 
 3. If Zod parsers in `shared/src/schemas.ts` no longer match, **`npm run typecheck`** or the web app’s runtime `safeParse` will fail — update Zod to match the new OpenAPI component shapes.
 
+## Brain / sim parameters (UI ↔ API)
+
+- **`GET /sim/state`** returns **`runtime_config`** (clamped brain/risk/TP-SL/RL dict) and **`execution_mode`**.
+- **`PUT /sim/runtime-config`** accepts `{ "patch": { ... } }` — shallow merge into persisted `runtime_config`, then **`clamp_runtime_config`** (`core/config_runtime.py`).
+- **`PUT /sim/config`** accepts optional **`runtime_config`** alongside symbols / capital — same merge when provided.
+- **`POST /api/external/decision`** `config` object keys are documented in `core/external_decision_config.py`; `shared/src/brain-keys.ts` lists the stable snake_case names after clamp.
+
+The Git branch **`origin/replit-ui`** is a separate Replit artifact lineage (unrelated history). This monorepo’s **`web/`** is the supported UI; sync is via **`npm run contract`** and the routes above, not by merging that branch.
+
 ## npm
 
 From repo root:

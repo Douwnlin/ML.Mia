@@ -4,11 +4,13 @@ from fastapi import APIRouter, Query
 
 from api.schemas.sim import (
     ActionResult,
+    RuntimeConfigUpdate,
     SimConfigUpdate,
     SimResetRequest,
     SimStateResponse,
     SimTradeResponse,
 )
+from core.config_runtime import clamp_runtime_config
 from core.persistence import (
     load_sim_audit_trades,
     load_sim_state,
@@ -33,12 +35,31 @@ def get_state() -> SimStateResponse:
 
 @router.put("/config", response_model=ActionResult)
 def put_config(payload: SimConfigUpdate) -> ActionResult:
+    s = load_sim_state()
+    kwargs: dict = {
+        "running": False,
+        "symbols": payload.symbols,
+        "timeframe": payload.timeframe,
+        "starting_capital": payload.starting_capital,
+        "max_pos_pct": payload.max_pos_pct,
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+    }
+    if payload.runtime_config is not None and len(payload.runtime_config) > 0:
+        rc = dict(s.get("runtime_config") or {})
+        for k, v in payload.runtime_config.items():
+            rc[str(k)] = v
+        kwargs["runtime_config"] = clamp_runtime_config(rc)
+    save_sim_state(**kwargs)
+    return ActionResult(state=_state_payload())
+
+
+@router.put("/runtime-config", response_model=ActionResult)
+def put_runtime_config(payload: RuntimeConfigUpdate) -> ActionResult:
+    s = load_sim_state()
+    rc = dict(s.get("runtime_config") or {})
+    rc.update(payload.patch)
     save_sim_state(
-        running=False,
-        symbols=payload.symbols,
-        timeframe=payload.timeframe,
-        starting_capital=payload.starting_capital,
-        max_pos_pct=payload.max_pos_pct,
+        runtime_config=clamp_runtime_config(rc),
         updated_at=datetime.now(timezone.utc).isoformat(),
     )
     return ActionResult(state=_state_payload())
