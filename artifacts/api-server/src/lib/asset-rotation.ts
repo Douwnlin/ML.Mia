@@ -184,7 +184,14 @@ export async function refreshSnapshot(
     }
   }
 
-  const symbols = Array.from(new Set(universe.filter(Boolean)));
+  // Include any currently-disabled symbols even if they've been dropped from
+  // the user's current watchlist, so the per-symbol score card shows them
+  // (with their cooldown badge) instead of silently hiding them.
+  const symbols = Array.from(new Set([
+    ...universe.filter(Boolean),
+    ...Array.from(disabled.keys()),
+  ]));
+  const universeSet = new Set(universe.filter(Boolean));
 
   // Build raw stats per symbol
   const stats: AssetStat[] = [];
