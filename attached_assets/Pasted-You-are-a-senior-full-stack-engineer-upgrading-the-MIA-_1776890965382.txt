@@ -1,0 +1,171 @@
+You are a senior full-stack engineer upgrading the MIA UI (web/) into a true control and intelligence cockpit.
+
+The backend systems (p(win), regime prediction, auto-config, learning memory) are already implemented and working.
+
+Your task is to expose and control them in the UI.
+
+========================================
+GOAL (P0 PRIORITY)
+========================================
+
+Fix all FAIL and PARTIAL items from the audit:
+
+1. Full config control
+2. Full action control
+3. Full learning visibility
+4. Real-time feedback visibility
+
+========================================
+1. CONFIG CONTROL (COMPLETE MISSING FIELDS)
+========================================
+
+Add UI controls for:
+
+- minConfidenceToBuyLive
+- minConfidenceToBuyPaper
+- autoConfigEnabled (toggle)
+- autoConfigAggressiveness (slider 0–1)
+- p(win) gate threshold (slider)
+
+Bind to:
+
+POST /api/config
+PUT /api/trading/config
+
+Ensure:
+
+- values are persisted
+- values affect decisions immediately
+
+========================================
+2. ACTION CONTROL (ADD MISSING TRIGGERS)
+========================================
+
+Add UI buttons:
+
+- "Run Single Symbol"
+- "Retrain p(win) Model"
+- "Rebuild Regime Predictor"
+- "Run Auto-Config Now"
+- "Clear Auto-Config Overrides"
+
+Each must call appropriate backend endpoints.
+
+If endpoint missing → implement it.
+
+========================================
+3. LEARNING VISIBILITY (CRITICAL — CURRENTLY FAILING)
+========================================
+
+Create new UI panels:
+
+----------------------------------------
+A. P(WIN) MODEL PANEL
+----------------------------------------
+
+Display:
+
+- accuracy
+- brier score
+- sample count
+- last trained timestamp
+
+Endpoint:
+
+GET /api/learning/pwin-model
+
+----------------------------------------
+B. REGIME PREDICTION PANEL
+----------------------------------------
+
+Display:
+
+- current regime
+- predicted next regime
+- probability distribution
+
+Endpoint:
+
+GET /api/learning/regime-prediction
+
+----------------------------------------
+C. AUTO-CONFIG PANEL
+----------------------------------------
+
+Display:
+
+- enabled status
+- aggressiveness
+- last run timestamp
+- recent parameter changes (from parameterChangesTable)
+
+Endpoint:
+
+GET /api/config/auto-config
+
+----------------------------------------
+D. FEEDBACK / LEARNING PANEL
+----------------------------------------
+
+Display:
+
+- last trade processed
+- whether learning triggered
+- p(win) update status
+- auto-config trigger status
+
+========================================
+4. DECISION DEBUGGING (ENHANCE LIVE VIEW)
+========================================
+
+For live signals (not just closed trades), display:
+
+- entryQuality
+- tradeGrade
+- positionSize
+- TP / SL
+- reasoning (full list)
+
+========================================
+5. REAL-TIME SYNC (IMPORTANT)
+========================================
+
+Ensure all panels:
+
+- refresh after actions
+- update after trade closes
+- reflect live backend state (no placeholders)
+
+========================================
+6. UX STRUCTURE
+========================================
+
+Group panels:
+
+- "Control" → config + actions
+- "Intelligence" → p(win), regime, auto-config
+- "Execution" → signals + trades
+- "Learning" → feedback + memory
+
+========================================
+7. VALIDATION
+========================================
+
+After implementation:
+
+Test:
+
+- change config → verify decision changes
+- run auto-config → verify UI updates
+- close trade → verify learning panel updates
+
+========================================
+END GOAL
+========================================
+
+MIA UI becomes a true cockpit where the user can:
+
+- control system behaviour
+- observe intelligence
+- debug decisions
+- verify learning in real time

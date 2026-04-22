@@ -1,0 +1,162 @@
+You are a senior full-stack systems engineer auditing the MIA UI (web/) to verify that it fully controls and reflects the backend brain.
+
+========================================
+GOAL
+========================================
+
+Test and verify that web/ functions as a true control panel, not just a viewer.
+
+You must:
+
+1. Identify what works
+2. Identify what is missing
+3. Propose and implement fixes where needed
+
+========================================
+TEST CATEGORY 1 — CONFIG CONTROL
+========================================
+
+Verify UI can control:
+
+- risk level
+- position sizing
+- min confidence threshold
+- auto-config enable/disable
+- strategy selection
+
+TEST:
+
+1. Change each config value in UI
+2. Trigger a decision request
+3. Confirm backend receives updated config
+4. Confirm decision output changes accordingly
+
+OUTPUT:
+
+- PASS / FAIL per config field
+- list of missing or non-functional controls
+
+========================================
+TEST CATEGORY 2 — ACTION CONTROL
+========================================
+
+Verify UI can trigger:
+
+- run (single symbol)
+- run-all (multi symbol)
+- pause / resume
+- simulation vs live mode
+
+TEST:
+
+1. Trigger each action from UI
+2. Confirm backend route is called
+3. Confirm system state changes
+
+OUTPUT:
+
+- PASS / FAIL per action
+- missing endpoints or UI triggers
+
+========================================
+TEST CATEGORY 3 — LEARNING VISIBILITY
+========================================
+
+Verify UI displays:
+
+- p(win) model stats (accuracy, samples)
+- regime prediction
+- agent performance (if available)
+- memory / learning stats
+
+TEST:
+
+1. Load UI panels
+2. Confirm data is real (not placeholder)
+3. Confirm values update after trades
+
+OUTPUT:
+
+- PASS / FAIL per metric
+- missing data endpoints or UI bindings
+
+========================================
+TEST CATEGORY 4 — DECISION DEBUGGING
+========================================
+
+Verify UI shows:
+
+- signal (BUY/SELL/HOLD)
+- confidence
+- TP/SL
+- entryQuality
+- tradeGrade
+- reasoning (full explanation)
+
+TEST:
+
+1. Trigger a decision
+2. Inspect response in UI
+3. Confirm all fields displayed
+
+OUTPUT:
+
+- PASS / FAIL per field
+- missing fields or rendering issues
+
+========================================
+TEST CATEGORY 5 — FEEDBACK LOOP (CRITICAL)
+========================================
+
+Verify system learns from trades:
+
+1. Execute a trade
+2. Let trade close
+3. Confirm:
+
+- p(win) updates
+- memory updates
+- auto-config may adjust
+
+If not:
+
+→ identify missing feedback link
+
+========================================
+FINAL OUTPUT FORMAT
+========================================
+
+Return:
+
+1. Summary table:
+
+Category | Status | Notes
+
+2. List of missing capabilities
+
+3. Exact fixes required:
+
+- UI changes
+- backend changes
+- API contract issues
+
+4. (If possible) implement fixes directly
+
+========================================
+IMPORTANT RULES
+========================================
+
+- Do NOT assume functionality — verify it
+- Do NOT skip failed checks
+- Be explicit and critical
+
+========================================
+END GOAL
+========================================
+
+MIA UI must become a true control cockpit that:
+
+- controls the system
+- reflects real state
+- exposes intelligence
+- supports debugging

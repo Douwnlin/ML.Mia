@@ -46,7 +46,8 @@ router.post("/pwin-model/retrain", async (req, res) => {
 // POST /api/learning/pwin-model/threshold { mode, value }
 router.post("/pwin-model/threshold", async (req, res) => {
   const mode = parseMode(req.body?.mode);
-  const value = Number(req.body?.value);
+  const raw = req.body?.value ?? req.body?.threshold;
+  const value = Number(raw);
   if (!Number.isFinite(value) || value < 0 || value > 1) {
     return res.status(400).json({ error: "value must be 0..1" });
   }

@@ -719,6 +719,14 @@ router.get("/config", async (req, res) => {
       maxConcurrentTrades: config.maxConcurrentTrades,
       tradeSizeUsd: config.tradeSizeUsd ?? null,
       tradeSizePercent: config.tradeSizePercent ?? null,
+      adaptiveTpSl: !!config.adaptiveTpSl,
+      learningEnabled: config.learningEnabled !== false,
+      learningAggressiveness: config.learningAggressiveness ?? 0.5,
+      minConfidenceToBuyLive: config.minConfidenceToBuyLive ?? 0,
+      minConfidenceToBuyPaper: config.minConfidenceToBuyPaper ?? 0,
+      autoConfigEnabled: !!config.autoConfigEnabled,
+      autoConfigAggressiveness: config.autoConfigAggressiveness ?? 0.3,
+      assetRotationEnabled: !!config.assetRotationEnabled,
     });
   }
   const c = configs[0];
@@ -753,6 +761,8 @@ router.get("/config", async (req, res) => {
     learningAggressiveness: c.learningAggressiveness ?? 0.5,
     minConfidenceToBuyLive: c.minConfidenceToBuyLive ?? 0,
     minConfidenceToBuyPaper: c.minConfidenceToBuyPaper ?? 0,
+    autoConfigEnabled: !!c.autoConfigEnabled,
+    autoConfigAggressiveness: c.autoConfigAggressiveness ?? 0.3,
   });
 });
 
@@ -807,6 +817,19 @@ router.put("/config", async (req, res) => {
     }
   }
   if (updates.adaptiveTpSl !== undefined) dbUpdates.adaptiveTpSl = !!updates.adaptiveTpSl;
+  if (updates.autoConfigEnabled !== undefined) dbUpdates.autoConfigEnabled = !!updates.autoConfigEnabled;
+  if (updates.autoConfigAggressiveness !== undefined) {
+    const n = Number(updates.autoConfigAggressiveness);
+    if (Number.isFinite(n)) dbUpdates.autoConfigAggressiveness = Math.max(0, Math.min(1, n));
+  }
+  if (updates.minConfidenceToBuyLive !== undefined) {
+    const n = Number(updates.minConfidenceToBuyLive);
+    if (Number.isFinite(n)) dbUpdates.minConfidenceToBuyLive = Math.max(0, Math.min(1, n));
+  }
+  if (updates.minConfidenceToBuyPaper !== undefined) {
+    const n = Number(updates.minConfidenceToBuyPaper);
+    if (Number.isFinite(n)) dbUpdates.minConfidenceToBuyPaper = Math.max(0, Math.min(1, n));
+  }
   if (updates.assetRotationEnabled !== undefined) dbUpdates.assetRotationEnabled = !!updates.assetRotationEnabled;
   if (updates.assetRotationAutoSwap !== undefined) dbUpdates.assetRotationAutoSwap = !!updates.assetRotationAutoSwap;
   const intCols = ["assetRotationMaxActive", "assetRotationCoreSlots", "assetRotationIntervalSec", "assetRotationDisableCooldownSec", "assetRotationLossStreak", "assetRotationLookbackTrades"] as const;

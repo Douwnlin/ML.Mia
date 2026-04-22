@@ -267,6 +267,71 @@ export default function Config() {
               />
             </div>
 
+            <div className="space-y-4 pt-6 border rounded-lg p-4 bg-card/50">
+              <div>
+                <Label className="text-base">Confidence Gates (BUY threshold)</Label>
+                <p className="text-xs text-muted-foreground mt-1">
+                  Minimum brain-confidence required before MIA places a BUY in each mode. 0 = no gate (every signal trades). Higher = MIA must be more sure. The auto-config tuner can adjust these automatically; setting them here marks them as user-overridden until you clear it on the Self-Learning page.
+                </p>
+              </div>
+              <div className="grid grid-cols-2 gap-8">
+                <div className="space-y-3">
+                  <div className="flex justify-between">
+                    <Label>Paper mode min confidence</Label>
+                    <span className="text-sm font-mono text-muted-foreground">{Math.round((formData.minConfidenceToBuyPaper ?? 0) * 100)}%</span>
+                  </div>
+                  <Slider
+                    value={[(formData.minConfidenceToBuyPaper ?? 0) * 100]}
+                    min={0} max={95} step={1}
+                    onValueChange={([v]) => setFormData({ ...formData, minConfidenceToBuyPaper: v / 100 })}
+                    data-testid="slider-min-conf-paper"
+                  />
+                </div>
+                <div className="space-y-3">
+                  <div className="flex justify-between">
+                    <Label>Live mode min confidence</Label>
+                    <span className="text-sm font-mono text-muted-foreground">{Math.round((formData.minConfidenceToBuyLive ?? 0) * 100)}%</span>
+                  </div>
+                  <Slider
+                    value={[(formData.minConfidenceToBuyLive ?? 0) * 100]}
+                    min={0} max={95} step={1}
+                    onValueChange={([v]) => setFormData({ ...formData, minConfidenceToBuyLive: v / 100 })}
+                    data-testid="slider-min-conf-live"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="space-y-4 pt-4 border rounded-lg p-4 bg-card/50">
+              <div className="flex items-center justify-between">
+                <div>
+                  <Label className="text-base">AI auto-config (autonomous tuning)</Label>
+                  <p className="text-xs text-muted-foreground mt-1">
+                    When ON, MIA periodically reviews recent performance and adjusts the confidence gates above. It rolls back any change that doesn't improve expectancy. Aggressiveness scales the size of each step.
+                  </p>
+                </div>
+                <Switch
+                  checked={!!formData.autoConfigEnabled}
+                  onCheckedChange={(v) => setFormData({ ...formData, autoConfigEnabled: v })}
+                  className="data-[state=checked]:bg-emerald-500"
+                  data-testid="switch-auto-config"
+                />
+              </div>
+              <div className={`pt-2 ${formData.autoConfigEnabled ? "" : "opacity-50 pointer-events-none"}`}>
+                <div className="flex justify-between mb-2">
+                  <Label>Auto-config aggressiveness</Label>
+                  <span className="text-sm font-mono text-muted-foreground">{Math.round((formData.autoConfigAggressiveness ?? 0.3) * 100)}%</span>
+                </div>
+                <Slider
+                  value={[(formData.autoConfigAggressiveness ?? 0.3) * 100]}
+                  min={0} max={100} step={5}
+                  onValueChange={([v]) => setFormData({ ...formData, autoConfigAggressiveness: v / 100 })}
+                  disabled={!formData.autoConfigEnabled}
+                  data-testid="slider-auto-config-aggr"
+                />
+              </div>
+            </div>
+
             <div className="space-y-3 pt-4">
               <div className="flex items-center justify-between">
                 <Label>Trade Size (% of Total Portfolio Value)</Label>

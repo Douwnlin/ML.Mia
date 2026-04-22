@@ -6,7 +6,9 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
-import { Brain, TrendingUp, TrendingDown, Sparkles, RefreshCw, Trash2, Database, Activity, Undo2, Target } from "lucide-react";
+import { Brain, TrendingUp, TrendingDown, Sparkles, RefreshCw, Trash2, Database, Activity, Undo2, Target, Cpu, GitBranch, Zap } from "lucide-react";
+import { Slider } from "@/components/ui/slider";
+import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 
 const API_BASE = `${import.meta.env.BASE_URL}api`;
@@ -172,6 +174,74 @@ export default function Learning() {
     onSuccess: () => { toast({ title: "Calibration recomputed" }); refetchExitStats(); },
   });
 
+  // ── Phase E: Auto-config status + actions ──
+  const { data: autoCfg, refetch: refetchAutoCfg } = useQuery<{
+    enabled: boolean;
+    aggressiveness: number;
+    lastRunAt: string | null;
+    userOverrides: Array<{ key: string; valueJson: unknown; setBy: string; createdAt: string }>;
+    currentValues: Record<string, number>;
+    performance: Record<string, { sampleCount: number; winRate: number; expectancy: number; avgPnlPct: number } | null>;
+    history?: Array<{ id: number; createdAt: string; paramKey: string; oldValue: unknown; newValue: unknown; reason: string; status: string }>;
+  }>({
+    queryKey: ["auto-config"],
+    queryFn: () => fetchJson(`/config/auto-config`),
+    refetchInterval: 15000,
+  });
+  const runAutoCfgMut = useMutation({
+    mutationFn: () => fetchJson(`/config/auto-config/run`, { method: "POST" }),
+    onSuccess: () => { toast({ title: "Auto-config cycle triggered" }); refetchAutoCfg(); refetchChanges(); },
+  });
+  const clearOverridesMut = useMutation({
+    mutationFn: () => fetchJson(`/config/auto-config/clear-overrides`, { method: "POST" }),
+    onSuccess: () => { toast({ title: "User overrides cleared", description: "Auto-config will resume tuning these parameters" }); refetchAutoCfg(); },
+  });
+
+  // ── Phase C: p(win) model ──
+  const pwinMode: "paper" | "live" = mode === "live" ? "live" : "paper";
+  const { data: pwin, refetch: refetchPwin } = useQuery<{
+    mode: string; minPwinThreshold: number;
+    model: { exists: boolean; accuracy: number; brierScore: number; sampleCount: number; trainedAt: string | null; weights?: Record<string, number>; bias?: number; featureNames?: string[] };
+  }>({
+    queryKey: ["pwin-model", pwinMode],
+    queryFn: () => fetchJson(`/learning/pwin-model?mode=${pwinMode}`),
+    refetchInterval: 30000,
+  });
+  const retrainPwinMut = useMutation({
+    mutationFn: () => fetchJson(`/learning/pwin-model/retrain`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode: pwinMode }),
+    }),
+    onSuccess: () => { toast({ title: "p(win) model retrained" }); refetchPwin(); },
+  });
+  const setPwinThresholdMut = useMutation({
+    mutationFn: (threshold: number) => fetchJson(`/learning/pwin-model/threshold`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode: pwinMode, threshold }),
+    }),
+    onSuccess: () => { toast({ title: "p(win) gate updated" }); refetchPwin(); },
+  });
+  const [pwinThresholdDraft, setPwinThresholdDraft] = useState<number | null>(null);
+  useEffect(() => { setPwinThresholdDraft(null); }, [pwinMode]);
+  const pwinThresholdValue = pwinThresholdDraft ?? pwin?.minPwinThreshold ?? 0;
+
+  // ── Phase D: regime predictor ──
+  const REGIMES = ["bullish_trend", "bearish_trend", "range_bound", "volatile", "unknown"];
+  const [regimeCurrent, setRegimeCurrent] = useState<string>("volatile");
+  const { data: regimePred, refetch: refetchRegime } = useQuery<{
+    current: string; predicted: string; prob: number;
+    distribution: Array<{ regime: string; prob: number; count: number }>;
+    totalTransitions?: number;
+  }>({
+    queryKey: ["regime-prediction", pwinMode, regimeCurrent],
+    queryFn: () => fetchJson(`/learning/regime-prediction?mode=${pwinMode}&current=${regimeCurrent}`),
+    refetchInterval: 60000,
+  });
+  const rebuildRegimeMut = useMutation({
+    mutationFn: () => fetchJson(`/learning/regime-prediction/rebuild`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode: pwinMode }),
+    }),
+    onSuccess: () => { toast({ title: "Regime predictor rebuilt" }); refetchRegime(); },
+  });
+
   const winRatePct = stats ? (stats.winRate * 100).toFixed(1) : "—";
   const targetGap = stats ? (100 - stats.winRate * 100).toFixed(1) : "—";
 
@@ -206,6 +276,173 @@ export default function Learning() {
             Reset memory
           </Button>
         </div>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <Card data-testid="card-auto-config">
+          <CardHeader className="pb-3">
+            <div className="flex items-center justify-between">
+              <div>
+                <CardTitle className="flex items-center gap-2"><Zap className="w-5 h-5 text-primary" /> AI Auto-Config</CardTitle>
+                <CardDescription className="text-xs">Autonomous tuning of confidence gates from recent performance.</CardDescription>
+              </div>
+              <Badge variant="outline" className={autoCfg?.enabled
+                ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/30"
+                : "bg-slate-500/10 text-slate-400 border-slate-500/30"}>
+                {autoCfg?.enabled ? "ENABLED" : "DISABLED"}
+              </Badge>
+            </div>
+          </CardHeader>
+          <CardContent className="space-y-3 text-sm">
+            {!autoCfg ? <Skeleton className="h-32 w-full" /> : (
+              <>
+                <div className="grid grid-cols-2 gap-2 text-xs">
+                  <div className="text-muted-foreground">Aggressiveness</div>
+                  <div className="text-right font-mono">{Math.round(autoCfg.aggressiveness * 100)}%</div>
+                  <div className="text-muted-foreground">Last cycle</div>
+                  <div className="text-right font-mono">{autoCfg.lastRunAt ? new Date(autoCfg.lastRunAt).toLocaleTimeString() : "never"}</div>
+                  <div className="text-muted-foreground">Min conf · paper</div>
+                  <div className="text-right font-mono">{((autoCfg.currentValues?.minConfidenceToBuyPaper ?? 0) * 100).toFixed(1)}%</div>
+                  <div className="text-muted-foreground">Min conf · live</div>
+                  <div className="text-right font-mono">{((autoCfg.currentValues?.minConfidenceToBuyLive ?? 0) * 100).toFixed(1)}%</div>
+                  <div className="text-muted-foreground">User overrides</div>
+                  <div className="text-right font-mono">{autoCfg.userOverrides?.length ?? 0}</div>
+                </div>
+                {autoCfg.performance && (
+                  <div className="pt-2 border-t border-border/40 grid grid-cols-2 gap-2 text-xs">
+                    {(["paper", "live"] as const).map((m) => {
+                      const p = autoCfg.performance?.[m];
+                      return (
+                        <div key={m} className="space-y-0.5">
+                          <div className="text-muted-foreground capitalize">{m} (last {p?.sampleCount ?? 0})</div>
+                          <div className={`font-mono ${(p?.expectancy ?? 0) >= 0 ? "text-emerald-400" : "text-red-400"}`}>
+                            {p ? `${(p.winRate * 100).toFixed(0)}% WR · ${p.expectancy >= 0 ? "+" : ""}${p.expectancy.toFixed(2)}%` : "—"}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+                <div className="flex flex-wrap gap-2 pt-2">
+                  <Button size="sm" variant="outline" disabled={runAutoCfgMut.isPending || !autoCfg.enabled}
+                    onClick={() => runAutoCfgMut.mutate()} data-testid="button-run-auto-config">
+                    <RefreshCw className="w-3.5 h-3.5 mr-1.5" /> Run cycle
+                  </Button>
+                  <Button size="sm" variant="ghost" disabled={clearOverridesMut.isPending || (autoCfg.userOverrides?.length ?? 0) === 0}
+                    onClick={() => { if (confirm("Clear user overrides? Auto-config will resume tuning these parameters.")) clearOverridesMut.mutate(); }}
+                    data-testid="button-clear-overrides">
+                    <Undo2 className="w-3.5 h-3.5 mr-1.5" /> Clear overrides
+                  </Button>
+                </div>
+              </>
+            )}
+          </CardContent>
+        </Card>
+
+        <Card data-testid="card-pwin-model">
+          <CardHeader className="pb-3">
+            <div className="flex items-center justify-between">
+              <div>
+                <CardTitle className="flex items-center gap-2"><Cpu className="w-5 h-5 text-primary" /> p(win) Model</CardTitle>
+                <CardDescription className="text-xs">Logistic-regression gate · {pwinMode} mode</CardDescription>
+              </div>
+              <Button size="sm" variant="outline" disabled={retrainPwinMut.isPending}
+                onClick={() => retrainPwinMut.mutate()} data-testid="button-retrain-pwin">
+                <RefreshCw className={`w-3.5 h-3.5 mr-1.5 ${retrainPwinMut.isPending ? "animate-spin" : ""}`} /> Retrain
+              </Button>
+            </div>
+          </CardHeader>
+          <CardContent className="space-y-3 text-sm">
+            {!pwin ? <Skeleton className="h-32 w-full" /> : !pwin.model.exists ? (
+              <div className="text-xs text-muted-foreground py-4 text-center">
+                No model trained yet for {pwinMode}. Need closed trades to train.
+              </div>
+            ) : (
+              <>
+                <div className="grid grid-cols-2 gap-2 text-xs">
+                  <div className="text-muted-foreground">Accuracy</div>
+                  <div className="text-right font-mono text-emerald-400">{(pwin.model.accuracy * 100).toFixed(1)}%</div>
+                  <div className="text-muted-foreground">Brier score</div>
+                  <div className="text-right font-mono">{pwin.model.brierScore.toFixed(4)}</div>
+                  <div className="text-muted-foreground">Training samples</div>
+                  <div className="text-right font-mono">{pwin.model.sampleCount.toLocaleString()}</div>
+                  <div className="text-muted-foreground">Trained at</div>
+                  <div className="text-right font-mono">{pwin.model.trainedAt ? new Date(pwin.model.trainedAt).toLocaleTimeString() : "—"}</div>
+                  <div className="text-muted-foreground">Features</div>
+                  <div className="text-right font-mono">{pwin.model.featureNames?.length ?? 0}</div>
+                </div>
+                <div className="pt-3 border-t border-border/40 space-y-2">
+                  <div className="flex justify-between items-center">
+                    <Label className="text-xs">Min p(win) gate</Label>
+                    <span className="text-xs font-mono">{(pwinThresholdValue * 100).toFixed(0)}% {pwinThresholdValue === 0 ? "(off)" : ""}</span>
+                  </div>
+                  <Slider
+                    value={[pwinThresholdValue * 100]}
+                    min={0} max={90} step={1}
+                    onValueChange={([v]) => setPwinThresholdDraft(v / 100)}
+                    onValueCommit={([v]) => setPwinThresholdMut.mutate(v / 100)}
+                    data-testid="slider-pwin-threshold"
+                  />
+                  <p className="text-[11px] text-muted-foreground">
+                    BUYs are blocked when predicted win-probability is below this threshold. 0 = gate disabled.
+                  </p>
+                </div>
+              </>
+            )}
+          </CardContent>
+        </Card>
+
+        <Card data-testid="card-regime-prediction">
+          <CardHeader className="pb-3">
+            <div className="flex items-center justify-between">
+              <div>
+                <CardTitle className="flex items-center gap-2"><GitBranch className="w-5 h-5 text-primary" /> Regime Prediction</CardTitle>
+                <CardDescription className="text-xs">Markov chain · {pwinMode} mode</CardDescription>
+              </div>
+              <Button size="sm" variant="outline" disabled={rebuildRegimeMut.isPending}
+                onClick={() => rebuildRegimeMut.mutate()} data-testid="button-rebuild-regime">
+                <RefreshCw className={`w-3.5 h-3.5 mr-1.5 ${rebuildRegimeMut.isPending ? "animate-spin" : ""}`} /> Rebuild
+              </Button>
+            </div>
+          </CardHeader>
+          <CardContent className="space-y-3 text-sm">
+            <div className="space-y-2">
+              <Label className="text-xs">Current regime</Label>
+              <div className="flex flex-wrap gap-1">
+                {REGIMES.map((r) => (
+                  <Button key={r} size="sm" variant={regimeCurrent === r ? "default" : "outline"}
+                    className="text-[11px] h-7 px-2"
+                    onClick={() => setRegimeCurrent(r)}
+                    data-testid={`button-regime-${r}`}>
+                    {r}
+                  </Button>
+                ))}
+              </div>
+            </div>
+            {!regimePred ? <Skeleton className="h-24 w-full" /> : (
+              <div className="space-y-2 pt-2 border-t border-border/40">
+                <div className="text-xs">
+                  Most likely next:{" "}
+                  <Badge variant="outline" className={REGIME_COLORS[regimePred.predicted] ?? REGIME_COLORS.unknown}>
+                    {regimePred.predicted}
+                  </Badge>
+                  <span className="ml-2 font-mono text-muted-foreground">{(regimePred.prob * 100).toFixed(1)}%</span>
+                </div>
+                <div className="space-y-1">
+                  {regimePred.distribution.slice(0, 5).map((d) => (
+                    <div key={d.regime} className="flex items-center gap-2 text-xs">
+                      <Badge variant="outline" className={`${REGIME_COLORS[d.regime] ?? REGIME_COLORS.unknown} min-w-[110px] justify-center`}>{d.regime}</Badge>
+                      <div className="flex-1 h-1.5 bg-muted rounded overflow-hidden">
+                        <div className="h-full bg-primary" style={{ width: `${d.prob * 100}%` }} />
+                      </div>
+                      <span className="font-mono text-muted-foreground tabular-nums w-12 text-right">{(d.prob * 100).toFixed(1)}%</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </CardContent>
+        </Card>
       </div>
 
       <Card data-testid="card-learning-activity">

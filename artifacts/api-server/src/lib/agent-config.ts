@@ -304,6 +304,8 @@ export function serializeConfigForApi(c: AgentConfigRow): Record<string, unknown
     learningAggressiveness: c.learningAggressiveness ?? 0.5,
     minConfidenceToBuyLive: c.minConfidenceToBuyLive ?? 0,
     minConfidenceToBuyPaper: c.minConfidenceToBuyPaper ?? 0,
+    autoConfigEnabled: !!c.autoConfigEnabled,
+    autoConfigAggressiveness: c.autoConfigAggressiveness ?? 0.3,
     assetRotationEnabled: !!c.assetRotationEnabled,
   };
 }
