@@ -138,6 +138,13 @@ export function scheduleThresholdRecompute(mode: "live" | "paper"): void {
     logger.warn({ err, mode }, "Threshold recompute failed"));
 }
 
+export function getThresholdOptimizerStatus() {
+  return {
+    lastRunByMode: { ...lastRunByMode },
+    intervalMs: RECOMPUTE_INTERVAL_MS,
+  };
+}
+
 export async function getCurrentThreshold(mode: "live" | "paper"): Promise<number> {
   const cfg = (await db.select().from(agentConfigTable).limit(1))[0];
   const v = mode === "live" ? cfg?.minConfidenceToBuyLive : cfg?.minConfidenceToBuyPaper;

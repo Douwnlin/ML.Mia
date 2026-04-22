@@ -33,8 +33,23 @@ pnpm workspace monorepo using TypeScript. Each package manages its own dependenc
 
 ### API Server (`artifacts/api-server`)
 - Express 5 backend
-- Routes: `/api/trading/*`, `/api/portfolio/*`, `/api/market/*`
+- Routes: `/api/trading/*`, `/api/portfolio/*`, `/api/market/*`, `/api/system/*`, `/api/learning/*`
 - ML trading engine with technical analysis (RSI, MACD, Bollinger Bands, SMA, EMA)
+
+## System Health (debugging panel)
+
+`GET /api/system/health` powers the **Settings → System Health** card. It runs a
+dry-run check on every major subsystem and returns one entry per check.
+
+**Maintenance rule:** whenever a new engine, loop, model, or external integration
+is added to `artifacts/api-server/src/lib/*`, add a matching `checkXxx()` function
+in `artifacts/api-server/src/routes/system.ts` and include it in the `Promise.all`
+inside `router.get("/health", ...)`. The frontend renders the components array
+dynamically — no UI change is needed.
+
+For subsystems that don't already expose status (background loops, internal
+caches), add a small heartbeat getter to the lib file (see
+`getRiskMonitorHeartbeat`, `getThresholdOptimizerStatus` for the pattern).
 
 ## Database Schema (`lib/db/src/schema/trading.ts`)
 - `agent_config` — strategy, risk tolerance, position sizing settings

@@ -3,6 +3,14 @@ import { db } from "@workspace/db";
 import { agentConfigTable, tradesTable, positionsTable } from "@workspace/db";
 import { desc } from "drizzle-orm";
 import { getLatestIndicators, getCurrentPrice, generateTradingSignal, generateCandles } from "../lib/trading-engine.js";
+import { getPwinModelSummary } from "../lib/pwin-model.js";
+import { predictNextRegime } from "../lib/regime-predictor.js";
+import { getSnapshot as getRotationSnapshot } from "../lib/asset-rotation.js";
+import { getMemoryByMode } from "../lib/self-learning.js";
+import { getRiskMonitorHeartbeat } from "../lib/risk-monitor.js";
+import { getThresholdOptimizerStatus } from "../lib/threshold-optimizer.js";
+import { adaptiveTpSlForGrade } from "../lib/adaptive-tp-sl.js";
+import { callExternalModel } from "../lib/external-model.js";
 
 const router = Router();
 
@@ -319,34 +327,293 @@ async function checkExternalModel(url: string | null | undefined): Promise<Healt
   }
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// New checks for ML/learning subsystems. When you add a new function/engine
+// to the agent, ALWAYS add a corresponding check here so it shows up on the
+// Settings → System Health panel for debugging.
+// ─────────────────────────────────────────────────────────────────────────────
+
+function fmtAgo(ms: number): string {
+  if (!ms || ms < 0) return "never";
+  if (ms < 60_000) return `${Math.round(ms / 1000)}s ago`;
+  if (ms < 3_600_000) return `${Math.round(ms / 60_000)}m ago`;
+  return `${Math.round(ms / 3_600_000)}h ago`;
+}
+
+async function checkPwinModel(mode: "live" | "paper"): Promise<HealthComponent> {
+  const start = Date.now();
+  try {
+    const summary = await getPwinModelSummary(mode);
+    if (!summary) {
+      return {
+        name: `p(win) Model (${mode})`,
+        status: "unknown",
+        latencyMs: Date.now() - start,
+        detail: "Not yet trained — needs ≥ 30 closed trades to fit logistic regression",
+        lastChecked: new Date().toISOString(),
+      };
+    }
+    const ageMs = Date.now() - new Date(summary.trainedAt).getTime();
+    const stale = ageMs > 24 * 3600 * 1000;
+    return {
+      name: `p(win) Model (${mode})`,
+      status: stale ? "degraded" : "online",
+      latencyMs: Date.now() - start,
+      detail: `accuracy ${(summary.accuracy * 100).toFixed(1)}% | brier ${summary.brierScore.toFixed(3)} | ${summary.sampleCount} samples | trained ${fmtAgo(ageMs)}${stale ? " (stale)" : ""}`,
+      lastChecked: new Date().toISOString(),
+    };
+  } catch (e) {
+    return {
+      name: `p(win) Model (${mode})`,
+      status: "offline",
+      latencyMs: Date.now() - start,
+      detail: String(e).split("\n")[0],
+      lastChecked: new Date().toISOString(),
+    };
+  }
+}
+
+async function checkRegimePredictor(mode: "live" | "paper"): Promise<HealthComponent> {
+  const start = Date.now();
+  try {
+    const pred = await predictNextRegime(mode, "unknown");
+    const top = pred?.regime ?? "unknown";
+    const prob = pred?.prob ?? 0;
+    const hasData = pred && pred.distribution && Object.keys(pred.distribution).length > 0;
+    return {
+      name: `Regime Predictor (${mode})`,
+      status: hasData ? "online" : "degraded",
+      latencyMs: Date.now() - start,
+      detail: hasData
+        ? `next-regime forecast → ${top} (${(prob * 100).toFixed(0)}%) | Markov chain over ${Object.keys(pred.distribution).length} states`
+        : "transition matrix empty — needs trade history to learn",
+      lastChecked: new Date().toISOString(),
+    };
+  } catch (e) {
+    return {
+      name: `Regime Predictor (${mode})`,
+      status: "offline",
+      latencyMs: Date.now() - start,
+      detail: String(e).split("\n")[0],
+      lastChecked: new Date().toISOString(),
+    };
+  }
+}
+
+async function checkAssetRotation(mode: "live" | "paper"): Promise<HealthComponent> {
+  const start = Date.now();
+  try {
+    const snap = getRotationSnapshot(mode);
+    if (!snap) {
+      return {
+        name: `Asset Rotation (${mode})`,
+        status: "unknown",
+        latencyMs: Date.now() - start,
+        detail: "No rotation snapshot yet — runs on first trade tick",
+        lastChecked: new Date().toISOString(),
+      };
+    }
+    const ageMs = Date.now() - new Date(snap.generatedAt).getTime();
+    const stale = ageMs > 30 * 60 * 1000;
+    const enabled = (snap.assets ?? []).filter((a: any) => a.enabled !== false).length;
+    return {
+      name: `Asset Rotation (${mode})`,
+      status: !snap.enabled ? "degraded" : stale ? "degraded" : "online",
+      latencyMs: Date.now() - start,
+      detail: `${enabled} eligible asset${enabled !== 1 ? "s" : ""} | refreshed ${fmtAgo(ageMs)}${snap.enabled ? "" : " (rotation disabled)"}`,
+      lastChecked: new Date().toISOString(),
+    };
+  } catch (e) {
+    return {
+      name: `Asset Rotation (${mode})`,
+      status: "offline",
+      latencyMs: Date.now() - start,
+      detail: String(e).split("\n")[0],
+      lastChecked: new Date().toISOString(),
+    };
+  }
+}
+
+async function checkSelfLearning(mode: "live" | "paper"): Promise<HealthComponent> {
+  const start = Date.now();
+  try {
+    const memory = await getMemoryByMode(mode);
+    const total = memory.length;
+    const withSamples = memory.filter(m => (m.totalTrades ?? 0) > 0).length;
+    const totalTrades = memory.reduce((s, m) => s + (m.totalTrades ?? 0), 0);
+    return {
+      name: `Self-Learning Memory (${mode})`,
+      status: total === 0 ? "unknown" : withSamples > 0 ? "online" : "degraded",
+      latencyMs: Date.now() - start,
+      detail: total === 0
+        ? "No memory entries yet — populates as trades close"
+        : `${total} (strategy × symbol × regime) buckets | ${withSamples} with samples | ${totalTrades} closed trades learned from`,
+      lastChecked: new Date().toISOString(),
+    };
+  } catch (e) {
+    return {
+      name: `Self-Learning Memory (${mode})`,
+      status: "offline",
+      latencyMs: Date.now() - start,
+      detail: String(e).split("\n")[0],
+      lastChecked: new Date().toISOString(),
+    };
+  }
+}
+
+function checkRiskMonitor(): HealthComponent {
+  const hb = getRiskMonitorHeartbeat();
+  const ageMs = hb.lastTickAt ? Date.now() - hb.lastTickAt : Infinity;
+  const stale = ageMs > hb.tickIntervalMs * 5;
+  let status: ComponentStatus;
+  if (!hb.started) status = "offline";
+  else if (!hb.lastTickAt) status = "degraded";
+  else if (!hb.lastTickOk) status = "degraded";
+  else if (stale) status = "degraded";
+  else status = "online";
+  return {
+    name: "Risk Monitor (smart-exit ticker)",
+    status,
+    latencyMs: null,
+    detail: !hb.started
+      ? "loop never started"
+      : `tick every ${hb.tickIntervalMs}ms | ${hb.totalTicks} ticks | last ${hb.lastTickAt ? fmtAgo(ageMs) : "pending"}${hb.lastTickError ? ` | err: ${hb.lastTickError}` : ""}`,
+    lastChecked: new Date().toISOString(),
+  };
+}
+
+function checkThresholdOptimizer(): HealthComponent {
+  const st = getThresholdOptimizerStatus();
+  const lastLive = st.lastRunByMode["live"] ?? 0;
+  const lastPaper = st.lastRunByMode["paper"] ?? 0;
+  const newest = Math.max(lastLive, lastPaper);
+  const ageMs = newest ? Date.now() - newest : Infinity;
+  return {
+    name: "Threshold Optimizer",
+    status: newest === 0 ? "unknown" : "online",
+    latencyMs: null,
+    detail: newest === 0
+      ? "Not yet run — triggers on next BUY/SELL hot path"
+      : `paper: ${lastPaper ? fmtAgo(Date.now() - lastPaper) : "never"} | live: ${lastLive ? fmtAgo(Date.now() - lastLive) : "never"} | recompute every ${Math.round(st.intervalMs / 60_000)}m`,
+    lastChecked: new Date().toISOString(),
+  };
+}
+
+function checkAdaptiveTpSl(): HealthComponent {
+  const start = Date.now();
+  try {
+    const aPlus = adaptiveTpSlForGrade("A+");
+    const c = adaptiveTpSlForGrade("C");
+    const ok = !!(aPlus && c && aPlus.tpPercent >= c.tpPercent);
+    return {
+      name: "Adaptive TP/SL",
+      status: ok ? "online" : "degraded",
+      latencyMs: Date.now() - start,
+      detail: ok
+        ? `grade A+ → TP ${aPlus!.tpPercent}% / SL ${aPlus!.slPercent}% | grade B → TP ${adaptiveTpSlForGrade("B")!.tpPercent}% / SL ${adaptiveTpSlForGrade("B")!.slPercent}% | grade C → TP ${c!.tpPercent}% / SL ${c!.slPercent}%`
+        : "Grade-keyed TP/SL lookup returned unexpected shape",
+      lastChecked: new Date().toISOString(),
+    };
+  } catch (e) {
+    return {
+      name: "Adaptive TP/SL",
+      status: "offline",
+      latencyMs: Date.now() - start,
+      detail: String(e).split("\n")[0],
+      lastChecked: new Date().toISOString(),
+    };
+  }
+}
+
+async function checkBrainInference(url: string | null | undefined): Promise<HealthComponent> {
+  if (!url) {
+    return {
+      name: "Brain Inference (callExternalModel)",
+      status: "unknown",
+      latencyMs: null,
+      detail: "No external brain configured — agent will HOLD on every tick (per fail-safe policy)",
+      lastChecked: new Date().toISOString(),
+    };
+  }
+  const start = Date.now();
+  try {
+    const indicators = getLatestIndicators("AAPL");
+    const price = getCurrentPrice("AAPL");
+    const result = await callExternalModel(url, "AAPL", price, indicators);
+    const latencyMs = Date.now() - start;
+    if (!result) {
+      return {
+        name: "Brain Inference (callExternalModel)",
+        status: "offline",
+        latencyMs,
+        detail: `Brain call returned null — failure mode active (HOLD-on-failure or local fallback)`,
+        lastChecked: new Date().toISOString(),
+      };
+    }
+    const validSignal = ["BUY", "SELL", "HOLD"].includes(result.signal as any);
+    const isSyntheticHold = result.signal === "HOLD" && (result.confidence ?? 0) === 0;
+    const status: ComponentStatus = !validSignal
+      ? "degraded"
+      : isSyntheticHold
+        ? "degraded"
+        : "online";
+    return {
+      name: "Brain Inference (callExternalModel)",
+      status,
+      latencyMs,
+      detail: `last call → ${result.signal} (${((result.confidence ?? 0) * 100).toFixed(0)}%)${result.takeProfitPct != null ? ` | TP ${result.takeProfitPct}%` : ""}${result.stopLossPct != null ? ` / SL ${result.stopLossPct}%` : ""}${result.version ? ` | v${result.version}` : ""}${isSyntheticHold ? " (synthetic HOLD — brain unavailable)" : ""}`,
+      lastChecked: new Date().toISOString(),
+    };
+  } catch (e) {
+    return {
+      name: "Brain Inference (callExternalModel)",
+      status: "offline",
+      latencyMs: Date.now() - start,
+      detail: String(e).split("\n")[0],
+      lastChecked: new Date().toISOString(),
+    };
+  }
+}
+
 // GET /api/system/health
 router.get("/health", async (req, res) => {
   const configs = await db.select().from(agentConfigTable).limit(1).catch(() => []);
   const config = configs[0] ?? null;
 
-  const [dbCheck, signalEngine, indicatorPipeline, riskManager, portfolioTracker, marketFeed, externalModel,
-    signalApi, indicatorsApi, priceHistoryApi, agentExecutorApi] =
-    await Promise.all([
-      checkDatabase(),
-      checkSignalEngine(),
-      checkIndicatorPipeline(),
-      checkRiskManager(config),
-      checkPortfolioTracker(),
-      checkMarketDataFeed(),
-      checkExternalModel(config?.externalModelUrl),
-      checkSignalApi(),
-      checkIndicatorsApi(),
-      checkPriceHistoryApi(),
-      checkAgentExecutorApi(config),
-    ]);
-
-  const components = [dbCheck, signalEngine, indicatorPipeline, riskManager, portfolioTracker, marketFeed, externalModel,
-    signalApi, indicatorsApi, priceHistoryApi, agentExecutorApi];
+  const components = await Promise.all([
+    // Core infra
+    checkDatabase(),
+    checkSignalEngine(),
+    checkIndicatorPipeline(),
+    checkRiskManager(config),
+    checkPortfolioTracker(),
+    checkMarketDataFeed(),
+    checkExternalModel(config?.externalModelUrl),
+    checkBrainInference(config?.externalModelUrl),
+    // HTTP route dry-runs
+    checkSignalApi(),
+    checkIndicatorsApi(),
+    checkPriceHistoryApi(),
+    checkAgentExecutorApi(config),
+    // ML / learning subsystems (per mode)
+    checkPwinModel("paper"),
+    checkPwinModel("live"),
+    checkRegimePredictor("paper"),
+    checkRegimePredictor("live"),
+    checkAssetRotation("paper"),
+    checkAssetRotation("live"),
+    checkSelfLearning("paper"),
+    checkSelfLearning("live"),
+    // Background loops & helpers
+    Promise.resolve(checkRiskMonitor()),
+    Promise.resolve(checkThresholdOptimizer()),
+    Promise.resolve(checkAdaptiveTpSl()),
+  ]);
 
   const hasOffline = components.some(c => c.status === "offline");
-  const hasDegraded = components.filter(c => c.status === "degraded" || c.status === "offline").length;
+  const degradedCount = components.filter(c => c.status === "degraded" || c.status === "offline").length;
   const overall: "healthy" | "degraded" | "critical" =
-    hasOffline && hasDegraded > 2 ? "critical" : hasDegraded > 0 ? "degraded" : "healthy";
+    hasOffline && degradedCount > 2 ? "critical" : degradedCount > 0 ? "degraded" : "healthy";
 
   return res.json({
     overall,

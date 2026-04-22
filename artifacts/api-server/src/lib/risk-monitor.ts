@@ -20,6 +20,14 @@ const FLAT_RANGE_PCT = 0.3;                    // < 0.3% range → flat
 const MIN_AGE_FOR_RULES_MS = 3 * 60 * 1000;    // 3 min hold before smart exits (was 1 min)
 
 let started = false;
+let lastTickAt = 0;
+let lastTickOk = true;
+let lastTickError: string | null = null;
+let totalTicks = 0;
+
+export function getRiskMonitorHeartbeat() {
+  return { started, lastTickAt, lastTickOk, lastTickError, totalTicks, tickIntervalMs: TICK_MS };
+}
 let running = false;
 
 type PosState = { peakPnlPct: number; breakeven: boolean; trailing: boolean };
@@ -227,7 +235,15 @@ async function tick() {
       sweepMode("live", tp, sl, strategy),
       sweepMode("paper", tp, sl, strategy),
     ]);
+    lastTickAt = Date.now();
+    lastTickOk = true;
+    lastTickError = null;
+    totalTicks += 1;
   } catch (err) {
+    lastTickAt = Date.now();
+    lastTickOk = false;
+    lastTickError = String(err).slice(0, 200);
+    totalTicks += 1;
     logger.error({ err }, "Risk monitor tick failed");
   } finally {
     running = false;
