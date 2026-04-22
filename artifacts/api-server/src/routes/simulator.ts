@@ -238,16 +238,17 @@ router.post("/run", async (req, res) => {
   signal = graded.signal;
   const sizeMult = graded.sizeMult;
   const adj = await applyMemoryToSignal({ signal, confidence, reasoning: graded.reasoning }, strategy, symbol, regime, "paper");
-  signal = adj.signal;
   let reasoning = [`[regime: ${regime}]`, ...adj.reasoning];
   if (autoNote) reasoning = [autoNote, ...reasoning];
-  if (signal === "SELL") {
+  // Agent only exits via stop-loss / take-profit, so any SELL signal here is
+  // suppressed to HOLD before reaching the trade-execution branches below.
+  let gatedSignal: "BUY" | "HOLD";
+  if (adj.signal === "SELL") {
     reasoning = ["[SELL suppressed — agent only exits via stop-loss]", ...reasoning];
-    signal = "HOLD";
+    gatedSignal = "HOLD";
+  } else {
+    gatedSignal = adj.signal;
   }
-  // Re-widen `signal` so SELL handling below (kept for completeness in case
-  // suppression is ever lifted) still typechecks.
-  signal = signal as "BUY" | "SELL" | "HOLD";
 
   const { getSelectedSymbolsFor } = await import("./market.js");
   const selectedAll = await getSelectedSymbolsFor("paper");
@@ -272,33 +273,9 @@ router.post("/run", async (req, res) => {
   }
   let quantity = reqQty ?? Math.max(0.000001, autoQty);
 
-  let pnl: number | null = null;
-  let effectiveSignal: "BUY" | "SELL" | "HOLD" = signal;
-  let closedPos: { avgCost: number; quantity: number; openedAt: Date; entrySnapshot: Record<string, number | null> | null; entryStrategy: string | null; regimeAtEntry: string | null } | null = null;
-  if (signal === "SELL") {
-    const positions = await db.select().from(positionsTable)
-      .where(and(eq(positionsTable.symbol, symbol), eq(positionsTable.mode, "paper")));
-    if (positions[0]) {
-      pnl = Math.round((price - positions[0].avgCost) * positions[0].quantity * 100) / 100;
-      closedPos = { avgCost: positions[0].avgCost, quantity: positions[0].quantity, openedAt: positions[0].openedAt, entrySnapshot: positions[0].entrySnapshot ?? null, entryStrategy: positions[0].entryStrategy ?? null, regimeAtEntry: positions[0].regimeAtEntry ?? null };
-      const _p = positions[0];
-      await db.delete(positionsTable)
-        .where(and(eq(positionsTable.symbol, symbol), eq(positionsTable.mode, "paper")));
-      await recordTradeOutcome({
-        symbol, mode: "paper",
-        entryPrice: _p.avgCost, exitPrice: price, quantity: _p.quantity,
-        openedAt: _p.openedAt,
-        mfePrice: _p.mfePrice ?? Math.max(_p.avgCost, price),
-        maePrice: _p.maePrice ?? Math.min(_p.avgCost, price),
-        regime: _p.regimeAtEntry ?? regime,
-        tradeGrade: _p.tradeGrade ?? null,
-        exitReason: "agent",
-      });
-    } else {
-      effectiveSignal = "HOLD";
-      reasoning = [`No open ${symbol} position to sell — skipping`, ...reasoning];
-    }
-  } else if (signal === "BUY") {
+  const pnl: number | null = null;
+  let effectiveSignal: "BUY" | "HOLD" = gatedSignal;
+  if (gatedSignal === "BUY") {
     const minConf = await getCurrentThreshold("paper");
     if (minConf > 0 && confidence < minConf) {
       effectiveSignal = "HOLD";
@@ -397,18 +374,6 @@ router.post("/run", async (req, res) => {
     reasoning: "[PAPER] " + reasoning.join(" | "),
     mode: "paper",
   }).returning();
-
-  if (effectiveSignal === "SELL" && closedPos && pnl !== null) {
-    const holdSeconds = Math.max(0, Math.floor((Date.now() - new Date(closedPos.openedAt).getTime()) / 1000));
-    try {
-      await recordOutcome({
-        symbol, strategy: closedPos.entryStrategy ?? strategy, mode: "paper",
-        entryPrice: closedPos.avgCost, exitPrice: price, quantity: closedPos.quantity,
-        pnl, regime: coerceRegime(closedPos.regimeAtEntry ?? regime),
-        indicators: snapshotToIndicators(closedPos.entrySnapshot, indicators), holdSeconds,
-      });
-    } catch {}
-  }
 
   return res.json({
     tradeId: `SIM-${String(trade.id).padStart(6, "0")}`,
@@ -595,17 +560,18 @@ router.post("/run-all", async (req, res) => {
     signal = graded.signal;
     const sizeMult = graded.sizeMult;
     const adj = await applyMemoryToSignal({ signal, confidence, reasoning: graded.reasoning }, strategy, symbol, regime, "paper");
-    signal = adj.signal;
     let reasoning: string[] = [`[regime: ${regime}]`, ...adj.reasoning];
     if (perSymbolNote) reasoning = [perSymbolNote, ...reasoning];
     else if (globalAutoNote) reasoning = [globalAutoNote, ...reasoning];
-    if (signal === "SELL") {
+    // Agent only exits via stop-loss / take-profit, so any SELL signal here is
+    // suppressed to HOLD before reaching the trade-execution branches below.
+    let gatedSignal: "BUY" | "HOLD";
+    if (adj.signal === "SELL") {
       reasoning = ["[SELL suppressed — agent only exits via stop-loss]", ...reasoning];
-      signal = "HOLD";
+      gatedSignal = "HOLD";
+    } else {
+      gatedSignal = adj.signal;
     }
-    // Re-widen `signal` so SELL handling below (kept for completeness in case
-    // suppression is ever lifted) still typechecks.
-    signal = signal as "BUY" | "SELL" | "HOLD";
 
     const baseBudget = await computeTradeBudget("paper", config);
     // Even-split divisor uses *eligible* (rotation-allowed) count so cooldowns
@@ -625,34 +591,9 @@ router.post("/run-all", async (req, res) => {
     }
     let quantity = Math.max(0.000001, autoQty);
 
-    let pnl: number | null = null;
-    let effectiveSignal: "BUY" | "SELL" | "HOLD" = signal;
-    let closedPos: { avgCost: number; quantity: number; openedAt: Date; entrySnapshot: Record<string, number | null> | null; entryStrategy: string | null; regimeAtEntry: string | null } | null = null;
-    if (signal === "SELL") {
-      const positions = await db.select().from(positionsTable)
-        .where(and(eq(positionsTable.symbol, symbol), eq(positionsTable.mode, "paper")));
-      if (positions[0]) {
-        pnl = Math.round((price - positions[0].avgCost) * positions[0].quantity * 100) / 100;
-        closedPos = { avgCost: positions[0].avgCost, quantity: positions[0].quantity, openedAt: positions[0].openedAt, entrySnapshot: positions[0].entrySnapshot ?? null, entryStrategy: positions[0].entryStrategy ?? null, regimeAtEntry: positions[0].regimeAtEntry ?? null };
-        const _p = positions[0];
-        await db.delete(positionsTable)
-          .where(and(eq(positionsTable.symbol, symbol), eq(positionsTable.mode, "paper")));
-        try {
-          await recordTradeOutcome({
-            symbol, mode: "paper",
-            entryPrice: _p.avgCost, exitPrice: price, quantity: _p.quantity,
-            openedAt: _p.openedAt,
-            mfePrice: _p.mfePrice, maePrice: _p.maePrice,
-            regime: _p.regimeAtEntry ?? regime,
-            tradeGrade: _p.tradeGrade ?? null,
-            exitReason: "agent-sell",
-          });
-        } catch {}
-      } else {
-        effectiveSignal = "HOLD";
-        reasoning = [`No open ${symbol} position to sell — skipping`, ...reasoning];
-      }
-    } else if (signal === "BUY") {
+    const pnl: number | null = null;
+    let effectiveSignal: "BUY" | "HOLD" = gatedSignal;
+    if (gatedSignal === "BUY") {
       const minConf = await getCurrentThreshold("paper");
       if (minConf > 0 && confidence < minConf) {
         effectiveSignal = "HOLD";
@@ -755,23 +696,6 @@ router.post("/run-all", async (req, res) => {
       reasoning: "[PAPER] " + reasoning.join(" | "),
       mode: "paper",
     }).returning();
-
-    if (effectiveSignal === "SELL" && pnl !== null && pnl > 0) {
-      await db.insert(securedEarningsTable).values({
-        mode: "paper", amount: pnl, symbol, source: "agent-sell", tradeId: trade.id,
-      });
-    }
-    if (effectiveSignal === "SELL" && closedPos && pnl !== null) {
-      const holdSeconds = Math.max(0, Math.floor((Date.now() - new Date(closedPos.openedAt).getTime()) / 1000));
-      try {
-        await recordOutcome({
-          symbol, strategy: closedPos.entryStrategy ?? strategy, mode: "paper",
-          entryPrice: closedPos.avgCost, exitPrice: price, quantity: closedPos.quantity,
-          pnl, regime: coerceRegime(closedPos.regimeAtEntry ?? regime),
-          indicators: snapshotToIndicators(closedPos.entrySnapshot, indicators), holdSeconds,
-        });
-      } catch {}
-    }
 
     trades.push({
       tradeId: `SIM-${String(trade.id).padStart(6, "0")}`,
