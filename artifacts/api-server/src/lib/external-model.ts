@@ -176,11 +176,15 @@ export async function callExternalModel(
     const tradeGrade = normalizeGrade(data.tradeGrade);
     const positionSize = typeof data.positionSize === "number" ? clamp01(data.positionSize) : null;
     // tp/sl arrive as fractions (0.02 = 2%); convert to percent and clamp to
-    // brain-spec ranges: tp 0..50%, sl 0.1..35%.
-    const takeProfitPct = typeof data.tp === "number" && Number.isFinite(data.tp)
-      ? Math.min(Math.max(data.tp * 100, 0), 50)
+    // brain-spec ranges: tp 0.1..50%, sl 0.1..35%. Values ≤ 0 (or non-numeric)
+    // are treated as "brain did not specify" → null, so caller falls through
+    // to adaptive-learned values, then to agent-config defaults. A 0% TP would
+    // cause positions to instantly close at breakeven on the first risk-monitor
+    // tick, so we never trust it as a real target.
+    const takeProfitPct = typeof data.tp === "number" && Number.isFinite(data.tp) && data.tp > 0
+      ? Math.min(Math.max(data.tp * 100, 0.1), 50)
       : null;
-    const stopLossPct = typeof data.sl === "number" && Number.isFinite(data.sl)
+    const stopLossPct = typeof data.sl === "number" && Number.isFinite(data.sl) && data.sl > 0
       ? Math.min(Math.max(data.sl * 100, 0.1), 35)
       : null;
     // Detect MIA's "broken default" response: HOLD with degenerate metadata
