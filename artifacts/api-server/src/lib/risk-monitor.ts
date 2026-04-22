@@ -45,6 +45,26 @@ function getPosState(mode: string, symbol: string): PosState {
 }
 function clearPosState(mode: string, symbol: string) { posState.delete(key(mode, symbol)); }
 
+/**
+ * Read-only preview: would the risk monitor close `pos` right now?
+ * Uses the live PosState snapshot but does NOT mutate it (we work on a copy)
+ * so callers can probe inspector views without polluting trailing/breakeven
+ * arming state. Returns null if no exit rule would fire.
+ */
+export function previewRiskMonitorTrigger(
+  mode: "live" | "paper",
+  pos: { symbol: string; openedAt: Date; avgCost: number; quantity: number },
+  takeProfitPct: number | null,
+  stopLossPct: number | null,
+): { reason: string | null; pnlPct: number; price: number } {
+  const price = getCurrentPrice(pos.symbol);
+  const pnlPct = pos.avgCost > 0 ? ((price - pos.avgCost) / pos.avgCost) * 100 : 0;
+  const live = getPosState(mode, pos.symbol);
+  const snapshot: PosState = { peakPnlPct: live.peakPnlPct, breakeven: live.breakeven, trailing: live.trailing };
+  const reason = decideTriggerReason(pos, price, pnlPct, snapshot, takeProfitPct, stopLossPct);
+  return { reason, pnlPct, price };
+}
+
 function decideTriggerReason(
   pos: { symbol: string; openedAt: Date; avgCost: number; quantity: number },
   price: number,

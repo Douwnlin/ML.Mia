@@ -28,6 +28,7 @@ import type {
   GetTradeHistoryParams,
   GetTradingSignalParams,
   HealthStatus,
+  InspectTradingSignalParams,
   PerformancePoint,
   PortfolioOverview,
   Position,
@@ -38,6 +39,7 @@ import type {
   SelectedSymbolsResult,
   SellOrderBody,
   SendFundsBody,
+  SignalInspection,
   SymbolInfo,
   SystemHealth,
   TechnicalIndicators,
@@ -221,6 +223,106 @@ export function useGetTradingSignal<
   },
 ): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
   const queryOptions = getGetTradingSignalQueryOptions(params, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Preview the next decision MIA would make for a symbol (no DB writes)
+ */
+export const getInspectTradingSignalUrl = (
+  params: InspectTradingSignalParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : value.toString());
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/trading/inspect-signal?${stringifiedParams}`
+    : `/api/trading/inspect-signal`;
+};
+
+export const inspectTradingSignal = async (
+  params: InspectTradingSignalParams,
+  options?: RequestInit,
+): Promise<SignalInspection> => {
+  return customFetch<SignalInspection>(getInspectTradingSignalUrl(params), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getInspectTradingSignalQueryKey = (
+  params?: InspectTradingSignalParams,
+) => {
+  return [`/api/trading/inspect-signal`, ...(params ? [params] : [])] as const;
+};
+
+export const getInspectTradingSignalQueryOptions = <
+  TData = Awaited<ReturnType<typeof inspectTradingSignal>>,
+  TError = ErrorType<unknown>,
+>(
+  params: InspectTradingSignalParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof inspectTradingSignal>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getInspectTradingSignalQueryKey(params);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof inspectTradingSignal>>
+  > = ({ signal }) =>
+    inspectTradingSignal(params, { signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof inspectTradingSignal>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type InspectTradingSignalQueryResult = NonNullable<
+  Awaited<ReturnType<typeof inspectTradingSignal>>
+>;
+export type InspectTradingSignalQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Preview the next decision MIA would make for a symbol (no DB writes)
+ */
+
+export function useInspectTradingSignal<
+  TData = Awaited<ReturnType<typeof inspectTradingSignal>>,
+  TError = ErrorType<unknown>,
+>(
+  params: InspectTradingSignalParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof inspectTradingSignal>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getInspectTradingSignalQueryOptions(params, options);
 
   const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
     queryKey: QueryKey;

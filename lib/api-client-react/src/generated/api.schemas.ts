@@ -547,9 +547,87 @@ export interface FundsOperationResult {
   requiresCoinbase?: boolean | null;
 }
 
+export type SignalInspectionGateStatus =
+  (typeof SignalInspectionGateStatus)[keyof typeof SignalInspectionGateStatus];
+
+export const SignalInspectionGateStatus = {
+  pass: "pass",
+  block: "block",
+  "n/a": "n/a",
+} as const;
+
+export interface SignalInspectionGate {
+  name: string;
+  status: SignalInspectionGateStatus;
+  detail: string;
+}
+
+export type SignalInspectionMode =
+  (typeof SignalInspectionMode)[keyof typeof SignalInspectionMode];
+
+export const SignalInspectionMode = {
+  live: "live",
+  paper: "paper",
+} as const;
+
+export type SignalInspectionSignal =
+  (typeof SignalInspectionSignal)[keyof typeof SignalInspectionSignal];
+
+export const SignalInspectionSignal = {
+  BUY: "BUY",
+  SELL: "SELL",
+  HOLD: "HOLD",
+} as const;
+
+export type SignalInspectionFinalAction =
+  (typeof SignalInspectionFinalAction)[keyof typeof SignalInspectionFinalAction];
+
+export const SignalInspectionFinalAction = {
+  BUY: "BUY",
+  SELL: "SELL",
+  HOLD: "HOLD",
+} as const;
+
+export interface SignalInspection {
+  symbol: string;
+  mode: SignalInspectionMode;
+  price: number;
+  signal: SignalInspectionSignal;
+  confidence: number;
+  reasoning: string[];
+  regime: string;
+  predictedNextRegime?: string | null;
+  predictedNextRegimeProb: number;
+  strategy: string;
+  entryQuality?: number | null;
+  tradeGrade?: string | null;
+  positionSize?: number | null;
+  pwin: number;
+  pwinModelExists: boolean;
+  takeProfitPct?: number | null;
+  stopLossPct?: number | null;
+  tpSlSource: string;
+  gates: SignalInspectionGate[];
+  finalAction: SignalInspectionFinalAction;
+  timestamp: string;
+}
+
 export type GetTradingSignalParams = {
   symbol: string;
 };
+
+export type InspectTradingSignalParams = {
+  symbol: string;
+  mode?: InspectTradingSignalMode;
+};
+
+export type InspectTradingSignalMode =
+  (typeof InspectTradingSignalMode)[keyof typeof InspectTradingSignalMode];
+
+export const InspectTradingSignalMode = {
+  live: "live",
+  paper: "paper",
+} as const;
 
 export type GetTradeHistoryParams = {
   symbol?: string;

@@ -19,6 +19,7 @@ import { invalidateLearningFlags } from "../lib/learning-control.js";
 import { getCurrentThreshold, scheduleThresholdRecompute } from "../lib/threshold-optimizer.js";
 import { recordTradeOutcome } from "../lib/exit-outcomes.js";
 import { rotationAllowsEntry, maybeRefresh as refreshRotation, autoSwapWatchlist, countEligible } from "../lib/asset-rotation.js";
+import { previewRiskMonitorTrigger } from "../lib/risk-monitor.js";
 import { getMinPwinThreshold, predictPwin, schedulePwinRetrain, getRecentSymbolStats, makeEntrySnapshot, snapshotToIndicators } from "../lib/pwin-model.js";
 import { predictNextRegime } from "../lib/regime-predictor.js";
 import {
@@ -124,6 +125,194 @@ router.get("/signal", async (req, res) => {
     price,
     reasoning,
     indicators,
+    timestamp: new Date().toISOString(),
+  });
+});
+
+// GET /api/trading/inspect-signal — preview the next decision MIA would make
+// for a symbol without writing anything to the database. Mirrors the signal
+// pipeline used by /run and /run-all so users can audit gates and reasoning.
+router.get("/inspect-signal", async (req, res) => {
+  const { symbol, mode: modeRaw } = req.query as { symbol?: string; mode?: string };
+  if (!symbol) return res.status(400).json({ error: "symbol is required" });
+  const mode: "live" | "paper" = modeRaw === "paper" ? "paper" : "live";
+
+  const configs = await db.select().from(agentConfigTable).limit(1);
+  const config = configs[0];
+  const externalModelUrl = config?.externalModelUrl;
+
+  const indicators = getLatestIndicators(symbol);
+  const price = getCurrentPrice(symbol);
+  const regime = detectRegime(indicators, price);
+
+  let strategy: string;
+  let autoNote: string | null;
+  if ((config?.strategy ?? "momentum") === "auto") {
+    const picked = await pickStrategyForContext(symbol, regime, mode);
+    strategy = picked.strategy; autoNote = picked.rationale;
+  } else {
+    const r = await resolveStrategy(config?.strategy ?? undefined, mode);
+    strategy = r.strategy; autoNote = r.autoNote;
+  }
+
+  let signal: "BUY" | "SELL" | "HOLD";
+  let confidence: number;
+  let reasoning: string[];
+  let modelMeta: ModelMeta | null = null;
+  let entryQuality: number | null = null;
+  let tradeGrade: TradeGrade | null = null;
+  let positionSize: number | null = null;
+
+  if (externalModelUrl) {
+    const brainConfig = buildBrainConfig(config ?? null, mode);
+    const result = await callExternalModel(externalModelUrl, symbol, price, indicators, brainConfig);
+    if (result) {
+      ({ signal, confidence, reasoning } = result);
+      modelMeta = { entryQuality: result.entryQuality, tradeGrade: result.tradeGrade, positionSize: result.positionSize, takeProfitPct: result.takeProfitPct, stopLossPct: result.stopLossPct };
+      entryQuality = result.entryQuality;
+      tradeGrade = result.tradeGrade;
+      positionSize = result.positionSize;
+      reasoning = [`[External Model] ${reasoning[0]}`, ...reasoning.slice(1)];
+    } else {
+      const fb = generateTradingSignal(symbol, strategy, indicators, price);
+      signal = fb.signal; confidence = fb.confidence;
+      reasoning = ["[External Model unavailable — using built-in fallback]", ...fb.reasoning];
+    }
+  } else {
+    ({ signal, confidence, reasoning } = generateTradingSignal(symbol, strategy, indicators, price));
+  }
+
+  const minConfForGrade = (mode === "live" ? config?.minConfidenceToBuyLive : config?.minConfidenceToBuyPaper) ?? 0;
+  const graded = applyMiaGrade(signal, reasoning, modelMeta, confidence, minConfForGrade);
+  signal = graded.signal; reasoning = graded.reasoning;
+  const risk = await resolveRiskTolerance(config?.riskTolerance, mode);
+  if (risk.note) reasoning = [risk.note, ...reasoning];
+  const adj = await applyMemoryToSignal({ signal, confidence, reasoning }, strategy, symbol, regime, mode);
+  signal = adj.signal; confidence = adj.confidence;
+  reasoning = [`[regime: ${regime}]`, ...adj.reasoning];
+  if (autoNote) reasoning = [autoNote, ...reasoning];
+
+  const nextR = await predictNextRegime(mode, regime);
+  const stats = await getRecentSymbolStats(mode, symbol);
+  const { pwin, modelExists: pwinExists } = await predictPwin(mode, {
+    regime, strategy, rsi: indicators.rsi, macd: indicators.macd, macdSignal: indicators.macdSignal,
+    bollingerUpper: indicators.bollingerUpper, bollingerLower: indicators.bollingerLower, atr: indicators.atr,
+    price, recentWinRate: stats.winRate, recentExpectancy: stats.expectancy, lossStreak: stats.lossStreak,
+    predictedNextRegime: nextR.predicted,
+  });
+
+  type GateStatus = "pass" | "block" | "n/a";
+  const gates: { name: string; status: GateStatus; detail: string }[] = [];
+
+  // Risk-monitor preview: would the smart-exit rules close any open position
+  // for this symbol right now? This matters regardless of the entry signal —
+  // it tells the user if the agent is about to flip out of a position.
+  const heldNow = await db.select().from(positionsTable)
+    .where(and(eq(positionsTable.symbol, symbol), eq(positionsTable.mode, mode)));
+  const heldPos = heldNow[0];
+  let riskMonitorGate: { name: string; status: "pass" | "block" | "n/a"; detail: string };
+  if (heldPos) {
+    const effTp = heldPos.tpPercentOverride ?? config?.takeProfitPercent ?? null;
+    const effSl = heldPos.slPercentOverride ?? config?.stopLossPercent ?? null;
+    const preview = previewRiskMonitorTrigger(mode, {
+      symbol: heldPos.symbol, openedAt: heldPos.openedAt, avgCost: heldPos.avgCost, quantity: heldPos.quantity,
+    }, effTp, effSl);
+    if (preview.reason) {
+      riskMonitorGate = { name: "Risk monitor", status: "block",
+        detail: `would close existing position now — ${preview.reason}` };
+    } else {
+      riskMonitorGate = { name: "Risk monitor", status: "pass",
+        detail: `position OK (PnL ${preview.pnlPct.toFixed(2)}%, no exit rule fired)` };
+    }
+  } else {
+    riskMonitorGate = { name: "Risk monitor", status: "n/a", detail: "no open position to monitor" };
+  }
+
+  if (signal === "BUY") {
+    const minConf = await getCurrentThreshold(mode);
+    if (minConf > 0) {
+      const pass = confidence >= minConf;
+      gates.push({ name: "Confidence", status: pass ? "pass" : "block",
+        detail: `${confidence.toFixed(2)} ${pass ? "≥" : "<"} learned threshold ${minConf.toFixed(2)}` });
+    } else {
+      gates.push({ name: "Confidence", status: "n/a", detail: "no learned threshold yet" });
+    }
+    if (pwinExists) {
+      const minPwin = await getMinPwinThreshold(mode);
+      if (minPwin > 0) {
+        const pass = pwin >= minPwin;
+        gates.push({ name: "p(win)", status: pass ? "pass" : "block",
+          detail: `${pwin.toFixed(2)} ${pass ? "≥" : "<"} threshold ${minPwin.toFixed(2)}` });
+      } else {
+        gates.push({ name: "p(win)", status: "n/a", detail: `p(win) ${pwin.toFixed(2)} — gate disabled` });
+      }
+    } else {
+      gates.push({ name: "p(win)", status: "n/a", detail: "model not trained yet (need ≥30 closed trades)" });
+    }
+    const allowed = await rotationAllowsEntry(mode, symbol);
+    gates.push({ name: "Asset rotation", status: allowed ? "pass" : "block",
+      detail: allowed ? `${symbol} is in the active rotation set` : `${symbol} is not in the active rotation set` });
+    const HOLD_LOCK_MS = 5 * 60 * 1000;
+    const existing = heldNow;
+    if (existing[0]) {
+      const heldForMs = Date.now() - new Date(existing[0].openedAt).getTime();
+      const heldMin = Math.floor(heldForMs / 60000);
+      if (heldForMs >= HOLD_LOCK_MS) {
+        gates.push({ name: "Hold lock", status: "block",
+          detail: `position open ${heldMin}m ≥ 5m — no add-ons until TP/SL closes it` });
+      } else {
+        gates.push({ name: "Hold lock", status: "pass",
+          detail: `position open ${heldMin}m < 5m — add-ons still allowed` });
+      }
+    } else {
+      gates.push({ name: "Hold lock", status: "n/a", detail: "no open position" });
+    }
+  } else {
+    for (const name of ["Confidence", "p(win)", "Asset rotation", "Hold lock"]) {
+      gates.push({ name, status: "n/a", detail: `signal is ${signal} — entry gates do not apply` });
+    }
+  }
+  gates.push(riskMonitorGate);
+
+  let tpPct: number | null = config?.takeProfitPercent ?? null;
+  let slPct: number | null = config?.stopLossPercent ?? null;
+  let tpSlSource = "agent default";
+  if (config?.adaptiveTpSl) {
+    const learned = await getOptimalTpSl(modelMeta?.tradeGrade ?? null, regime);
+    tpPct = learned.tp; slPct = learned.sl;
+    tpSlSource = `adaptive ${learned.source} (${learned.samples} samples, ${regime})`;
+  }
+  if (modelMeta?.takeProfitPct !== null && modelMeta?.takeProfitPct !== undefined) {
+    tpPct = modelMeta.takeProfitPct; tpSlSource = "MIA brain";
+  }
+  if (modelMeta?.stopLossPct !== null && modelMeta?.stopLossPct !== undefined) {
+    slPct = modelMeta.stopLossPct; tpSlSource = "MIA brain";
+  }
+
+  const blocked = signal === "BUY" && gates.some((g) => g.status === "block" && g.name !== "Risk monitor");
+  const finalAction: "BUY" | "SELL" | "HOLD" = blocked ? "HOLD" : signal;
+
+  return res.json({
+    symbol,
+    mode,
+    price,
+    signal,
+    confidence,
+    reasoning,
+    regime,
+    predictedNextRegime: nextR.predicted,
+    predictedNextRegimeProb: nextR.prob,
+    strategy,
+    entryQuality,
+    tradeGrade,
+    positionSize,
+    pwin,
+    pwinModelExists: pwinExists,
+    takeProfitPct: tpPct,
+    stopLossPct: slPct,
+    tpSlSource,
+    gates,
+    finalAction,
     timestamp: new Date().toISOString(),
   });
 });

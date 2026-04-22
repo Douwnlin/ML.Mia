@@ -9,6 +9,7 @@ import { useState } from "react";
 import { ComposedChart, Line, Bar, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer, Area, ReferenceLine } from "recharts";
 import { Activity, BrainCircuit, Target, AlertTriangle } from "lucide-react";
 import { useCurrency } from "@/contexts/currency-context";
+import { DecisionInspector } from "@/components/decision-inspector";
 
 export default function ChartView() {
   const { format: formatCurrencyGlobal } = useCurrency();
@@ -143,6 +144,8 @@ export default function ChartView() {
         </div>
 
         <div className="space-y-6">
+          <DecisionInspector symbol={symbol} />
+
           <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2">

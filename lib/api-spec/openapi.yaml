@@ -52,6 +52,32 @@ paths:
               schema:
                 $ref: "#/components/schemas/TradingSignal"
 
+  /trading/inspect-signal:
+    get:
+      operationId: inspectTradingSignal
+      tags: [trading]
+      summary: Preview the next decision MIA would make for a symbol (no DB writes)
+      parameters:
+        - name: symbol
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: mode
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [live, paper]
+            default: live
+      responses:
+        "200":
+          description: Decision inspector result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SignalInspection"
+
   /trading/run:
     post:
       operationId: runTradingAgent
@@ -1113,6 +1139,78 @@ components:
           type: boolean
           nullable: true
       required: [success, mode, message]
+
+    SignalInspectionGate:
+      type: object
+      properties:
+        name:
+          type: string
+        status:
+          type: string
+          enum: [pass, block, "n/a"]
+        detail:
+          type: string
+      required: [name, status, detail]
+
+    SignalInspection:
+      type: object
+      properties:
+        symbol:
+          type: string
+        mode:
+          type: string
+          enum: [live, paper]
+        price:
+          type: number
+        signal:
+          type: string
+          enum: [BUY, SELL, HOLD]
+        confidence:
+          type: number
+        reasoning:
+          type: array
+          items:
+            type: string
+        regime:
+          type: string
+        predictedNextRegime:
+          type: string
+          nullable: true
+        predictedNextRegimeProb:
+          type: number
+        strategy:
+          type: string
+        entryQuality:
+          type: number
+          nullable: true
+        tradeGrade:
+          type: string
+          nullable: true
+        positionSize:
+          type: number
+          nullable: true
+        pwin:
+          type: number
+        pwinModelExists:
+          type: boolean
+        takeProfitPct:
+          type: number
+          nullable: true
+        stopLossPct:
+          type: number
+          nullable: true
+        tpSlSource:
+          type: string
+        gates:
+          type: array
+          items:
+            $ref: "#/components/schemas/SignalInspectionGate"
+        finalAction:
+          type: string
+          enum: [BUY, SELL, HOLD]
+        timestamp:
+          type: string
+      required: [symbol, mode, price, signal, confidence, reasoning, regime, predictedNextRegimeProb, strategy, pwin, pwinModelExists, tpSlSource, gates, finalAction, timestamp]
 
     TechnicalIndicators:
       type: object

@@ -47,6 +47,48 @@ export const GetTradingSignalResponse = zod.object({
 });
 
 /**
+ * @summary Preview the next decision MIA would make for a symbol (no DB writes)
+ */
+export const inspectTradingSignalQueryModeDefault = `live`;
+
+export const InspectTradingSignalQueryParams = zod.object({
+  symbol: zod.coerce.string(),
+  mode: zod
+    .enum(["live", "paper"])
+    .default(inspectTradingSignalQueryModeDefault),
+});
+
+export const InspectTradingSignalResponse = zod.object({
+  symbol: zod.string(),
+  mode: zod.enum(["live", "paper"]),
+  price: zod.number(),
+  signal: zod.enum(["BUY", "SELL", "HOLD"]),
+  confidence: zod.number(),
+  reasoning: zod.array(zod.string()),
+  regime: zod.string(),
+  predictedNextRegime: zod.string().nullish(),
+  predictedNextRegimeProb: zod.number(),
+  strategy: zod.string(),
+  entryQuality: zod.number().nullish(),
+  tradeGrade: zod.string().nullish(),
+  positionSize: zod.number().nullish(),
+  pwin: zod.number(),
+  pwinModelExists: zod.boolean(),
+  takeProfitPct: zod.number().nullish(),
+  stopLossPct: zod.number().nullish(),
+  tpSlSource: zod.string(),
+  gates: zod.array(
+    zod.object({
+      name: zod.string(),
+      status: zod.enum(["pass", "block", "n/a"]),
+      detail: zod.string(),
+    }),
+  ),
+  finalAction: zod.enum(["BUY", "SELL", "HOLD"]),
+  timestamp: zod.string(),
+});
+
+/**
  * @summary Run the trading agent to execute a decision
  */
 export const RunTradingAgentBody = zod.object({
