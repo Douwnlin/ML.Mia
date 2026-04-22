@@ -195,8 +195,10 @@ async function sweepMode(mode: "live" | "paper", takeProfitPct: number | null, s
       // immediately re-evaluate rotation instead of waiting for the 15-min cycle.
       try {
         const { maybeTriggerEarlyRotation } = await import("./asset-rotation.js");
-        const { getSelectedSymbolsFor } = await import("../routes/market.js");
-        const universe = await getSelectedSymbolsFor(mode);
+        const { getAllSymbols } = await import("./trading-engine.js");
+        // Pass the FULL symbol universe so auto-swap can source replacements
+        // from the broader market, not just from the user's existing watchlist.
+        const universe = getAllSymbols().map((s) => s.symbol);
         await maybeTriggerEarlyRotation(mode, pos.symbol, pnl, universe);
       } catch (err) {
         logger.warn({ err, symbol: pos.symbol }, "early rotation trigger failed");

@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { logger } from "../lib/logger.js";
 import { db } from "@workspace/db";
 import { agentConfigTable, tradesTable, positionsTable, securedEarningsTable } from "@workspace/db";
 import { eq, desc, and } from "drizzle-orm";
@@ -16,7 +17,7 @@ import { adaptiveTpSlForGrade } from "../lib/adaptive-tp-sl.js";
 import { getOptimalTpSl } from "../lib/exit-optimizer.js";
 import { getCurrentThreshold, scheduleThresholdRecompute } from "../lib/threshold-optimizer.js";
 import { recordTradeOutcome } from "../lib/exit-outcomes.js";
-import { rotationAllowsEntry, maybeRefresh as refreshRotation } from "../lib/asset-rotation.js";
+import { rotationAllowsEntry, maybeRefresh as refreshRotation, autoSwapWatchlist } from "../lib/asset-rotation.js";
 import { getMinPwinThreshold, predictPwin, schedulePwinRetrain, getRecentSymbolStats, makeEntrySnapshot, snapshotToIndicators } from "../lib/pwin-model.js";
 import { calcSharpeRatio } from "../lib/sharpe.js";
 import { getUsdToGbpRate, gbpToUsd, gbpToUsdSync, warmFxCache } from "../lib/fx.js";
@@ -425,12 +426,22 @@ router.post("/run-all", async (req, res) => {
   const { getSelectedSymbolsFor: _gss } = await import("./market.js");
   const selected = await _gss("paper");
   const cap = Math.max(1, Math.min(6, config?.maxConcurrentTrades ?? 6));
-  const pool = selected.length > 0 ? selected : ["AAPL", "TSLA", "NVDA", "MSFT", "SPY"];
-  const symbols = pool.slice(0, cap);
+  const initialPool = selected.length > 0 ? selected : ["AAPL", "TSLA", "NVDA", "MSFT", "SPY"];
+  // Auto-swap: drop disabled symbols from the watchlist and pull in the best
+  // candidates from the broader universe (mirror of the live flow).
+  let activePool = initialPool;
+  try {
+    const universe = (await import("../lib/trading-engine.js")).getAllSymbols().map((s) => s.symbol);
+    const swap = await autoSwapWatchlist("paper", initialPool, universe, 6);
+    if (swap.updated) activePool = swap.newSelection;
+  } catch (e) {
+    logger.warn({ err: e }, "auto-swap (paper) failed");
+  }
+  const symbols = activePool.slice(0, cap);
   const takeProfitPct = config?.takeProfitPercent ?? null;
   const stopLossPct = config?.stopLossPercent ?? null;
   // Refresh rotation snapshot once for the whole sweep so multi-symbol BUY gating uses fresh data.
-  await refreshRotation("paper", selected);
+  await refreshRotation("paper", activePool);
 
   const trades = [];
 

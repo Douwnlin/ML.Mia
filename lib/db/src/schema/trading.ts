@@ -33,6 +33,7 @@ export const agentConfigTable = pgTable("agent_config", {
   assetRotationDrawdownPct: real("asset_rotation_drawdown_pct").notNull().default(8),
   assetRotationStickyBonus: real("asset_rotation_sticky_bonus").notNull().default(0.1),
   assetRotationLookbackTrades: integer("asset_rotation_lookback_trades").notNull().default(50),
+  assetRotationAutoSwap: boolean("asset_rotation_auto_swap").notNull().default(true),
   // Master learning controls
   learningEnabled: boolean("learning_enabled").notNull().default(true),
   learningAggressiveness: real("learning_aggressiveness").notNull().default(0.5),

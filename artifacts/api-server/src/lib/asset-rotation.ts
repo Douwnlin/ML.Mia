@@ -305,6 +305,22 @@ export async function maybeTriggerEarlyRotation(
   lastEarlyRefresh[mode] = now;
   logger.info({ mode, symbol, pnl, lossStreak, recentSum }, "asset-rotation early refresh triggered by losing pattern");
   await refreshSnapshot(mode, universe);
+  // If auto-swap is on, immediately try to replace any newly-disabled symbols
+  // in the user's selected watchlist with better candidates from the broader
+  // universe (mirror of the periodic sweep path). Symmetric for paper + live.
+  try {
+    const cfg = await loadConfig();
+    if (cfg?.assetRotationAutoSwap) {
+      const selected = mode === "live"
+        ? ((cfg.selectedSymbolsLive as string[] | undefined) ?? [])
+        : ((cfg.selectedSymbolsPaper as string[] | undefined) ?? []);
+      if (selected.length > 0) {
+        await autoSwapWatchlist(mode, selected, universe, 6);
+      }
+    }
+  } catch (e) {
+    logger.warn({ err: e, mode }, "early auto-swap failed");
+  }
   return true;
 }
 
@@ -318,4 +334,106 @@ export async function rotationAllowsEntry(mode: Mode, symbol: string): Promise<b
 
 export function getSnapshot(mode: Mode): RotationSnapshot | null {
   return cache[mode]?.snapshot ?? null;
+}
+
+/**
+ * Auto-swap watchlist: if rotation is enabled AND auto-swap is on, drop any
+ * symbols in the user's current selection that have been disabled by rotation
+ * (loss-streak / drawdown), and fill the open slots with the best-scored
+ * candidates from the broader universe. Persists the new selection to the
+ * agent config (per-mode column), kicks off a graceful close on the dropped
+ * symbols, and refreshes the BUY-gate cache for the new watchlist.
+ *
+ * This works symmetrically for paper (sim) and live — the caller passes the
+ * mode explicitly.
+ */
+export async function autoSwapWatchlist(
+  mode: Mode,
+  currentSelection: string[],
+  universe: string[],
+  maxSelected: number,
+): Promise<{
+  updated: boolean;
+  newSelection: string[];
+  dropped: string[];
+  added: string[];
+  reason?: string;
+}> {
+  const config = await loadConfig();
+  if (!config?.assetRotationEnabled || !config?.assetRotationAutoSwap) {
+    return { updated: false, newSelection: currentSelection, dropped: [], added: [] };
+  }
+  const cleanedUniverse = Array.from(new Set(universe.filter(Boolean)));
+  // Score the entire universe without poisoning the BUY-gate cache (scoped to selection).
+  const snap = await refreshSnapshot(mode, cleanedUniverse, { updateCache: false });
+  const disabled = new Set(snap.disabled.map((d) => d.symbol));
+  const survivors = currentSelection.filter((s) => !disabled.has(s));
+  const target = Math.min(maxSelected, Math.max(currentSelection.length, 1));
+  const slotsToFill = target - survivors.length;
+  if (slotsToFill <= 0) {
+    return { updated: false, newSelection: currentSelection, dropped: [], added: [] };
+  }
+  const survivorSet = new Set(survivors);
+  const candidates = snap.stats
+    .filter((s) => !disabled.has(s.symbol) && !survivorSet.has(s.symbol))
+    .sort((a, b) => b.score - a.score)
+    .slice(0, slotsToFill)
+    .map((s) => s.symbol);
+  // Drop disabled symbols from the watchlist even when no replacements are
+  // available — leaving a known-bad symbol in the pool defeats the purpose.
+  const newSelection = [...survivors, ...candidates];
+  const dropped = currentSelection.filter((s) => !newSelection.includes(s));
+  const added = newSelection.filter((s) => !currentSelection.includes(s));
+  if (dropped.length === 0 && added.length === 0) {
+    return { updated: false, newSelection: currentSelection, dropped: [], added: [] };
+  }
+
+  // Conflict-safe write: re-read the latest config row and merge our swap on
+  // top of whatever the user (or another sweep) wrote in the meantime, so a
+  // concurrent manual selection edit isn't clobbered. We only remove the
+  // symbols we explicitly dropped, and only add candidates that aren't
+  // already present.
+  const fresh = (await db.select().from(agentConfigTable).limit(1))[0];
+  if (!fresh) {
+    return { updated: false, newSelection: currentSelection, dropped: [], added: [] };
+  }
+  const liveNow = (fresh.selectedSymbolsLive as string[] | undefined) ?? [];
+  const paperNow = (fresh.selectedSymbolsPaper as string[] | undefined) ?? [];
+  const latest = mode === "live" ? liveNow : paperNow;
+  const droppedSet = new Set(dropped);
+  const merged = latest.filter((s) => !droppedSet.has(s));
+  for (const a of added) if (!merged.includes(a) && merged.length < maxSelected) merged.push(a);
+
+  const setVals: Record<string, unknown> = { updatedAt: new Date() };
+  if (mode === "live") setVals.selectedSymbolsLive = merged;
+  else setVals.selectedSymbolsPaper = merged;
+  await db
+    .update(agentConfigTable)
+    .set(setVals)
+    .where(eq(agentConfigTable.id, fresh.id));
+
+  // Refresh the BUY-gate cache for the merged watchlist.
+  await refreshSnapshot(mode, merged);
+
+  // Gracefully close any open positions on dropped symbols (3-phase exit).
+  if (dropped.length > 0) {
+    try {
+      const { startGracefulCloseSymbols } = await import("./graceful-shutdown.js");
+      startGracefulCloseSymbols(mode, dropped);
+    } catch (e) {
+      logger.warn({ err: e, mode, dropped }, "auto-swap graceful close failed");
+    }
+  }
+
+  const reason = `Auto-swap (${mode}): dropped ${dropped.join(",") || "(none)"}, added ${added.join(",") || "(none)"}`;
+  void recordParamChange({
+    scope: "asset-rotation",
+    paramKey: `auto-swap:${mode}`,
+    oldValue: { selection: latest },
+    newValue: { selection: merged },
+    reason,
+    metadata: { mode, dropped, added },
+  });
+  logger.info({ mode, dropped, added, newSelection: merged }, "asset-rotation auto-swap applied");
+  return { updated: true, newSelection: merged, dropped, added, reason };
 }

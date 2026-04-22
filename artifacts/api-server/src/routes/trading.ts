@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { logger } from "../lib/logger.js";
 import { db } from "@workspace/db";
 import {
   agentConfigTable,
@@ -17,7 +18,7 @@ import { getOptimalTpSl } from "../lib/exit-optimizer.js";
 import { invalidateLearningFlags } from "../lib/learning-control.js";
 import { getCurrentThreshold, scheduleThresholdRecompute } from "../lib/threshold-optimizer.js";
 import { recordTradeOutcome } from "../lib/exit-outcomes.js";
-import { rotationAllowsEntry, maybeRefresh as refreshRotation } from "../lib/asset-rotation.js";
+import { rotationAllowsEntry, maybeRefresh as refreshRotation, autoSwapWatchlist } from "../lib/asset-rotation.js";
 import { getMinPwinThreshold, predictPwin, schedulePwinRetrain, getRecentSymbolStats, makeEntrySnapshot, snapshotToIndicators } from "../lib/pwin-model.js";
 import {
   callExternalModel,
@@ -363,12 +364,23 @@ router.post("/run-all", async (req, res) => {
   const { getSelectedSymbolsFor: _gss } = await import("./market.js");
   const selected = await _gss("live");
   const cap = Math.max(1, Math.min(6, config?.maxConcurrentTrades ?? 6));
-  const pool = selected.length > 0 ? selected : ["AAPL", "TSLA", "NVDA", "MSFT", "SPY"];
-  const symbols = pool.slice(0, cap);
+  const initialPool = selected.length > 0 ? selected : ["AAPL", "TSLA", "NVDA", "MSFT", "SPY"];
+  // Auto-swap: if rotation has flagged any selected symbol as disabled, replace
+  // it with the best-scored candidate from the broader universe (paper + live
+  // both use this same path symmetrically).
+  let activePool = initialPool;
+  try {
+    const universe = (await import("../lib/trading-engine.js")).getAllSymbols().map((s) => s.symbol);
+    const swap = await autoSwapWatchlist("live", initialPool, universe, 6);
+    if (swap.updated) activePool = swap.newSelection;
+  } catch (e) {
+    logger.warn({ err: e }, "auto-swap (live) failed");
+  }
+  const symbols = activePool.slice(0, cap);
   const takeProfitPct = config?.takeProfitPercent ?? null;
   const stopLossPct = config?.stopLossPercent ?? null;
   // Refresh rotation snapshot once for the whole sweep so multi-symbol BUY gating uses fresh data.
-  await refreshRotation("live", selected);
+  await refreshRotation("live", activePool);
 
   const trades = [];
 
@@ -698,6 +710,7 @@ router.get("/config", async (req, res) => {
     tradeSizePercent: c.tradeSizePercent ?? null,
     adaptiveTpSl: !!c.adaptiveTpSl,
     assetRotationEnabled: !!c.assetRotationEnabled,
+    assetRotationAutoSwap: c.assetRotationAutoSwap !== false,
     assetRotationMaxActive: c.assetRotationMaxActive,
     assetRotationCoreSlots: c.assetRotationCoreSlots,
     assetRotationIntervalSec: c.assetRotationIntervalSec,
@@ -717,7 +730,7 @@ router.get("/config", async (req, res) => {
 router.put("/config", async (req, res) => {
   const configs = await db.select().from(agentConfigTable).limit(1);
   const updates: Partial<typeof req.body> = {};
-  const allowed = ["strategy", "riskTolerance", "maxPositionSize", "stopLossPercent", "takeProfitPercent", "rebalanceInterval", "executionTiming", "enabled", "externalModelUrl", "coinbaseApiKey", "coinbaseApiSecret", "maxConcurrentTrades", "tradeSizeUsd", "tradeSizePercent", "adaptiveTpSl", "assetRotationEnabled", "assetRotationMaxActive", "assetRotationCoreSlots", "assetRotationIntervalSec", "assetRotationDisableCooldownSec", "assetRotationLossStreak", "assetRotationDrawdownPct", "assetRotationStickyBonus", "assetRotationLookbackTrades", "learningEnabled", "learningAggressiveness", "minConfidenceToBuyLive", "minConfidenceToBuyPaper"];
+  const allowed = ["strategy", "riskTolerance", "maxPositionSize", "stopLossPercent", "takeProfitPercent", "rebalanceInterval", "executionTiming", "enabled", "externalModelUrl", "coinbaseApiKey", "coinbaseApiSecret", "maxConcurrentTrades", "tradeSizeUsd", "tradeSizePercent", "adaptiveTpSl", "assetRotationEnabled", "assetRotationAutoSwap", "assetRotationMaxActive", "assetRotationCoreSlots", "assetRotationIntervalSec", "assetRotationDisableCooldownSec", "assetRotationLossStreak", "assetRotationDrawdownPct", "assetRotationStickyBonus", "assetRotationLookbackTrades", "learningEnabled", "learningAggressiveness", "minConfidenceToBuyLive", "minConfidenceToBuyPaper"];
   for (const key of allowed) {
     if (req.body[key] !== undefined) updates[key] = req.body[key];
   }
@@ -765,6 +778,7 @@ router.put("/config", async (req, res) => {
   }
   if (updates.adaptiveTpSl !== undefined) dbUpdates.adaptiveTpSl = !!updates.adaptiveTpSl;
   if (updates.assetRotationEnabled !== undefined) dbUpdates.assetRotationEnabled = !!updates.assetRotationEnabled;
+  if (updates.assetRotationAutoSwap !== undefined) dbUpdates.assetRotationAutoSwap = !!updates.assetRotationAutoSwap;
   const intCols = ["assetRotationMaxActive", "assetRotationCoreSlots", "assetRotationIntervalSec", "assetRotationDisableCooldownSec", "assetRotationLossStreak", "assetRotationLookbackTrades"] as const;
   for (const k of intCols) {
     if (updates[k] !== undefined) {
