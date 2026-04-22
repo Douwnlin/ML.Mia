@@ -128,8 +128,21 @@ export async function refreshSnapshot(
   const updateCache = opts.updateCache !== false;
   const config = await loadConfig();
   const enabled = !!config?.assetRotationEnabled;
-  const maxActive = clamp(config?.assetRotationMaxActive ?? 4, 1, 10);
-  const coreSlots = clamp(config?.assetRotationCoreSlots ?? 3, 1, maxActive);
+  // The "active" set is what's allowed to BUY. It must never be smaller than
+  // the user's simultaneous-trade capacity (maxConcurrentTrades) or the
+  // explicit selected watchlist size — otherwise rotation silently blocks
+  // selected symbols even when capacity is free. Grading is preserved: we
+  // still rank by score and disabled (drawdown / loss-streak) symbols are
+  // still excluded; we just don't cap below user-requested capacity.
+  const concurrentCap = Math.max(1, Math.min(6, config?.maxConcurrentTrades ?? 6));
+  const watchlistSize = Array.from(new Set(universe.filter(Boolean))).length;
+  const desiredActiveFloor = Math.max(concurrentCap, watchlistSize);
+  const configuredMaxActive = clamp(config?.assetRotationMaxActive ?? 4, 1, 10);
+  const maxActive = clamp(Math.max(configuredMaxActive, desiredActiveFloor), 1, 50);
+  const configuredCoreSlots = clamp(config?.assetRotationCoreSlots ?? 3, 1, maxActive);
+  // Core slots scale up with maxActive so the "core" still covers all
+  // tradeable symbols (leaving 1 exploration slot when room exists).
+  const coreSlots = Math.max(configuredCoreSlots, Math.max(1, maxActive - 1));
   const intervalSec = Math.max(60, config?.assetRotationIntervalSec ?? 900);
   const cooldownSec = Math.max(60, config?.assetRotationDisableCooldownSec ?? 1800);
   const lossStreakThreshold = Math.max(1, config?.assetRotationLossStreak ?? 3);
@@ -228,10 +241,12 @@ export async function refreshSnapshot(
     exploration.exploration = true;
   }
 
-  // Fallback: if nothing active (everything disabled), pick top 1 by raw score
+  // Fallback: if nothing active but we have ELIGIBLE (non-disabled) symbols,
+  // pick top 1 by raw score. We must NEVER re-activate a disabled symbol via
+  // fallback — disabled means drawdown/loss-streak cooldown is in effect.
   let activeSyms = stats.filter((s) => s.active).map((s) => s.symbol);
-  if (activeSyms.length === 0 && stats.length > 0) {
-    const fallback = [...stats].sort((a, b) => b.rawScore - a.rawScore)[0];
+  if (activeSyms.length === 0 && eligible.length > 0) {
+    const fallback = [...eligible].sort((a, b) => b.rawScore - a.rawScore)[0];
     fallback.active = true;
     activeSyms = [fallback.symbol];
   }
