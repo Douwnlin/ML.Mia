@@ -8,15 +8,16 @@ import { snapshotToIndicators } from "./pwin-model.js";
 
 const TICK_MS = 250;
 
-// Smart-exit rule constants
-const STAGNATION_MS = 10 * 60 * 1000;          // 10 minutes
-const STAGNATION_MAX_PNL_PCT = 0.2;            // < +0.2% PnL is "stagnant"
-const BREAKEVEN_TRIGGER_PCT = 0.5;             // +0.5% → arm breakeven stop
-const TRAILING_TRIGGER_PCT = 1.0;              // +1.0% → arm trailing stop
-const TRAIL_DRAWDOWN_PCT = 0.5;                // sell if PnL drops 0.5% from peak
-const FLAT_LOOKBACK_CANDLES = 10;
+// Smart-exit rule constants — tuned for patience: don't bail on slow-but-fine
+// positions, and let winners run further before trailing/breakeven kicks in.
+const STAGNATION_MS = 30 * 60 * 1000;          // 30 minutes (was 10)
+const STAGNATION_MAX_PNL_PCT = 0.0;            // only kill flat-or-losing (was +0.2%)
+const BREAKEVEN_TRIGGER_PCT = 1.0;             // +1.0% → arm breakeven (was +0.5%)
+const TRAILING_TRIGGER_PCT = 2.0;              // +2.0% → arm trailing (was +1.0%)
+const TRAIL_DRAWDOWN_PCT = 1.0;                // sell on 1.0% drop from peak (was 0.5%)
+const FLAT_LOOKBACK_CANDLES = 20;              // require 2x sustained chop (was 10)
 const FLAT_RANGE_PCT = 0.3;                    // < 0.3% range → flat
-const MIN_AGE_FOR_RULES_MS = 60 * 1000;        // 1 min — let position breathe before smart exits
+const MIN_AGE_FOR_RULES_MS = 3 * 60 * 1000;    // 3 min hold before smart exits (was 1 min)
 
 let started = false;
 let running = false;

@@ -298,9 +298,12 @@ export function generateTradingSignal(
   const totalWeight = weights.reduce((a, b) => a + Math.abs(b), 0) || 1;
   const confidence = Math.min(Math.abs(score) / totalWeight, 1);
 
+  // Patience tuning: require multi-indicator confluence (≥1.5 weight) before
+  // committing to a side. Prevents single-trigger entries (e.g. oversold RSI
+  // alone) from firing without trend or volume confirmation.
   let signal: Signal = "HOLD";
-  if (score >= 1.0) signal = "BUY";
-  else if (score <= -1.0) signal = "SELL";
+  if (score >= 1.5) signal = "BUY";
+  else if (score <= -1.5) signal = "SELL";
 
   if (signal === "HOLD") reasons.push("Insufficient signal strength for entry — maintaining current position");
 
