@@ -15,12 +15,15 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Button } from "@/components/ui/button";
 import {
   Microscope,
   ShieldCheck,
   ShieldAlert,
   ShieldOff,
   ChevronRight,
+  AlertTriangle,
+  RefreshCw,
 } from "lucide-react";
 import { Link } from "wouter";
 
@@ -72,13 +75,65 @@ function InspectorRow({
   symbol,
   entry,
   isLoading,
+  isRetrying,
+  onRetry,
 }: {
   symbol: string;
   entry: SignalInspectionBatchEntry | undefined;
   isLoading: boolean;
+  isRetrying: boolean;
+  onRetry: () => void;
 }) {
   const data = entry?.inspection ?? null;
   const errorMsg = entry?.error ?? null;
+
+  if (!isLoading && !data && errorMsg) {
+    return (
+      <TableRow
+        data-testid={`row-inspector-${symbol}`}
+        className="bg-red-500/5 hover:bg-red-500/10"
+      >
+        <TableCell className="font-bold align-top">{symbol}</TableCell>
+        <TableCell colSpan={5}>
+          <div className="flex items-start gap-2 text-xs text-red-400">
+            <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
+            <div className="flex-1 min-w-0">
+              <div
+                className="font-medium text-red-300"
+                data-testid={`text-inspector-error-${symbol}`}
+              >
+                Couldn't inspect {symbol}
+              </div>
+              <div className="text-red-400/80 break-words">{errorMsg}</div>
+            </div>
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-7 px-2 border-red-500/30 text-red-300 hover:bg-red-500/10 hover:text-red-200"
+              onClick={onRetry}
+              disabled={isRetrying}
+              data-testid={`button-inspector-retry-${symbol}`}
+            >
+              <RefreshCw
+                className={`w-3 h-3 mr-1 ${isRetrying ? "animate-spin" : ""}`}
+              />
+              Retry
+            </Button>
+          </div>
+        </TableCell>
+        <TableCell className="text-right align-top">
+          <Link
+            href={`/chart/${symbol}`}
+            className="inline-flex items-center text-xs text-sky-300 hover:text-sky-200"
+            data-testid={`link-inspector-${symbol}`}
+          >
+            Open
+            <ChevronRight className="w-3.5 h-3.5" />
+          </Link>
+        </TableCell>
+      </TableRow>
+    );
+  }
 
   return (
     <TableRow data-testid={`row-inspector-${symbol}`}>
@@ -134,12 +189,7 @@ function InspectorRow({
         ) : data ? (
           gateSummaryBadge(data.gates)
         ) : (
-          <span
-            className="text-xs text-red-500"
-            title={errorMsg ?? undefined}
-          >
-            error
-          </span>
+          <span className="text-xs text-muted-foreground">—</span>
         )}
       </TableCell>
       <TableCell className="text-right">
@@ -162,7 +212,7 @@ export function InspectorOverview({ symbols }: { symbols: string[] }) {
   // refetches automatically. Per-symbol failures come back inside `results`
   // so they don't fail the whole panel.
   const sortedKey = [...symbols].sort();
-  const { data, isLoading, isError, error } = useQuery({
+  const { data, isLoading, isError, isFetching, error, refetch } = useQuery({
     queryKey: ["inspectTradingSignalBatch", "live", sortedKey],
     queryFn: () =>
       inspectTradingSignalBatch({ symbols, mode: "live" }),
@@ -178,6 +228,13 @@ export function InspectorOverview({ symbols }: { symbols: string[] }) {
   for (const r of data?.results ?? []) {
     entriesBySymbol.set(r.symbol, r);
   }
+  const failedCount = (data?.results ?? []).filter(
+    (r) => !r.inspection && r.error,
+  ).length;
+  const totalCount = symbols.length;
+  const handleRetry = () => {
+    void refetch();
+  };
 
   return (
     <Card
@@ -193,17 +250,75 @@ export function InspectorOverview({ symbols }: { symbols: string[] }) {
               Live preview
             </span>
           </div>
-          <p className="text-xs text-muted-foreground">
-            Per-symbol inspection — refreshes every 15s.
-          </p>
+          <div className="flex items-center gap-3">
+            <p className="text-xs text-muted-foreground">
+              Per-symbol inspection — refreshes every 15s.
+            </p>
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-7 px-2"
+              onClick={handleRetry}
+              disabled={isFetching}
+              data-testid="button-inspector-refresh"
+            >
+              <RefreshCw
+                className={`w-3 h-3 mr-1 ${isFetching ? "animate-spin" : ""}`}
+              />
+              {isFetching ? "Refreshing" : "Refresh"}
+            </Button>
+          </div>
         </div>
         {isError && (
-          <p
-            className="text-xs text-red-500 mt-2"
+          <div
+            className="mt-2 flex items-start gap-2 rounded-md border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-300"
             data-testid="text-inspector-batch-error"
           >
-            Couldn't load predictions: {(error as Error)?.message ?? "request failed"}
-          </p>
+            <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
+            <div className="flex-1">
+              Couldn't load predictions:{" "}
+              {(error as Error)?.message ?? "request failed"}
+            </div>
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-7 px-2 border-red-500/30 text-red-300 hover:bg-red-500/10 hover:text-red-200"
+              onClick={handleRetry}
+              disabled={isFetching}
+              data-testid="button-inspector-batch-retry"
+            >
+              <RefreshCw
+                className={`w-3 h-3 mr-1 ${isFetching ? "animate-spin" : ""}`}
+              />
+              Retry
+            </Button>
+          </div>
+        )}
+        {!isError && failedCount > 0 && (
+          <div
+            className="mt-2 flex items-start gap-2 rounded-md border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-300"
+            data-testid="text-inspector-failed-summary"
+          >
+            <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
+            <div className="flex-1">
+              {failedCount} of {totalCount}{" "}
+              {failedCount === 1 ? "symbol" : "symbols"} failed to load in the
+              latest refresh.
+            </div>
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-7 px-2 border-red-500/30 text-red-300 hover:bg-red-500/10 hover:text-red-200"
+              onClick={handleRetry}
+              disabled={isFetching}
+              data-testid="button-inspector-retry-all"
+            >
+              <RefreshCw
+                className={`w-3 h-3 mr-1 ${isFetching ? "animate-spin" : ""}`}
+              />
+              Retry all
+            </Button>
+          </div>
         )}
       </CardHeader>
       <CardContent>
@@ -227,6 +342,8 @@ export function InspectorOverview({ symbols }: { symbols: string[] }) {
                   symbol={s}
                   entry={entriesBySymbol.get(s)}
                   isLoading={isLoading}
+                  isRetrying={isFetching}
+                  onRetry={handleRetry}
                 />
               ))}
             </TableBody>
