@@ -171,7 +171,7 @@ router.post("/run", async (req, res) => {
   } else {
     ({ signal, confidence, reasoning } = generateTradingSignal(symbol, strategy, indicators, price));
   }
-  const graded = applyMiaGrade(signal, reasoning, modelMeta);
+  const graded = applyMiaGrade(signal, reasoning, modelMeta, confidence, config?.minConfidenceToBuyLive ?? 0);
   signal = graded.signal; reasoning = graded.reasoning;
   const risk = await resolveRiskTolerance(config?.riskTolerance, "live");
   if (risk.note) reasoning = [risk.note, ...reasoning];
@@ -523,7 +523,7 @@ router.post("/run-all", async (req, res) => {
     } else {
       ({ signal, confidence, reasoning } = generateTradingSignal(symbol, strategy, indicators, price));
     }
-    const graded = applyMiaGrade(signal, reasoning, modelMeta);
+    const graded = applyMiaGrade(signal, reasoning, modelMeta, confidence, config?.minConfidenceToBuyLive ?? 0);
     signal = graded.signal; reasoning = graded.reasoning;
     if (risk.note) reasoning = [risk.note, ...reasoning];
     const sizeMult = graded.sizeMult * risk.sizeMult;

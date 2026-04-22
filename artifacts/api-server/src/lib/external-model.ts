@@ -92,6 +92,15 @@ export function applyMiaGrade(
   signal: "BUY" | "SELL" | "HOLD",
   reasoning: string[],
   meta: ModelMeta | null,
+  /**
+   * Agent confidence (0-1) and the user's min-confidence-to-buy floor for the
+   * current mode. When both are provided and a Grade C trade still satisfies
+   * EQ ≥ 0.2 AND confidence ≥ minConfidenceToBuy, the trade is allowed at
+   * 50% size instead of being forced to HOLD. This prevents permanent
+   * trade-starvation when the brain grades conservatively.
+   */
+  confidence?: number,
+  minConfidenceToBuy?: number,
 ): { signal: "BUY" | "SELL" | "HOLD"; reasoning: string[]; sizeMult: number } {
   if (!meta) return { signal, reasoning, sizeMult: 1 };
   const tags: string[] = [];
@@ -115,6 +124,22 @@ export function applyMiaGrade(
     };
   }
   if (meta.tradeGrade === "C") {
+    // Confidence-floor override: if the brain grades C but the trade is still
+    // within the user's risk envelope (entry quality is non-trivial AND agent
+    // confidence clears the configured min-confidence-to-buy gate), allow the
+    // trade at half size rather than starving the strategy of entries.
+    const eqOk = meta.entryQuality !== null && meta.entryQuality >= 0.2;
+    const confOk =
+      typeof confidence === "number" &&
+      typeof minConfidenceToBuy === "number" &&
+      confidence >= minConfidenceToBuy;
+    if (eqOk && confOk) {
+      return {
+        signal,
+        reasoning: ["[Grade C overridden by confidence threshold]", ...tagged],
+        sizeMult: 0.5,
+      };
+    }
     return {
       signal: "HOLD",
       reasoning: ["[Grade C — trade rejected by MIA]", ...tagged],

@@ -234,7 +234,7 @@ router.post("/run", async (req, res) => {
     const baseSig = generateTradingSignal(symbol, strategy, indicators, price);
     signal = baseSig.signal; confidence = baseSig.confidence; preMemReasoning = baseSig.reasoning;
   }
-  const graded = applyMiaGrade(signal, preMemReasoning, modelMeta);
+  const graded = applyMiaGrade(signal, preMemReasoning, modelMeta, confidence, config?.minConfidenceToBuyPaper ?? 0);
   signal = graded.signal;
   const sizeMult = graded.sizeMult;
   const adj = await applyMemoryToSignal({ signal, confidence, reasoning: graded.reasoning }, strategy, symbol, regime, "paper");
@@ -588,7 +588,7 @@ router.post("/run-all", async (req, res) => {
       const baseSig = generateTradingSignal(symbol, strategy, indicators, price);
       signal = baseSig.signal; confidence = baseSig.confidence; preMemReasoning = baseSig.reasoning;
     }
-    const graded = applyMiaGrade(signal, preMemReasoning, modelMeta);
+    const graded = applyMiaGrade(signal, preMemReasoning, modelMeta, confidence, config?.minConfidenceToBuyPaper ?? 0);
     signal = graded.signal;
     const sizeMult = graded.sizeMult;
     const adj = await applyMemoryToSignal({ signal, confidence, reasoning: graded.reasoning }, strategy, symbol, regime, "paper");
