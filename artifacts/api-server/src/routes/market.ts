@@ -164,7 +164,7 @@ router.put("/selected-symbols", async (req, res) => {
   return res.json({ selected: cleaned, max: MAX_SELECTED, mode: targetMode, closing });
 });
 
-// POST /api/market/auto-select  (agent picks top 5 symbols)
+// POST /api/market/auto-select  (agent picks top MAX_SELECTED symbols)
 //   body.mode = "auto" | "explorer" | "performance" | "rotation"
 //     auto        → server chooses (rotation if it has enough data, else performance, else explorer)
 //     explorer    → favors volatile + under-explored assets to gather more learning data

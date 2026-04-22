@@ -331,7 +331,7 @@ export default function Simulator() {
       {/* Watchlist */}
       <div className="flex items-center justify-between mt-8 mb-4">
         <h2 className="text-xl font-bold tracking-tight">
-          Market Assets <span className="text-sm font-normal text-muted-foreground">({selectedSymbols.length}/5)</span>
+          Market Assets <span className="text-sm font-normal text-muted-foreground">({selectedSymbols.length}/6)</span>
         </h2>
         <div className="flex items-center gap-2">
           <ConcurrentTradesPicker available={selectedSymbols.length} accent="emerald" />

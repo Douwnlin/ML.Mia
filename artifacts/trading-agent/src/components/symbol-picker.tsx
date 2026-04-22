@@ -137,7 +137,7 @@ export function SymbolPicker({ open, onOpenChange, initialSelected, accent = "sk
         }
         return `${r.symbol} (${r.signal}, ${r.changePercent >= 0 ? "+" : ""}${r.changePercent.toFixed(2)}%)`;
       }).join(" · ");
-      toast({ title: `${modeLabel}: top 5 saved`, description: desc });
+      toast({ title: `${modeLabel}: top ${result.selected.length} saved`, description: desc });
       onOpenChange(false);
     } catch {
       toast({ title: "Auto-select failed", description: "Could not pick assets.", variant: "destructive" });
@@ -191,7 +191,7 @@ export function SymbolPicker({ open, onOpenChange, initialSelected, accent = "sk
               title={locked ? "Stop the agent to auto-pick" : "Server picks Explorer or Performance based on how much it has learned so far"}
             >
               {pickingMode === "auto" ? <Activity className="w-4 h-4 mr-1.5 animate-spin" /> : <Sparkles className="w-4 h-4 mr-1.5" />}
-              Auto-pick top 5
+              Auto-pick top {MAX_SELECTED}
             </Button>
             <Button
               variant="outline"
