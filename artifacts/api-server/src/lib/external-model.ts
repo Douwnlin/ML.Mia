@@ -51,6 +51,21 @@ export function applyMiaGrade(
   if (meta.entryQuality !== null) tags.push(`EQ ${(meta.entryQuality * 100).toFixed(0)}%`);
   if (meta.positionSize !== null) tags.push(`size ${(meta.positionSize * 100).toFixed(0)}%`);
   const tagged = tags.length > 0 ? [`[MIA: ${tags.join(", ")}]`, ...reasoning] : reasoning;
+  // Detect MIA returning degenerate "default" output: grade C with EQ=0 AND size=0.
+  // This means MIA hasn't actually scored the setup (likely an upstream bug). When
+  // that happens, ignore the grade gate and let the signal/conf flow through with
+  // a neutral half-size, instead of blocking every trade indefinitely.
+  const isDegenerate =
+    meta.tradeGrade === "C" &&
+    (meta.entryQuality === 0 || meta.entryQuality === null) &&
+    (meta.positionSize === 0 || meta.positionSize === null);
+  if (isDegenerate) {
+    return {
+      signal,
+      reasoning: ["[MIA returned degenerate output (grade C / EQ 0 / size 0) — ignoring grade gate, using signal directly]", ...tagged],
+      sizeMult: 0.5,
+    };
+  }
   if (meta.tradeGrade === "C") {
     return {
       signal: "HOLD",
