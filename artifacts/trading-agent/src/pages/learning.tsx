@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
-import { Brain, TrendingUp, TrendingDown, Sparkles, RefreshCw, Trash2, Database, Activity, Undo2 } from "lucide-react";
+import { Brain, TrendingUp, TrendingDown, Sparkles, RefreshCw, Trash2, Database, Activity, Undo2, Target } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 
 const API_BASE = `${import.meta.env.BASE_URL}api`;
@@ -148,6 +148,30 @@ export default function Learning() {
     onSuccess: () => { toast({ title: "Change reverted" }); refetchChanges(); },
   });
 
+  const { data: exitStats, refetch: refetchExitStats } = useQuery<{
+    buckets: Array<{
+      key: string; grade: string; regime: string; count: number;
+      tp: number; sl: number; source: "learned" | "fallback";
+      candidateTp: number | null; candidateSl: number | null;
+      candidateExpectancy: number | null;
+      holdoutExpectancy: number | null; holdoutBaseline: number | null;
+      previousTp: number | null; previousSl: number | null;
+      deltaTpPct: number | null; deltaSlPct: number | null;
+      reverted: boolean; confidence: number;
+      winRate: number; expectancy: number;
+      avgMfe: number; avgMae: number;
+    }>;
+    minSamplesForLearned: number;
+  }>({
+    queryKey: ["learning-exit-stats"],
+    queryFn: () => fetchJson(`/learning/exit-stats`),
+    refetchInterval: 15000,
+  });
+  const refreshExitMut = useMutation({
+    mutationFn: () => fetch(`${API_BASE}/learning/refresh`, { method: "POST" }).then(r => r.json()),
+    onSuccess: () => { toast({ title: "Calibration recomputed" }); refetchExitStats(); },
+  });
+
   const winRatePct = stats ? (stats.winRate * 100).toFixed(1) : "—";
   const targetGap = stats ? (100 - stats.winRate * 100).toFixed(1) : "—";
 
@@ -241,6 +265,100 @@ export default function Learning() {
                               data-testid={`button-revert-${c.id}`}>
                               <Undo2 className="w-3.5 h-3.5 mr-1" /> Revert
                             </Button>
+                          )}
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card data-testid="card-tpsl-calibration">
+        <CardHeader className="pb-3">
+          <div className="flex items-center justify-between">
+            <div>
+              <CardTitle className="flex items-center gap-2"><Target className="w-5 h-5 text-primary" /> TP/SL Calibration</CardTitle>
+              <CardDescription>
+                MIA grid-searches the optimal TP×SL per (grade, regime) on every {25} closed trades, validates on the newest 30% as a holdout, smooths with EMA(α=0.3), and caps each step at ±10%. Reverts if the candidate worsens holdout expectancy.
+              </CardDescription>
+            </div>
+            <Button size="sm" variant="outline" onClick={() => refreshExitMut.mutate()} disabled={refreshExitMut.isPending}>
+              <RefreshCw className="w-4 h-4 mr-2" /> Recompute
+            </Button>
+          </div>
+        </CardHeader>
+        <CardContent>
+          {!exitStats ? (
+            <Skeleton className="h-32 w-full" />
+          ) : exitStats.buckets.length === 0 ? (
+            <p className="text-sm text-muted-foreground">No closed trades yet. TP/SL will start learning once trades close.</p>
+          ) : (
+            <div className="rounded-md border overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Grade × Regime</TableHead>
+                    <TableHead className="text-right">Samples</TableHead>
+                    <TableHead className="text-right">Applied TP / SL</TableHead>
+                    <TableHead className="text-right">Candidate (raw)</TableHead>
+                    <TableHead className="text-right">Δ vs Previous</TableHead>
+                    <TableHead className="text-right">Holdout Exp. vs Baseline</TableHead>
+                    <TableHead className="text-right">Confidence</TableHead>
+                    <TableHead>Status</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {exitStats.buckets.map((b) => {
+                    const pct = (v: number | null) => v === null ? "—" : `${(v * 100).toFixed(1)}%`;
+                    const exp = (v: number | null) => v === null ? "—" : `${v >= 0 ? "+" : ""}${v.toFixed(3)}%`;
+                    return (
+                      <TableRow key={b.key} data-testid={`row-tpsl-${b.key}`}>
+                        <TableCell>
+                          <div className="flex items-center gap-2">
+                            <Badge variant="outline">{b.grade}</Badge>
+                            <Badge variant="outline" className={REGIME_COLORS[b.regime] ?? REGIME_COLORS.unknown}>{b.regime}</Badge>
+                          </div>
+                        </TableCell>
+                        <TableCell className="text-right tabular-nums">{b.count}</TableCell>
+                        <TableCell className="text-right tabular-nums">
+                          <span className="text-emerald-400">{b.tp.toFixed(2)}%</span>
+                          {" / "}
+                          <span className="text-red-400">{b.sl.toFixed(2)}%</span>
+                        </TableCell>
+                        <TableCell className="text-right tabular-nums text-muted-foreground">
+                          {b.candidateTp === null ? "—" : `${b.candidateTp.toFixed(2)}% / ${b.candidateSl?.toFixed(2)}%`}
+                        </TableCell>
+                        <TableCell className="text-right tabular-nums text-xs">
+                          {b.deltaTpPct === null ? "—" : (
+                            <span className={b.deltaTpPct >= 0 ? "text-emerald-400" : "text-red-400"}>
+                              TP {b.deltaTpPct >= 0 ? "+" : ""}{(b.deltaTpPct * 100).toFixed(1)}%
+                            </span>
+                          )}
+                          {" "}
+                          {b.deltaSlPct === null ? "" : (
+                            <span className={b.deltaSlPct <= 0 ? "text-emerald-400" : "text-red-400"}>
+                              SL {b.deltaSlPct >= 0 ? "+" : ""}{(b.deltaSlPct * 100).toFixed(1)}%
+                            </span>
+                          )}
+                        </TableCell>
+                        <TableCell className="text-right tabular-nums text-xs">
+                          <span className={(b.holdoutExpectancy ?? 0) >= (b.holdoutBaseline ?? 0) ? "text-emerald-400" : "text-red-400"}>
+                            {exp(b.holdoutExpectancy)}
+                          </span>
+                          <span className="text-muted-foreground"> vs {exp(b.holdoutBaseline)}</span>
+                        </TableCell>
+                        <TableCell className="text-right tabular-nums">{pct(b.confidence)}</TableCell>
+                        <TableCell>
+                          {b.source === "fallback" ? (
+                            <Badge variant="outline" className="text-amber-400 border-amber-500/30">fallback</Badge>
+                          ) : b.reverted ? (
+                            <Badge variant="outline" className="text-amber-400 border-amber-500/30">reverted</Badge>
+                          ) : (
+                            <Badge variant="outline" className="text-emerald-400 border-emerald-500/30">learned</Badge>
                           )}
                         </TableCell>
                       </TableRow>
