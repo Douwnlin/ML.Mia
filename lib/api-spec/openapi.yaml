@@ -649,10 +649,10 @@ components:
       properties:
         strategy:
           type: string
-          enum: [momentum, mean_reversion, trend_following, breakout]
+          enum: [auto, momentum, mean_reversion, trend_following, breakout, swing, scalping]
         riskTolerance:
           type: string
-          enum: [low, medium, high]
+          enum: [auto, low, medium, high]
         maxPositionSize:
           type: number
         stopLossPercent:
@@ -661,10 +661,10 @@ components:
           type: number
         rebalanceInterval:
           type: string
-          enum: [1m, 5m, 15m, 1h, 1d]
+          enum: [1m, 5m, 15m, 1h, 4h, 1d]
         executionTiming:
           type: string
-          enum: [1m, 5m, 15m, auto]
+          enum: [2s, 5s, 15s, 1m, 5m, 15m, 1h, auto]
           description: How often the agent executes trades. "auto" self-adjusts based on market data, brain decisions, and risk evaluation.
         enabled:
           type: boolean
@@ -675,19 +675,19 @@ components:
         coinbaseApiKey:
           type: string
           nullable: true
-          description: Coinbase API key for live fund operations.
+          description: Coinbase API key for live fund operations (masked in responses).
         coinbaseApiSecret:
           type: string
           nullable: true
-          description: Coinbase API secret for live fund operations.
+          description: Coinbase API secret for live fund operations (masked in responses).
         coinbaseConnected:
           type: boolean
           description: Whether Coinbase credentials are configured.
         maxConcurrentTrades:
           type: integer
           minimum: 1
-          maximum: 5
-          description: Maximum number of distinct assets the agent will trade simultaneously per run (1-5).
+          maximum: 6
+          description: Maximum number of distinct assets the agent will trade simultaneously per run (1-6).
         tradeSizeUsd:
           type: number
           nullable: true
@@ -697,7 +697,56 @@ components:
           nullable: true
           minimum: 0
           maximum: 100
-          description: Per-trade size as a percentage of total portfolio value (0-100). When set, BUY budget = totalValue × (tradeSizePercent / 100), applied to both live and paper modes. When null, falls back to maxPositionSize × confidence sizing.
+          description: Per-trade size as a percentage of total portfolio value (0-100).
+        adaptiveTpSl:
+          type: boolean
+          description: When ON, each new BUY uses TP/SL chosen from MIA's trade grade and learned from past outcomes per (grade × regime).
+        learningEnabled:
+          type: boolean
+          description: Master switch for the self-learning optimizer. When OFF, falls back to the fixed grade table.
+        learningAggressiveness:
+          type: number
+          minimum: 0
+          maximum: 1
+          description: Multiplier on auto-tuning step sizes (0 = small/safe, 1 = large/adaptive).
+        minConfidenceToBuyLive:
+          type: number
+          minimum: 0
+          maximum: 1
+          description: Minimum brain confidence required before MIA places a BUY in live mode.
+        minConfidenceToBuyPaper:
+          type: number
+          minimum: 0
+          maximum: 1
+          description: Minimum brain confidence required before MIA places a BUY in paper mode.
+        autoConfigEnabled:
+          type: boolean
+          description: When ON, MIA periodically reviews recent performance and adjusts the confidence gates.
+        autoConfigAggressiveness:
+          type: number
+          minimum: 0
+          maximum: 1
+          description: Step-size scaler for the autonomous confidence-gate tuner.
+        assetRotationEnabled:
+          type: boolean
+        assetRotationAutoSwap:
+          type: boolean
+        assetRotationMaxActive:
+          type: integer
+        assetRotationCoreSlots:
+          type: integer
+        assetRotationIntervalSec:
+          type: integer
+        assetRotationDisableCooldownSec:
+          type: integer
+        assetRotationLossStreak:
+          type: integer
+        assetRotationDrawdownPct:
+          type: number
+        assetRotationStickyBonus:
+          type: number
+        assetRotationLookbackTrades:
+          type: integer
       required: [strategy, riskTolerance, maxPositionSize, stopLossPercent, takeProfitPercent, rebalanceInterval, enabled, coinbaseConnected, maxConcurrentTrades]
 
     UpdateAgentConfigBody:
@@ -705,10 +754,10 @@ components:
       properties:
         strategy:
           type: string
-          enum: [momentum, mean_reversion, trend_following, breakout]
+          enum: [auto, momentum, mean_reversion, trend_following, breakout, swing, scalping]
         riskTolerance:
           type: string
-          enum: [low, medium, high]
+          enum: [auto, low, medium, high]
         maxPositionSize:
           type: number
         stopLossPercent:
@@ -717,10 +766,10 @@ components:
           type: number
         rebalanceInterval:
           type: string
-          enum: [1m, 5m, 15m, 1h, 1d]
+          enum: [1m, 5m, 15m, 1h, 4h, 1d]
         executionTiming:
           type: string
-          enum: [1m, 5m, 15m, auto]
+          enum: [2s, 5s, 15s, 1m, 5m, 15m, 1h, auto]
         enabled:
           type: boolean
         externalModelUrl:
@@ -736,7 +785,7 @@ components:
         maxConcurrentTrades:
           type: integer
           minimum: 1
-          maximum: 5
+          maximum: 6
         tradeSizeUsd:
           type: number
           nullable: true
@@ -745,6 +794,48 @@ components:
           nullable: true
           minimum: 0
           maximum: 100
+        adaptiveTpSl:
+          type: boolean
+        learningEnabled:
+          type: boolean
+        learningAggressiveness:
+          type: number
+          minimum: 0
+          maximum: 1
+        minConfidenceToBuyLive:
+          type: number
+          minimum: 0
+          maximum: 1
+        minConfidenceToBuyPaper:
+          type: number
+          minimum: 0
+          maximum: 1
+        autoConfigEnabled:
+          type: boolean
+        autoConfigAggressiveness:
+          type: number
+          minimum: 0
+          maximum: 1
+        assetRotationEnabled:
+          type: boolean
+        assetRotationAutoSwap:
+          type: boolean
+        assetRotationMaxActive:
+          type: integer
+        assetRotationCoreSlots:
+          type: integer
+        assetRotationIntervalSec:
+          type: integer
+        assetRotationDisableCooldownSec:
+          type: integer
+        assetRotationLossStreak:
+          type: integer
+        assetRotationDrawdownPct:
+          type: number
+        assetRotationStickyBonus:
+          type: number
+        assetRotationLookbackTrades:
+          type: integer
 
     Trade:
       type: object

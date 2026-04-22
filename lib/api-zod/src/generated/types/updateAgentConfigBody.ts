@@ -25,7 +25,7 @@ export interface UpdateAgentConfigBody {
   coinbaseApiSecret?: string | null;
   /**
    * @minimum 1
-   * @maximum 5
+   * @maximum 6
    */
   maxConcurrentTrades?: number;
   tradeSizeUsd?: number | null;
@@ -34,4 +34,37 @@ export interface UpdateAgentConfigBody {
    * @maximum 100
    */
   tradeSizePercent?: number | null;
+  adaptiveTpSl?: boolean;
+  learningEnabled?: boolean;
+  /**
+   * @minimum 0
+   * @maximum 1
+   */
+  learningAggressiveness?: number;
+  /**
+   * @minimum 0
+   * @maximum 1
+   */
+  minConfidenceToBuyLive?: number;
+  /**
+   * @minimum 0
+   * @maximum 1
+   */
+  minConfidenceToBuyPaper?: number;
+  autoConfigEnabled?: boolean;
+  /**
+   * @minimum 0
+   * @maximum 1
+   */
+  autoConfigAggressiveness?: number;
+  assetRotationEnabled?: boolean;
+  assetRotationAutoSwap?: boolean;
+  assetRotationMaxActive?: number;
+  assetRotationCoreSlots?: number;
+  assetRotationIntervalSec?: number;
+  assetRotationDisableCooldownSec?: number;
+  assetRotationLossStreak?: number;
+  assetRotationDrawdownPct?: number;
+  assetRotationStickyBonus?: number;
+  assetRotationLookbackTrades?: number;
 }

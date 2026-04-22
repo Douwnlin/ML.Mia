@@ -22,24 +22,64 @@ export interface AgentConfig {
   enabled: boolean;
   /** URL of your external ML model endpoint (POST). When set, the agent calls this instead of the built-in strategy. */
   externalModelUrl?: string | null;
-  /** Coinbase API key for live fund operations. */
+  /** Coinbase API key for live fund operations (masked in responses). */
   coinbaseApiKey?: string | null;
-  /** Coinbase API secret for live fund operations. */
+  /** Coinbase API secret for live fund operations (masked in responses). */
   coinbaseApiSecret?: string | null;
   /** Whether Coinbase credentials are configured. */
   coinbaseConnected: boolean;
   /**
-   * Maximum number of distinct assets the agent will trade simultaneously per run (1-5).
+   * Maximum number of distinct assets the agent will trade simultaneously per run (1-6).
    * @minimum 1
-   * @maximum 5
+   * @maximum 6
    */
   maxConcurrentTrades: number;
   /** (Deprecated) Per-trade dollar budget. Use tradeSizePercent instead. */
   tradeSizeUsd?: number | null;
   /**
-   * Per-trade size as a percentage of total portfolio value (0-100). When set, BUY budget = totalValue × (tradeSizePercent / 100), applied to both live and paper modes. When null, falls back to maxPositionSize × confidence sizing.
+   * Per-trade size as a percentage of total portfolio value (0-100).
    * @minimum 0
    * @maximum 100
    */
   tradeSizePercent?: number | null;
+  /** When ON, each new BUY uses TP/SL chosen from MIA's trade grade and learned from past outcomes per (grade × regime). */
+  adaptiveTpSl?: boolean;
+  /** Master switch for the self-learning optimizer. When OFF, falls back to the fixed grade table. */
+  learningEnabled?: boolean;
+  /**
+   * Multiplier on auto-tuning step sizes (0 = small/safe, 1 = large/adaptive).
+   * @minimum 0
+   * @maximum 1
+   */
+  learningAggressiveness?: number;
+  /**
+   * Minimum brain confidence required before MIA places a BUY in live mode.
+   * @minimum 0
+   * @maximum 1
+   */
+  minConfidenceToBuyLive?: number;
+  /**
+   * Minimum brain confidence required before MIA places a BUY in paper mode.
+   * @minimum 0
+   * @maximum 1
+   */
+  minConfidenceToBuyPaper?: number;
+  /** When ON, MIA periodically reviews recent performance and adjusts the confidence gates. */
+  autoConfigEnabled?: boolean;
+  /**
+   * Step-size scaler for the autonomous confidence-gate tuner.
+   * @minimum 0
+   * @maximum 1
+   */
+  autoConfigAggressiveness?: number;
+  assetRotationEnabled?: boolean;
+  assetRotationAutoSwap?: boolean;
+  assetRotationMaxActive?: number;
+  assetRotationCoreSlots?: number;
+  assetRotationIntervalSec?: number;
+  assetRotationDisableCooldownSec?: number;
+  assetRotationLossStreak?: number;
+  assetRotationDrawdownPct?: number;
+  assetRotationStickyBonus?: number;
+  assetRotationLookbackTrades?: number;
 }

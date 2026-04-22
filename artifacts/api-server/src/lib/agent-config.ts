@@ -54,7 +54,7 @@ export const SAFE_BRAIN_DEFAULTS: Omit<BrainConfig, "mode"> = {
 const STRATEGIES = new Set(["auto", "momentum", "mean_reversion", "breakout", "swing", "scalping"]);
 const RISK = new Set(["auto", "low", "medium", "high"]);
 const REBAL = new Set(["1m", "5m", "15m", "1h", "4h", "1d"]);
-const TIMING = new Set(["auto", "1m", "5m", "15m", "1h"]);
+const TIMING = new Set(["auto", "2s", "5s", "15s", "1m", "5m", "15m", "1h"]);
 
 const clamp = (n: number, lo: number, hi: number) => Math.min(Math.max(n, lo), hi);
 
@@ -133,6 +133,8 @@ export function validateConfigPatch(patch: Record<string, unknown>): ValidationE
   boolField("adaptiveTpSl");
   boolField("learningEnabled");
   boolField("autoConfigEnabled");
+  boolField("assetRotationEnabled");
+  boolField("assetRotationAutoSwap");
   numRange("stopLossPercent", 0.1, 35);
   numRange("takeProfitPercent", 0.1, 50);
   numRange("maxPositionSize", 0, 1_000_000);
@@ -140,6 +142,15 @@ export function validateConfigPatch(patch: Record<string, unknown>): ValidationE
   numRange("learningAggressiveness", 0, 1);
   numRange("minConfidenceToBuyLive", 0, 1);
   numRange("minConfidenceToBuyPaper", 0, 1);
+  numRange("autoConfigAggressiveness", 0, 1);
+  numRange("assetRotationMaxActive", 1, 50, { int: true });
+  numRange("assetRotationCoreSlots", 1, 50, { int: true });
+  numRange("assetRotationIntervalSec", 10, 86400, { int: true });
+  numRange("assetRotationDisableCooldownSec", 60, 86400, { int: true });
+  numRange("assetRotationLossStreak", 1, 100, { int: true });
+  numRange("assetRotationDrawdownPct", 0, 100);
+  numRange("assetRotationStickyBonus", 0, 1);
+  numRange("assetRotationLookbackTrades", 1, 1000, { int: true });
   if (patch.tradeSizePercent !== undefined && patch.tradeSizePercent !== null && patch.tradeSizePercent !== "") {
     const n = Number(patch.tradeSizePercent);
     if (!Number.isFinite(n) || n <= 0 || n > 100) {
@@ -246,6 +257,17 @@ export async function applyConfigPatch(
   if (patch.autoConfigEnabled !== undefined) dbUpdates.autoConfigEnabled = !!patch.autoConfigEnabled;
   numClamp("autoConfigAggressiveness", "autoConfigAggressiveness", 0, 1);
 
+  if (patch.assetRotationEnabled !== undefined) dbUpdates.assetRotationEnabled = !!patch.assetRotationEnabled;
+  if (patch.assetRotationAutoSwap !== undefined) dbUpdates.assetRotationAutoSwap = !!patch.assetRotationAutoSwap;
+  numClamp("assetRotationMaxActive", "assetRotationMaxActive", 1, 50, true);
+  numClamp("assetRotationCoreSlots", "assetRotationCoreSlots", 1, 50, true);
+  numClamp("assetRotationIntervalSec", "assetRotationIntervalSec", 10, 86400, true);
+  numClamp("assetRotationDisableCooldownSec", "assetRotationDisableCooldownSec", 60, 86400, true);
+  numClamp("assetRotationLossStreak", "assetRotationLossStreak", 1, 100, true);
+  numClamp("assetRotationDrawdownPct", "assetRotationDrawdownPct", 0, 100);
+  numClamp("assetRotationStickyBonus", "assetRotationStickyBonus", 0, 1);
+  numClamp("assetRotationLookbackTrades", "assetRotationLookbackTrades", 1, 1000, true);
+
   if ("tradeSizePercent" in patch) {
     if (patch.tradeSizePercent === null || patch.tradeSizePercent === "" || patch.tradeSizePercent === undefined) {
       dbUpdates.tradeSizePercent = null;
@@ -307,5 +329,14 @@ export function serializeConfigForApi(c: AgentConfigRow): Record<string, unknown
     autoConfigEnabled: !!c.autoConfigEnabled,
     autoConfigAggressiveness: c.autoConfigAggressiveness ?? 0.3,
     assetRotationEnabled: !!c.assetRotationEnabled,
+    assetRotationAutoSwap: c.assetRotationAutoSwap !== false,
+    assetRotationMaxActive: c.assetRotationMaxActive,
+    assetRotationCoreSlots: c.assetRotationCoreSlots,
+    assetRotationIntervalSec: c.assetRotationIntervalSec,
+    assetRotationDisableCooldownSec: c.assetRotationDisableCooldownSec,
+    assetRotationLossStreak: c.assetRotationLossStreak,
+    assetRotationDrawdownPct: c.assetRotationDrawdownPct,
+    assetRotationStickyBonus: c.assetRotationStickyBonus,
+    assetRotationLookbackTrades: c.assetRotationLookbackTrades,
   };
 }

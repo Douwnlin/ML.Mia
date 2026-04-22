@@ -116,16 +116,20 @@ export type AgentConfigStrategy =
   (typeof AgentConfigStrategy)[keyof typeof AgentConfigStrategy];
 
 export const AgentConfigStrategy = {
+  auto: "auto",
   momentum: "momentum",
   mean_reversion: "mean_reversion",
   trend_following: "trend_following",
   breakout: "breakout",
+  swing: "swing",
+  scalping: "scalping",
 } as const;
 
 export type AgentConfigRiskTolerance =
   (typeof AgentConfigRiskTolerance)[keyof typeof AgentConfigRiskTolerance];
 
 export const AgentConfigRiskTolerance = {
+  auto: "auto",
   low: "low",
   medium: "medium",
   high: "high",
@@ -139,6 +143,7 @@ export const AgentConfigRebalanceInterval = {
   "5m": "5m",
   "15m": "15m",
   "1h": "1h",
+  "4h": "4h",
   "1d": "1d",
 } as const;
 
@@ -149,9 +154,13 @@ export type AgentConfigExecutionTiming =
   (typeof AgentConfigExecutionTiming)[keyof typeof AgentConfigExecutionTiming];
 
 export const AgentConfigExecutionTiming = {
+  "2s": "2s",
+  "5s": "5s",
+  "15s": "15s",
   "1m": "1m",
   "5m": "5m",
   "15m": "15m",
+  "1h": "1h",
   auto: "auto",
 } as const;
 
@@ -167,42 +176,86 @@ export interface AgentConfig {
   enabled: boolean;
   /** URL of your external ML model endpoint (POST). When set, the agent calls this instead of the built-in strategy. */
   externalModelUrl?: string | null;
-  /** Coinbase API key for live fund operations. */
+  /** Coinbase API key for live fund operations (masked in responses). */
   coinbaseApiKey?: string | null;
-  /** Coinbase API secret for live fund operations. */
+  /** Coinbase API secret for live fund operations (masked in responses). */
   coinbaseApiSecret?: string | null;
   /** Whether Coinbase credentials are configured. */
   coinbaseConnected: boolean;
   /**
-   * Maximum number of distinct assets the agent will trade simultaneously per run (1-5).
+   * Maximum number of distinct assets the agent will trade simultaneously per run (1-6).
    * @minimum 1
-   * @maximum 5
+   * @maximum 6
    */
   maxConcurrentTrades: number;
   /** (Deprecated) Per-trade dollar budget. Use tradeSizePercent instead. */
   tradeSizeUsd?: number | null;
   /**
-   * Per-trade size as a percentage of total portfolio value (0-100). When set, BUY budget = totalValue × (tradeSizePercent / 100), applied to both live and paper modes. When null, falls back to maxPositionSize × confidence sizing.
+   * Per-trade size as a percentage of total portfolio value (0-100).
    * @minimum 0
    * @maximum 100
    */
   tradeSizePercent?: number | null;
+  /** When ON, each new BUY uses TP/SL chosen from MIA's trade grade and learned from past outcomes per (grade × regime). */
+  adaptiveTpSl?: boolean;
+  /** Master switch for the self-learning optimizer. When OFF, falls back to the fixed grade table. */
+  learningEnabled?: boolean;
+  /**
+   * Multiplier on auto-tuning step sizes (0 = small/safe, 1 = large/adaptive).
+   * @minimum 0
+   * @maximum 1
+   */
+  learningAggressiveness?: number;
+  /**
+   * Minimum brain confidence required before MIA places a BUY in live mode.
+   * @minimum 0
+   * @maximum 1
+   */
+  minConfidenceToBuyLive?: number;
+  /**
+   * Minimum brain confidence required before MIA places a BUY in paper mode.
+   * @minimum 0
+   * @maximum 1
+   */
+  minConfidenceToBuyPaper?: number;
+  /** When ON, MIA periodically reviews recent performance and adjusts the confidence gates. */
+  autoConfigEnabled?: boolean;
+  /**
+   * Step-size scaler for the autonomous confidence-gate tuner.
+   * @minimum 0
+   * @maximum 1
+   */
+  autoConfigAggressiveness?: number;
+  assetRotationEnabled?: boolean;
+  assetRotationAutoSwap?: boolean;
+  assetRotationMaxActive?: number;
+  assetRotationCoreSlots?: number;
+  assetRotationIntervalSec?: number;
+  assetRotationDisableCooldownSec?: number;
+  assetRotationLossStreak?: number;
+  assetRotationDrawdownPct?: number;
+  assetRotationStickyBonus?: number;
+  assetRotationLookbackTrades?: number;
 }
 
 export type UpdateAgentConfigBodyStrategy =
   (typeof UpdateAgentConfigBodyStrategy)[keyof typeof UpdateAgentConfigBodyStrategy];
 
 export const UpdateAgentConfigBodyStrategy = {
+  auto: "auto",
   momentum: "momentum",
   mean_reversion: "mean_reversion",
   trend_following: "trend_following",
   breakout: "breakout",
+  swing: "swing",
+  scalping: "scalping",
 } as const;
 
 export type UpdateAgentConfigBodyRiskTolerance =
   (typeof UpdateAgentConfigBodyRiskTolerance)[keyof typeof UpdateAgentConfigBodyRiskTolerance];
 
 export const UpdateAgentConfigBodyRiskTolerance = {
+  auto: "auto",
   low: "low",
   medium: "medium",
   high: "high",
@@ -216,6 +269,7 @@ export const UpdateAgentConfigBodyRebalanceInterval = {
   "5m": "5m",
   "15m": "15m",
   "1h": "1h",
+  "4h": "4h",
   "1d": "1d",
 } as const;
 
@@ -223,9 +277,13 @@ export type UpdateAgentConfigBodyExecutionTiming =
   (typeof UpdateAgentConfigBodyExecutionTiming)[keyof typeof UpdateAgentConfigBodyExecutionTiming];
 
 export const UpdateAgentConfigBodyExecutionTiming = {
+  "2s": "2s",
+  "5s": "5s",
+  "15s": "15s",
   "1m": "1m",
   "5m": "5m",
   "15m": "15m",
+  "1h": "1h",
   auto: "auto",
 } as const;
 
@@ -244,7 +302,7 @@ export interface UpdateAgentConfigBody {
   coinbaseApiSecret?: string | null;
   /**
    * @minimum 1
-   * @maximum 5
+   * @maximum 6
    */
   maxConcurrentTrades?: number;
   tradeSizeUsd?: number | null;
@@ -253,6 +311,39 @@ export interface UpdateAgentConfigBody {
    * @maximum 100
    */
   tradeSizePercent?: number | null;
+  adaptiveTpSl?: boolean;
+  learningEnabled?: boolean;
+  /**
+   * @minimum 0
+   * @maximum 1
+   */
+  learningAggressiveness?: number;
+  /**
+   * @minimum 0
+   * @maximum 1
+   */
+  minConfidenceToBuyLive?: number;
+  /**
+   * @minimum 0
+   * @maximum 1
+   */
+  minConfidenceToBuyPaper?: number;
+  autoConfigEnabled?: boolean;
+  /**
+   * @minimum 0
+   * @maximum 1
+   */
+  autoConfigAggressiveness?: number;
+  assetRotationEnabled?: boolean;
+  assetRotationAutoSwap?: boolean;
+  assetRotationMaxActive?: number;
+  assetRotationCoreSlots?: number;
+  assetRotationIntervalSec?: number;
+  assetRotationDisableCooldownSec?: number;
+  assetRotationLossStreak?: number;
+  assetRotationDrawdownPct?: number;
+  assetRotationStickyBonus?: number;
+  assetRotationLookbackTrades?: number;
 }
 
 export type TradeAction = (typeof TradeAction)[keyof typeof TradeAction];

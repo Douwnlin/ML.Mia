@@ -10,6 +10,7 @@ export type UpdateAgentConfigBodyRiskTolerance =
   (typeof UpdateAgentConfigBodyRiskTolerance)[keyof typeof UpdateAgentConfigBodyRiskTolerance];
 
 export const UpdateAgentConfigBodyRiskTolerance = {
+  auto: "auto",
   low: "low",
   medium: "medium",
   high: "high",

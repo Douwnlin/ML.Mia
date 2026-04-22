@@ -10,8 +10,11 @@ export type UpdateAgentConfigBodyStrategy =
   (typeof UpdateAgentConfigBodyStrategy)[keyof typeof UpdateAgentConfigBodyStrategy];
 
 export const UpdateAgentConfigBodyStrategy = {
+  auto: "auto",
   momentum: "momentum",
   mean_reversion: "mean_reversion",
   trend_following: "trend_following",
   breakout: "breakout",
+  swing: "swing",
+  scalping: "scalping",
 } as const;

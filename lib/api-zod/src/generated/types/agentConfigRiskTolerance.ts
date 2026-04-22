@@ -10,6 +10,7 @@ export type AgentConfigRiskTolerance =
   (typeof AgentConfigRiskTolerance)[keyof typeof AgentConfigRiskTolerance];
 
 export const AgentConfigRiskTolerance = {
+  auto: "auto",
   low: "low",
   medium: "medium",
   high: "high",

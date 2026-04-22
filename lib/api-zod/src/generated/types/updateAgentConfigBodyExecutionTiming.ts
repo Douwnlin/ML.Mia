@@ -10,8 +10,12 @@ export type UpdateAgentConfigBodyExecutionTiming =
   (typeof UpdateAgentConfigBodyExecutionTiming)[keyof typeof UpdateAgentConfigBodyExecutionTiming];
 
 export const UpdateAgentConfigBodyExecutionTiming = {
+  "2s": "2s",
+  "5s": "5s",
+  "15s": "15s",
   "1m": "1m",
   "5m": "5m",
   "15m": "15m",
+  "1h": "1h",
   auto: "auto",
 } as const;

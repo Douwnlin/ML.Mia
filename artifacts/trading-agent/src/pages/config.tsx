@@ -1,4 +1,4 @@
-import { useGetAgentConfig, useUpdateAgentConfig, useGetSystemHealth, getGetAgentConfigQueryKey } from "@workspace/api-client-react";
+import { useGetAgentConfig, useUpdateAgentConfig, useGetSystemHealth, getGetAgentConfigQueryKey, type AgentConfig, type UpdateAgentConfigBody } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -44,7 +44,7 @@ export default function Config() {
   const { data: systemHealth, isLoading: healthLoading, refetch: refetchHealth, isFetching: healthFetching } =
     useGetSystemHealth({ query: { refetchInterval: 5000 } });
 
-  const [formData, setFormData] = useState<any>(null);
+  const [formData, setFormData] = useState<AgentConfig | null>(null);
   const [coinbaseKey, setCoinbaseKey] = useState("");
   const [coinbaseSecret, setCoinbaseSecret] = useState("");
   const [coinbaseSaving, setCoinbaseSaving] = useState(false);
@@ -58,7 +58,7 @@ export default function Config() {
   const handleSaveCoinbase = () => {
     setCoinbaseSaving(true);
     updateConfig.mutate(
-      { data: { coinbaseApiKey: coinbaseKey || null, coinbaseApiSecret: coinbaseSecret || null } as any },
+      { data: { coinbaseApiKey: coinbaseKey || null, coinbaseApiSecret: coinbaseSecret || null } },
       {
         onSuccess: () => {
           toast({ title: "Coinbase Credentials Saved", description: "Your API key and secret have been stored." });
@@ -77,7 +77,7 @@ export default function Config() {
 
   const handleDisconnectCoinbase = () => {
     updateConfig.mutate(
-      { data: { coinbaseApiKey: null, coinbaseApiSecret: null } as any },
+      { data: { coinbaseApiKey: null, coinbaseApiSecret: null } },
       {
         onSuccess: () => {
           toast({ title: "Coinbase Disconnected", description: "Credentials have been removed." });
@@ -149,7 +149,7 @@ export default function Config() {
             <div className="grid grid-cols-2 gap-8">
               <div className="space-y-2">
                 <Label>Primary Strategy</Label>
-                <Select value={formData.strategy} onValueChange={(v) => setFormData({ ...formData, strategy: v })}>
+                <Select value={formData.strategy} onValueChange={(v) => setFormData({ ...formData, strategy: v as AgentConfig["strategy"] })}>
                   <SelectTrigger>
                     <SelectValue />
                   </SelectTrigger>
@@ -164,7 +164,7 @@ export default function Config() {
               </div>
               <div className="space-y-2">
                 <Label>Risk Tolerance</Label>
-                <Select value={formData.riskTolerance} onValueChange={(v) => setFormData({ ...formData, riskTolerance: v })}>
+                <Select value={formData.riskTolerance} onValueChange={(v) => setFormData({ ...formData, riskTolerance: v as AgentConfig["riskTolerance"] })}>
                   <SelectTrigger>
                     <SelectValue />
                   </SelectTrigger>
@@ -388,7 +388,7 @@ export default function Config() {
 
             <div className="space-y-2 pt-4 w-1/2 pr-4">
               <Label>Rebalance Interval</Label>
-              <Select value={formData.rebalanceInterval} onValueChange={(v) => setFormData({ ...formData, rebalanceInterval: v })}>
+              <Select value={formData.rebalanceInterval} onValueChange={(v) => setFormData({ ...formData, rebalanceInterval: v as AgentConfig["rebalanceInterval"] })}>
                 <SelectTrigger>
                   <SelectValue />
                 </SelectTrigger>

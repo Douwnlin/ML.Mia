@@ -10,8 +10,11 @@ export type AgentConfigStrategy =
   (typeof AgentConfigStrategy)[keyof typeof AgentConfigStrategy];
 
 export const AgentConfigStrategy = {
+  auto: "auto",
   momentum: "momentum",
   mean_reversion: "mean_reversion",
   trend_following: "trend_following",
   breakout: "breakout",
+  swing: "swing",
+  scalping: "scalping",
 } as const;

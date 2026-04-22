@@ -90,25 +90,40 @@ export const RunTradingAgentAllResponse = zod.object({
 /**
  * @summary Get agent configuration
  */
-export const getAgentConfigResponseMaxConcurrentTradesMax = 5;
+export const getAgentConfigResponseMaxConcurrentTradesMax = 6;
 
 export const getAgentConfigResponseTradeSizePercentMin = 0;
 export const getAgentConfigResponseTradeSizePercentMax = 100;
 
+export const getAgentConfigResponseLearningAggressivenessMin = 0;
+export const getAgentConfigResponseLearningAggressivenessMax = 1;
+
+export const getAgentConfigResponseMinConfidenceToBuyLiveMin = 0;
+export const getAgentConfigResponseMinConfidenceToBuyLiveMax = 1;
+
+export const getAgentConfigResponseMinConfidenceToBuyPaperMin = 0;
+export const getAgentConfigResponseMinConfidenceToBuyPaperMax = 1;
+
+export const getAgentConfigResponseAutoConfigAggressivenessMin = 0;
+export const getAgentConfigResponseAutoConfigAggressivenessMax = 1;
+
 export const GetAgentConfigResponse = zod.object({
   strategy: zod.enum([
+    "auto",
     "momentum",
     "mean_reversion",
     "trend_following",
     "breakout",
+    "swing",
+    "scalping",
   ]),
-  riskTolerance: zod.enum(["low", "medium", "high"]),
+  riskTolerance: zod.enum(["auto", "low", "medium", "high"]),
   maxPositionSize: zod.number(),
   stopLossPercent: zod.number(),
   takeProfitPercent: zod.number(),
-  rebalanceInterval: zod.enum(["1m", "5m", "15m", "1h", "1d"]),
+  rebalanceInterval: zod.enum(["1m", "5m", "15m", "1h", "4h", "1d"]),
   executionTiming: zod
-    .enum(["1m", "5m", "15m", "auto"])
+    .enum(["2s", "5s", "15s", "1m", "5m", "15m", "1h", "auto"])
     .optional()
     .describe(
       'How often the agent executes trades. \"auto\" self-adjusts based on market data, brain decisions, and risk evaluation.',
@@ -123,11 +138,15 @@ export const GetAgentConfigResponse = zod.object({
   coinbaseApiKey: zod
     .string()
     .nullish()
-    .describe("Coinbase API key for live fund operations."),
+    .describe(
+      "Coinbase API key for live fund operations (masked in responses).",
+    ),
   coinbaseApiSecret: zod
     .string()
     .nullish()
-    .describe("Coinbase API secret for live fund operations."),
+    .describe(
+      "Coinbase API secret for live fund operations (masked in responses).",
+    ),
   coinbaseConnected: zod
     .boolean()
     .describe("Whether Coinbase credentials are configured."),
@@ -136,7 +155,7 @@ export const GetAgentConfigResponse = zod.object({
     .min(1)
     .max(getAgentConfigResponseMaxConcurrentTradesMax)
     .describe(
-      "Maximum number of distinct assets the agent will trade simultaneously per run (1-5).",
+      "Maximum number of distinct assets the agent will trade simultaneously per run (1-6).",
     ),
   tradeSizeUsd: zod
     .number()
@@ -150,28 +169,108 @@ export const GetAgentConfigResponse = zod.object({
     .max(getAgentConfigResponseTradeSizePercentMax)
     .nullish()
     .describe(
-      "Per-trade size as a percentage of total portfolio value (0-100). When set, BUY budget = totalValue × (tradeSizePercent \/ 100), applied to both live and paper modes. When null, falls back to maxPositionSize × confidence sizing.",
+      "Per-trade size as a percentage of total portfolio value (0-100).",
     ),
+  adaptiveTpSl: zod
+    .boolean()
+    .optional()
+    .describe(
+      "When ON, each new BUY uses TP\/SL chosen from MIA's trade grade and learned from past outcomes per (grade × regime).",
+    ),
+  learningEnabled: zod
+    .boolean()
+    .optional()
+    .describe(
+      "Master switch for the self-learning optimizer. When OFF, falls back to the fixed grade table.",
+    ),
+  learningAggressiveness: zod
+    .number()
+    .min(getAgentConfigResponseLearningAggressivenessMin)
+    .max(getAgentConfigResponseLearningAggressivenessMax)
+    .optional()
+    .describe(
+      "Multiplier on auto-tuning step sizes (0 = small\/safe, 1 = large\/adaptive).",
+    ),
+  minConfidenceToBuyLive: zod
+    .number()
+    .min(getAgentConfigResponseMinConfidenceToBuyLiveMin)
+    .max(getAgentConfigResponseMinConfidenceToBuyLiveMax)
+    .optional()
+    .describe(
+      "Minimum brain confidence required before MIA places a BUY in live mode.",
+    ),
+  minConfidenceToBuyPaper: zod
+    .number()
+    .min(getAgentConfigResponseMinConfidenceToBuyPaperMin)
+    .max(getAgentConfigResponseMinConfidenceToBuyPaperMax)
+    .optional()
+    .describe(
+      "Minimum brain confidence required before MIA places a BUY in paper mode.",
+    ),
+  autoConfigEnabled: zod
+    .boolean()
+    .optional()
+    .describe(
+      "When ON, MIA periodically reviews recent performance and adjusts the confidence gates.",
+    ),
+  autoConfigAggressiveness: zod
+    .number()
+    .min(getAgentConfigResponseAutoConfigAggressivenessMin)
+    .max(getAgentConfigResponseAutoConfigAggressivenessMax)
+    .optional()
+    .describe("Step-size scaler for the autonomous confidence-gate tuner."),
+  assetRotationEnabled: zod.boolean().optional(),
+  assetRotationAutoSwap: zod.boolean().optional(),
+  assetRotationMaxActive: zod.number().optional(),
+  assetRotationCoreSlots: zod.number().optional(),
+  assetRotationIntervalSec: zod.number().optional(),
+  assetRotationDisableCooldownSec: zod.number().optional(),
+  assetRotationLossStreak: zod.number().optional(),
+  assetRotationDrawdownPct: zod.number().optional(),
+  assetRotationStickyBonus: zod.number().optional(),
+  assetRotationLookbackTrades: zod.number().optional(),
 });
 
 /**
  * @summary Update agent configuration
  */
-export const updateAgentConfigBodyMaxConcurrentTradesMax = 5;
+export const updateAgentConfigBodyMaxConcurrentTradesMax = 6;
 
 export const updateAgentConfigBodyTradeSizePercentMin = 0;
 export const updateAgentConfigBodyTradeSizePercentMax = 100;
 
+export const updateAgentConfigBodyLearningAggressivenessMin = 0;
+export const updateAgentConfigBodyLearningAggressivenessMax = 1;
+
+export const updateAgentConfigBodyMinConfidenceToBuyLiveMin = 0;
+export const updateAgentConfigBodyMinConfidenceToBuyLiveMax = 1;
+
+export const updateAgentConfigBodyMinConfidenceToBuyPaperMin = 0;
+export const updateAgentConfigBodyMinConfidenceToBuyPaperMax = 1;
+
+export const updateAgentConfigBodyAutoConfigAggressivenessMin = 0;
+export const updateAgentConfigBodyAutoConfigAggressivenessMax = 1;
+
 export const UpdateAgentConfigBody = zod.object({
   strategy: zod
-    .enum(["momentum", "mean_reversion", "trend_following", "breakout"])
+    .enum([
+      "auto",
+      "momentum",
+      "mean_reversion",
+      "trend_following",
+      "breakout",
+      "swing",
+      "scalping",
+    ])
     .optional(),
-  riskTolerance: zod.enum(["low", "medium", "high"]).optional(),
+  riskTolerance: zod.enum(["auto", "low", "medium", "high"]).optional(),
   maxPositionSize: zod.number().optional(),
   stopLossPercent: zod.number().optional(),
   takeProfitPercent: zod.number().optional(),
-  rebalanceInterval: zod.enum(["1m", "5m", "15m", "1h", "1d"]).optional(),
-  executionTiming: zod.enum(["1m", "5m", "15m", "auto"]).optional(),
+  rebalanceInterval: zod.enum(["1m", "5m", "15m", "1h", "4h", "1d"]).optional(),
+  executionTiming: zod
+    .enum(["2s", "5s", "15s", "1m", "5m", "15m", "1h", "auto"])
+    .optional(),
   enabled: zod.boolean().optional(),
   externalModelUrl: zod
     .string()
@@ -190,27 +289,75 @@ export const UpdateAgentConfigBody = zod.object({
     .min(updateAgentConfigBodyTradeSizePercentMin)
     .max(updateAgentConfigBodyTradeSizePercentMax)
     .nullish(),
+  adaptiveTpSl: zod.boolean().optional(),
+  learningEnabled: zod.boolean().optional(),
+  learningAggressiveness: zod
+    .number()
+    .min(updateAgentConfigBodyLearningAggressivenessMin)
+    .max(updateAgentConfigBodyLearningAggressivenessMax)
+    .optional(),
+  minConfidenceToBuyLive: zod
+    .number()
+    .min(updateAgentConfigBodyMinConfidenceToBuyLiveMin)
+    .max(updateAgentConfigBodyMinConfidenceToBuyLiveMax)
+    .optional(),
+  minConfidenceToBuyPaper: zod
+    .number()
+    .min(updateAgentConfigBodyMinConfidenceToBuyPaperMin)
+    .max(updateAgentConfigBodyMinConfidenceToBuyPaperMax)
+    .optional(),
+  autoConfigEnabled: zod.boolean().optional(),
+  autoConfigAggressiveness: zod
+    .number()
+    .min(updateAgentConfigBodyAutoConfigAggressivenessMin)
+    .max(updateAgentConfigBodyAutoConfigAggressivenessMax)
+    .optional(),
+  assetRotationEnabled: zod.boolean().optional(),
+  assetRotationAutoSwap: zod.boolean().optional(),
+  assetRotationMaxActive: zod.number().optional(),
+  assetRotationCoreSlots: zod.number().optional(),
+  assetRotationIntervalSec: zod.number().optional(),
+  assetRotationDisableCooldownSec: zod.number().optional(),
+  assetRotationLossStreak: zod.number().optional(),
+  assetRotationDrawdownPct: zod.number().optional(),
+  assetRotationStickyBonus: zod.number().optional(),
+  assetRotationLookbackTrades: zod.number().optional(),
 });
 
-export const updateAgentConfigResponseMaxConcurrentTradesMax = 5;
+export const updateAgentConfigResponseMaxConcurrentTradesMax = 6;
 
 export const updateAgentConfigResponseTradeSizePercentMin = 0;
 export const updateAgentConfigResponseTradeSizePercentMax = 100;
 
+export const updateAgentConfigResponseLearningAggressivenessMin = 0;
+export const updateAgentConfigResponseLearningAggressivenessMax = 1;
+
+export const updateAgentConfigResponseMinConfidenceToBuyLiveMin = 0;
+export const updateAgentConfigResponseMinConfidenceToBuyLiveMax = 1;
+
+export const updateAgentConfigResponseMinConfidenceToBuyPaperMin = 0;
+export const updateAgentConfigResponseMinConfidenceToBuyPaperMax = 1;
+
+export const updateAgentConfigResponseAutoConfigAggressivenessMin = 0;
+export const updateAgentConfigResponseAutoConfigAggressivenessMax = 1;
+
 export const UpdateAgentConfigResponse = zod.object({
   strategy: zod.enum([
+    "auto",
     "momentum",
     "mean_reversion",
     "trend_following",
     "breakout",
+    "swing",
+    "scalping",
   ]),
-  riskTolerance: zod.enum(["low", "medium", "high"]),
+  riskTolerance: zod.enum(["auto", "low", "medium", "high"]),
   maxPositionSize: zod.number(),
   stopLossPercent: zod.number(),
   takeProfitPercent: zod.number(),
-  rebalanceInterval: zod.enum(["1m", "5m", "15m", "1h", "1d"]),
+  rebalanceInterval: zod.enum(["1m", "5m", "15m", "1h", "4h", "1d"]),
   executionTiming: zod
-    .enum(["1m", "5m", "15m", "auto"])
+    .enum(["2s", "5s", "15s", "1m", "5m", "15m", "1h", "auto"])
     .optional()
     .describe(
       'How often the agent executes trades. \"auto\" self-adjusts based on market data, brain decisions, and risk evaluation.',
@@ -225,11 +372,15 @@ export const UpdateAgentConfigResponse = zod.object({
   coinbaseApiKey: zod
     .string()
     .nullish()
-    .describe("Coinbase API key for live fund operations."),
+    .describe(
+      "Coinbase API key for live fund operations (masked in responses).",
+    ),
   coinbaseApiSecret: zod
     .string()
     .nullish()
-    .describe("Coinbase API secret for live fund operations."),
+    .describe(
+      "Coinbase API secret for live fund operations (masked in responses).",
+    ),
   coinbaseConnected: zod
     .boolean()
     .describe("Whether Coinbase credentials are configured."),
@@ -238,7 +389,7 @@ export const UpdateAgentConfigResponse = zod.object({
     .min(1)
     .max(updateAgentConfigResponseMaxConcurrentTradesMax)
     .describe(
-      "Maximum number of distinct assets the agent will trade simultaneously per run (1-5).",
+      "Maximum number of distinct assets the agent will trade simultaneously per run (1-6).",
     ),
   tradeSizeUsd: zod
     .number()
@@ -252,8 +403,66 @@ export const UpdateAgentConfigResponse = zod.object({
     .max(updateAgentConfigResponseTradeSizePercentMax)
     .nullish()
     .describe(
-      "Per-trade size as a percentage of total portfolio value (0-100). When set, BUY budget = totalValue × (tradeSizePercent \/ 100), applied to both live and paper modes. When null, falls back to maxPositionSize × confidence sizing.",
+      "Per-trade size as a percentage of total portfolio value (0-100).",
     ),
+  adaptiveTpSl: zod
+    .boolean()
+    .optional()
+    .describe(
+      "When ON, each new BUY uses TP\/SL chosen from MIA's trade grade and learned from past outcomes per (grade × regime).",
+    ),
+  learningEnabled: zod
+    .boolean()
+    .optional()
+    .describe(
+      "Master switch for the self-learning optimizer. When OFF, falls back to the fixed grade table.",
+    ),
+  learningAggressiveness: zod
+    .number()
+    .min(updateAgentConfigResponseLearningAggressivenessMin)
+    .max(updateAgentConfigResponseLearningAggressivenessMax)
+    .optional()
+    .describe(
+      "Multiplier on auto-tuning step sizes (0 = small\/safe, 1 = large\/adaptive).",
+    ),
+  minConfidenceToBuyLive: zod
+    .number()
+    .min(updateAgentConfigResponseMinConfidenceToBuyLiveMin)
+    .max(updateAgentConfigResponseMinConfidenceToBuyLiveMax)
+    .optional()
+    .describe(
+      "Minimum brain confidence required before MIA places a BUY in live mode.",
+    ),
+  minConfidenceToBuyPaper: zod
+    .number()
+    .min(updateAgentConfigResponseMinConfidenceToBuyPaperMin)
+    .max(updateAgentConfigResponseMinConfidenceToBuyPaperMax)
+    .optional()
+    .describe(
+      "Minimum brain confidence required before MIA places a BUY in paper mode.",
+    ),
+  autoConfigEnabled: zod
+    .boolean()
+    .optional()
+    .describe(
+      "When ON, MIA periodically reviews recent performance and adjusts the confidence gates.",
+    ),
+  autoConfigAggressiveness: zod
+    .number()
+    .min(updateAgentConfigResponseAutoConfigAggressivenessMin)
+    .max(updateAgentConfigResponseAutoConfigAggressivenessMax)
+    .optional()
+    .describe("Step-size scaler for the autonomous confidence-gate tuner."),
+  assetRotationEnabled: zod.boolean().optional(),
+  assetRotationAutoSwap: zod.boolean().optional(),
+  assetRotationMaxActive: zod.number().optional(),
+  assetRotationCoreSlots: zod.number().optional(),
+  assetRotationIntervalSec: zod.number().optional(),
+  assetRotationDisableCooldownSec: zod.number().optional(),
+  assetRotationLossStreak: zod.number().optional(),
+  assetRotationDrawdownPct: zod.number().optional(),
+  assetRotationStickyBonus: zod.number().optional(),
+  assetRotationLookbackTrades: zod.number().optional(),
 });
 
 /**
