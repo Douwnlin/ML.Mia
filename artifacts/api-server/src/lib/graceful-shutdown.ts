@@ -1,7 +1,7 @@
 import { db, agentConfigTable, positionsTable, tradesTable, securedEarningsTable } from "@workspace/db";
 import { and, eq } from "drizzle-orm";
 import { getCurrentPrice, getLatestIndicators } from "./trading-engine.js";
-import { detectRegime, recordOutcome } from "./self-learning.js";
+import { detectRegime, recordOutcome, coerceRegime } from "./self-learning.js";
 import { logger } from "./logger.js";
 import { snapshotToIndicators } from "./pwin-model.js";
 
@@ -105,7 +105,7 @@ async function closePosition(
       exitPrice: price,
       quantity: pos.quantity,
       pnl,
-      regime,
+      regime: coerceRegime(pos.regimeAtEntry ?? regime),
       indicators: snapshotToIndicators(pos.entrySnapshot ?? null, ind),
       holdSeconds,
     });

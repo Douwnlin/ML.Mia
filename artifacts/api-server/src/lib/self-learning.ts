@@ -8,6 +8,14 @@ export type Strategy = typeof STRATEGIES[number];
 
 export type Regime = "bullish_trend" | "bearish_trend" | "range_bound" | "volatile" | "unknown";
 
+const REGIMES = ["bullish_trend", "bearish_trend", "range_bound", "volatile", "unknown"] as const;
+/** Runtime guard so legacy/dirty `regime_at_entry` text from positions is
+ *  always coerced to a valid Regime (falls back to "unknown") before being
+ *  written into strategy memory or trade lessons. */
+export function coerceRegime(value: string | null | undefined): Regime {
+  return REGIMES.includes(value as Regime) ? (value as Regime) : "unknown";
+}
+
 const EXPLORATION_RATE = 0.10;
 const MIN_SAMPLES_FOR_TRUST = 5;
 const SUPPRESS_WIN_RATE = 0.30;

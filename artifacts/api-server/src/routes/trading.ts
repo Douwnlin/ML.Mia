@@ -10,7 +10,7 @@ import {
 } from "@workspace/db";
 import { eq, desc, sql, and, isNotNull } from "drizzle-orm";
 import { resolveStrategy } from "../lib/strategy-picker.js";
-import { detectRegime, pickStrategyForContext, applyMemoryToSignal, recordOutcome } from "../lib/self-learning.js";
+import { detectRegime, pickStrategyForContext, applyMemoryToSignal, recordOutcome, coerceRegime } from "../lib/self-learning.js";
 import { computeTradeBudget, getSymbolBuyHeadroomUsd, getPerSymbolBudget } from "../lib/trade-budget.js";
 import { startGracefulShutdown, getShutdownState } from "../lib/graceful-shutdown.js";
 import { adaptiveTpSlForGrade } from "../lib/adaptive-tp-sl.js";
@@ -202,13 +202,13 @@ router.post("/run", async (req, res) => {
 
   let pnl: number | null = null;
   let effectiveSignal: "BUY" | "SELL" | "HOLD" = signal;
-  let closedPos: { avgCost: number; quantity: number; openedAt: Date; entrySnapshot: Record<string, number | null> | null; entryStrategy: string | null } | null = null;
+  let closedPos: { avgCost: number; quantity: number; openedAt: Date; entrySnapshot: Record<string, number | null> | null; entryStrategy: string | null; regimeAtEntry: string | null } | null = null;
   if (signal === "SELL") {
     const positions = await db.select().from(positionsTable)
       .where(and(eq(positionsTable.symbol, symbol), eq(positionsTable.mode, "live")));
     if (positions[0]) {
       pnl = Math.round((price - positions[0].avgCost) * positions[0].quantity * 100) / 100;
-      closedPos = { avgCost: positions[0].avgCost, quantity: positions[0].quantity, openedAt: positions[0].openedAt, entrySnapshot: positions[0].entrySnapshot ?? null, entryStrategy: positions[0].entryStrategy ?? null };
+      closedPos = { avgCost: positions[0].avgCost, quantity: positions[0].quantity, openedAt: positions[0].openedAt, entrySnapshot: positions[0].entrySnapshot ?? null, entryStrategy: positions[0].entryStrategy ?? null, regimeAtEntry: positions[0].regimeAtEntry ?? null };
       const _p = positions[0];
       await db.delete(positionsTable)
         .where(and(eq(positionsTable.symbol, symbol), eq(positionsTable.mode, "live")));
@@ -327,7 +327,8 @@ router.post("/run", async (req, res) => {
       await recordOutcome({
         symbol, strategy: closedPos.entryStrategy ?? strategy, mode: "live",
         entryPrice: closedPos.avgCost, exitPrice: price, quantity: closedPos.quantity,
-        pnl, regime, indicators: snapshotToIndicators(closedPos.entrySnapshot, indicators), holdSeconds,
+        pnl, regime: coerceRegime(closedPos.regimeAtEntry ?? regime),
+        indicators: snapshotToIndicators(closedPos.entrySnapshot, indicators), holdSeconds,
       });
     } catch {}
   }
@@ -448,7 +449,8 @@ router.post("/run-all", async (req, res) => {
       await recordOutcome({
         symbol: pos.symbol, strategy: pos.entryStrategy ?? globalFallbackStrategy, mode: "live",
         entryPrice: pos.avgCost, exitPrice: price, quantity: pos.quantity,
-        pnl, regime: sweepRegime, indicators: snapshotToIndicators(pos.entrySnapshot ?? null, sweepInd), holdSeconds: holdSecondsTpSl,
+        pnl, regime: coerceRegime(pos.regimeAtEntry ?? sweepRegime),
+        indicators: snapshotToIndicators(pos.entrySnapshot ?? null, sweepInd), holdSeconds: holdSecondsTpSl,
       });
     } catch {}
     try {
@@ -540,13 +542,13 @@ router.post("/run-all", async (req, res) => {
     let quantity = Math.max(0.000001, autoQty);
     let pnl: number | null = null;
     let effectiveSignal: "BUY" | "SELL" | "HOLD" = signal;
-    let closedPos: { avgCost: number; quantity: number; openedAt: Date; entrySnapshot: Record<string, number | null> | null; entryStrategy: string | null } | null = null;
+    let closedPos: { avgCost: number; quantity: number; openedAt: Date; entrySnapshot: Record<string, number | null> | null; entryStrategy: string | null; regimeAtEntry: string | null } | null = null;
     if (signal === "SELL") {
       const positions = await db.select().from(positionsTable)
         .where(and(eq(positionsTable.symbol, symbol), eq(positionsTable.mode, "live")));
       if (positions[0]) {
         pnl = Math.round((price - positions[0].avgCost) * positions[0].quantity * 100) / 100;
-        closedPos = { avgCost: positions[0].avgCost, quantity: positions[0].quantity, openedAt: positions[0].openedAt, entrySnapshot: positions[0].entrySnapshot ?? null, entryStrategy: positions[0].entryStrategy ?? null };
+        closedPos = { avgCost: positions[0].avgCost, quantity: positions[0].quantity, openedAt: positions[0].openedAt, entrySnapshot: positions[0].entrySnapshot ?? null, entryStrategy: positions[0].entryStrategy ?? null, regimeAtEntry: positions[0].regimeAtEntry ?? null };
         const _p = positions[0];
         await db.delete(positionsTable)
           .where(and(eq(positionsTable.symbol, symbol), eq(positionsTable.mode, "live")));
@@ -660,7 +662,8 @@ router.post("/run-all", async (req, res) => {
         await recordOutcome({
           symbol, strategy: closedPos.entryStrategy ?? strategy, mode: "live",
           entryPrice: closedPos.avgCost, exitPrice: price, quantity: closedPos.quantity,
-          pnl, regime, indicators: snapshotToIndicators(closedPos.entrySnapshot, indicators), holdSeconds,
+          pnl, regime: coerceRegime(closedPos.regimeAtEntry ?? regime),
+          indicators: snapshotToIndicators(closedPos.entrySnapshot, indicators), holdSeconds,
         });
       } catch {}
     }

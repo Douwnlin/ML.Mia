@@ -1,7 +1,7 @@
 import { db, agentConfigTable, positionsTable, tradesTable, securedEarningsTable } from "@workspace/db";
 import { and, eq } from "drizzle-orm";
 import { getCurrentPrice, getLatestIndicators, getRecentCloses } from "./trading-engine.js";
-import { detectRegime, recordOutcome } from "./self-learning.js";
+import { detectRegime, recordOutcome, coerceRegime } from "./self-learning.js";
 import { logger } from "./logger.js";
 import { recordTradeOutcome } from "./exit-outcomes.js";
 import { snapshotToIndicators } from "./pwin-model.js";
@@ -179,7 +179,8 @@ async function sweepMode(mode: "live" | "paper", takeProfitPct: number | null, s
       await recordOutcome({
         symbol: pos.symbol, strategy: pos.entryStrategy ?? strategy, mode,
         entryPrice: pos.avgCost, exitPrice: price, quantity: pos.quantity,
-        pnl, regime, indicators: snapshotToIndicators(pos.entrySnapshot ?? null, ind), holdSeconds,
+        pnl, regime: coerceRegime(pos.regimeAtEntry ?? regime),
+        indicators: snapshotToIndicators(pos.entrySnapshot ?? null, ind), holdSeconds,
       });
       await recordTradeOutcome({
         symbol: pos.symbol, mode,

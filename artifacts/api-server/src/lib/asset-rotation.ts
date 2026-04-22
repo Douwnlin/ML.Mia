@@ -487,7 +487,17 @@ export async function autoSwapWatchlist(
   const snap = await refreshSnapshot(mode, cleanedUniverse, { updateCache: false });
   const disabled = new Set(snap.disabled.map((d) => d.symbol));
   const survivors = currentSelection.filter((s) => !disabled.has(s));
-  const target = Math.min(maxSelected, Math.max(currentSelection.length, 1));
+  // Target = the user's intended watchlist size. The legacy `selectedSymbols`
+  // column captures the user's last manual selection (auto-swap only writes to
+  // the per-mode columns, never to the legacy mirror), so its length is the
+  // best signal for "how many slots did the user actually ask for". We also
+  // take the max with the current per-mode list and clamp to maxSelected so
+  // the watchlist always tries to refill back up to the original size after
+  // cooldowns expire — the previous version capped target at the current
+  // (already-shrunken) length, which permanently froze the watchlist at e.g.
+  // 2/6 once 4 symbols had been dropped.
+  const userIntent = ((config.selectedSymbols as string[] | undefined) ?? []).length;
+  const target = Math.min(maxSelected, Math.max(currentSelection.length, userIntent, 1));
   const slotsToFill = target - survivors.length;
   if (slotsToFill <= 0) {
     return { updated: false, newSelection: currentSelection, dropped: [], added: [] };
