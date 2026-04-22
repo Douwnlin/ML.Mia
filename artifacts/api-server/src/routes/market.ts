@@ -4,6 +4,7 @@ import { db } from "@workspace/db";
 import { agentConfigTable, tradesTable, positionsTable } from "@workspace/db";
 import { eq } from "drizzle-orm";
 import { startGracefulCloseSymbols } from "../lib/graceful-shutdown.js";
+import { refreshSnapshot as refreshRotationSnapshot } from "../lib/asset-rotation.js";
 
 const router = Router();
 
@@ -164,14 +165,15 @@ router.put("/selected-symbols", async (req, res) => {
 });
 
 // POST /api/market/auto-select  (agent picks top 5 symbols)
-//   body.mode = "auto" | "explorer" | "performance"
-//     auto        → server chooses (performance once enough lessons exist, otherwise explorer)
+//   body.mode = "auto" | "explorer" | "performance" | "rotation"
+//     auto        → server chooses (rotation if it has enough data, else performance, else explorer)
 //     explorer    → favors volatile + under-explored assets to gather more learning data
-//     performance → favors symbols with the strongest historical ROI / win-rate
+//     performance → favors strongest historical ROI / win-rate (penalised if currently rotation-disabled)
+//     rotation    → ranks the entire universe with the same scorer the rotation engine uses
 router.post("/auto-select", async (req, res) => {
   const rawMode = String((req.body?.mode ?? "auto") as string).toLowerCase();
-  const requestedMode: "auto" | "explorer" | "performance" =
-    rawMode === "explorer" || rawMode === "performance" ? rawMode : "auto";
+  const requestedMode: "auto" | "explorer" | "performance" | "rotation" =
+    rawMode === "explorer" || rawMode === "performance" || rawMode === "rotation" ? rawMode : "auto";
 
   const configs = await db.select().from(agentConfigTable).limit(1);
   const strategy = configs[0]?.strategy || "momentum";
@@ -203,13 +205,41 @@ router.post("/auto-select", async (req, res) => {
   }
   const totalClosedSells = closedTrades.filter(t => t.action === "SELL" && t.pnl !== null).length;
 
-  // Resolve "auto": once we have a meaningful sample of closed trades, lean on
-  // performance; otherwise keep exploring.
-  const effectiveMode: "explorer" | "performance" =
+  // Pre-compute a rotation snapshot over the entire universe so:
+  //  (a) "rotation" mode can use it directly, and
+  //  (b) "performance"/"auto" modes can penalise currently-disabled symbols.
+  // Use the picker's target mode for trade history (paper vs live), defaulting to paper.
+  const rawTargetEarly = String((req.body?.target ?? "both") as string).toLowerCase();
+  const rotationMode: "live" | "paper" = rawTargetEarly === "live" ? "live" : "paper";
+  let rotationSnap: Awaited<ReturnType<typeof refreshRotationSnapshot>> | null = null;
+  try {
+    rotationSnap = await refreshRotationSnapshot(rotationMode, all.map(s => s.symbol));
+  } catch {
+    rotationSnap = null;
+  }
+  const rotationScoreBySym = new Map<string, number>();
+  const rotationTradesBySym = new Map<string, number>();
+  const disabledSet = new Set<string>();
+  if (rotationSnap) {
+    for (const s of rotationSnap.stats) {
+      rotationScoreBySym.set(s.symbol, s.score);
+      rotationTradesBySym.set(s.symbol, s.trades);
+    }
+    for (const d of rotationSnap.disabled) disabledSet.add(d.symbol);
+  }
+  const rotationHasSignal = rotationSnap
+    ? rotationSnap.stats.filter(s => s.trades >= 3).length >= 5
+    : false;
+
+  // Resolve "auto": prefer rotation when it has enough per-symbol signal,
+  // then performance, else explorer.
+  const effectiveMode: "explorer" | "performance" | "rotation" =
     requestedMode === "auto"
-      ? totalClosedSells >= 25
-        ? "performance"
-        : "explorer"
+      ? rotationHasSignal
+        ? "rotation"
+        : totalClosedSells >= 25
+          ? "performance"
+          : "explorer"
       : requestedMode;
 
   const scored = all.map(({ symbol, name, volatility }) => {
@@ -224,22 +254,37 @@ router.post("/auto-select", async (req, res) => {
     const winRate = samples > 0 ? wins / samples : 0;
     const explorationBonus = 1 / Math.sqrt(1 + (tradeCountBySymbol.get(symbol) ?? 0));
 
+    const rotationScore = rotationScoreBySym.get(symbol) ?? 0; // 0..1
+    const rotationTrades = rotationTradesBySym.get(symbol) ?? 0;
+    const isRotationDisabled = disabledSet.has(symbol);
+
     let score: number;
-    if (effectiveMode === "performance") {
+    if (effectiveMode === "rotation") {
+      // Universe-wide rotation scorer. Heavily reward 0..1 score; trust factor for
+      // symbols with thin recent history; hard penalty for currently-disabled.
+      const trustFactor = rotationTrades >= 5 ? 1 : 0.4 + (rotationTrades / 5) * 0.6;
+      score =
+        rotationScore * 100 * trustFactor +
+        confidence * 100 * 0.10 +
+        Math.abs(snap.changePercent) * 0.05 -
+        (isRotationDisabled ? 50 : 0);
+    } else if (effectiveMode === "performance") {
       // Reward proven winners. Demand at least a few samples before ranking high.
       const trustFactor = samples >= 5 ? 1 : samples / 5;
       score =
         roiPct * 0.55 +
         winRate * 100 * 0.25 * trustFactor +
         snap.changePercent * 0.10 +
-        confidence * 100 * 0.10;
+        confidence * 100 * 0.10 -
+        (isRotationDisabled ? 25 : 0); // demote freshly-blown-up names
     } else {
       // Explorer: chase volatile, under-tested assets to broaden the lesson book.
       score =
         volScore * 0.50 +
         explorationBonus * 50 * 0.25 +
         Math.abs(snap.changePercent) * 0.15 +
-        confidence * 100 * 0.10;
+        confidence * 100 * 0.10 -
+        (isRotationDisabled ? 10 : 0);
     }
 
     return {

@@ -11,7 +11,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Activity, Sparkles, TrendingDown, TrendingUp, Check, Compass, Trophy } from "lucide-react";
+import { Activity, Sparkles, TrendingDown, TrendingUp, Check, Compass, Trophy, Shuffle } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { useCurrency } from "@/contexts/currency-context";
 
@@ -104,7 +104,7 @@ export function SymbolPicker({ open, onOpenChange, initialSelected, accent = "sk
   };
 
   const pickerMode = mode;
-  const runAutoSelect = async (mode: "auto" | "explorer" | "performance") => {
+  const runAutoSelect = async (mode: "auto" | "explorer" | "performance" | "rotation") => {
     if (locked) {
       toast({ title: "Agent is running", description: "Stop the agent before auto-picking assets.", variant: "destructive" });
       return;
@@ -120,13 +120,18 @@ export function SymbolPicker({ open, onOpenChange, initialSelected, accent = "sk
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const result = await res.json() as {
         selected: string[];
-        mode: "explorer" | "performance";
-        rationale: Array<{ symbol: string; signal: string; changePercent: number; roiPct?: number; winRate?: number; samples?: number }>;
+        mode: "explorer" | "performance" | "rotation";
+        rationale: Array<{ symbol: string; signal: string; changePercent: number; roiPct?: number; winRate?: number; samples?: number; score?: number }>;
       };
       setPicks(result.selected);
       queryClient.invalidateQueries({ queryKey: getGetWatchlistQueryKey() });
-      const modeLabel = result.mode === "performance" ? "Performance" : "Asset Explorer";
+      const modeLabel = result.mode === "rotation" ? "Rotation-aware"
+        : result.mode === "performance" ? "Performance"
+        : "Asset Explorer";
       const desc = result.rationale.map(r => {
+        if (result.mode === "rotation") {
+          return `${r.symbol} (score ${(r.score ?? 0).toFixed(1)}, ${r.samples ?? 0} trades, win ${(r.winRate ?? 0).toFixed(0)}%)`;
+        }
         if (result.mode === "performance" && typeof r.roiPct === "number") {
           return `${r.symbol} (ROI ${r.roiPct >= 0 ? "+" : ""}${r.roiPct.toFixed(1)}%, ${r.samples ?? 0} trades)`;
         }
@@ -144,6 +149,7 @@ export function SymbolPicker({ open, onOpenChange, initialSelected, accent = "sk
   const handleAutoSelect = () => { void runAutoSelect("auto"); };
   const handleExplorer = () => { void runAutoSelect("explorer"); };
   const handlePerformance = () => { void runAutoSelect("performance"); };
+  const handleRotation = () => { void runAutoSelect("rotation"); };
   const isPickingAny = pickingMode !== null || autoSelect.isPending;
   const actionDisabled = isPickingAny || locked;
 
@@ -206,6 +212,16 @@ export function SymbolPicker({ open, onOpenChange, initialSelected, accent = "sk
             >
               {pickingMode === "performance" ? <Activity className="w-4 h-4 mr-1.5 animate-spin" /> : <Trophy className="w-4 h-4 mr-1.5" />}
               Performance
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleRotation}
+              disabled={actionDisabled}
+              title={locked ? "Stop the agent to auto-pick" : "Ranks the entire universe with the rotation engine's scorer (winRate, mean PnL, drawdown, loss-streak). Disabled assets are demoted."}
+            >
+              {pickingMode === "rotation" ? <Activity className="w-4 h-4 mr-1.5 animate-spin" /> : <Shuffle className="w-4 h-4 mr-1.5" />}
+              Rotation-aware
             </Button>
           </div>
         </div>
