@@ -1,0 +1,181 @@
+You are a senior quant engineer.
+
+Implement a continuous TP/SL calibration system in MIA that learns from past trades and dynamically adjusts take profit and stop loss levels to maximise profitability.
+
+========================================
+GOAL
+========================================
+
+MIA must:
+
+- Learn optimal TP and SL values from historical trades
+- Continuously recalibrate based on recent performance
+- Maximise EXPECTANCY (profit per trade), not win rate
+- Adapt to market regime, volatility, and trade quality
+- Remain stable and avoid overfitting
+
+========================================
+CORE PRINCIPLE
+========================================
+
+Every trade provides information about:
+
+- how far price moves in profit (MFE)
+- how far price moves against position (MAE)
+
+MIA uses this to learn optimal exits.
+
+========================================
+1. DATA COLLECTION (MANDATORY)
+========================================
+
+For every trade, record:
+
+- entry_price
+- exit_price
+- pnl (%)
+- max_favourable_excursion (MFE %)
+- max_adverse_excursion (MAE %)
+- trade_duration
+- trade_grade (A+, A, B)
+- entry_quality_score
+- market_regime (trend / range / volatile)
+- volatility at entry
+
+Store in persistent database.
+
+========================================
+2. TRADE GROUPING
+========================================
+
+Group trades by:
+
+- trade_grade
+- market_regime
+
+Example groups:
+
+(A+, TREND)
+(A, RANGE)
+(B, VOLATILE)
+
+========================================
+3. STATISTICAL ANALYSIS
+========================================
+
+For each group, compute:
+
+- average MFE
+- average MAE
+- percentile MFE (70th, 80th)
+- percentile MAE
+
+========================================
+4. OPTIMAL TP/SL DERIVATION
+========================================
+
+For each group:
+
+TP = 70–80% of MFE percentile
+SL = 80–90% of MAE percentile
+
+Example:
+
+MFE = 2.5%
+MAE = 1.0%
+
+→ TP = 2.0%
+→ SL = 0.8–1.0%
+
+========================================
+5. EXPECTANCY OPTIMISATION
+========================================
+
+Test multiple TP/SL combinations:
+
+TP range: 1% → 3%
+SL range: 0.5% → 2%
+
+For each combination:
+
+- simulate results on recent trades
+- compute expectancy:
+
+expectancy = (win_rate × avg_win) - (loss_rate × avg_loss)
+
+Select combination with highest expectancy.
+
+========================================
+6. DYNAMIC APPLICATION
+========================================
+
+At runtime:
+
+TP/SL = function(trade_grade, market_regime, volatility)
+
+Example:
+
+if grade == "A+" and regime == "TREND":
+    use higher TP, wider SL
+
+if range market:
+    use smaller TP, tighter SL
+
+========================================
+7. CONTINUOUS LEARNING LOOP
+========================================
+
+Every N trades (e.g. 50):
+
+1. update dataset
+2. recompute optimal TP/SL
+3. compare with current parameters
+4. apply small adjustments
+
+DO NOT apply large sudden changes.
+
+========================================
+8. STABILITY CONTROLS (CRITICAL)
+========================================
+
+- limit parameter change per update (e.g. max ±10%)
+- require minimum sample size before updating
+- smooth changes over time (EMA)
+
+If performance worsens:
+
+→ revert to previous parameters
+
+========================================
+9. SIMULATION VALIDATION
+========================================
+
+Before applying new TP/SL:
+
+- test on recent trades (walk-forward)
+- only apply if improvement is statistically valid
+
+========================================
+10. UI INTEGRATION
+========================================
+
+Display:
+
+- current TP/SL values
+- learned optimal values
+- improvement delta
+- confidence in calibration
+
+========================================
+11. FAILSAFE
+========================================
+
+If insufficient data:
+
+→ fallback to default TP/SL
+
+========================================
+END GOAL
+========================================
+
+MIA continuously learns the optimal exit strategy for each condition and improves profitability over time without manual tuning.

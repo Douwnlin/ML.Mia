@@ -388,6 +388,23 @@ export async function rotationAllowsEntry(mode: Mode, symbol: string): Promise<b
 }
 
 /**
+ * Count how many of the given symbols are currently eligible to BUY under the
+ * rotation gate. Used as the equal-weight divisor so that when some symbols
+ * are on cooldown, the remaining ones get the *full* per-slot budget instead
+ * of leaving capital idle. Falls back to `symbols.length` when rotation is
+ * disabled or the snapshot hasn't been built yet (permissive).
+ */
+export async function countEligible(mode: Mode, symbols: string[]): Promise<number> {
+  const config = await loadConfig();
+  if (!config?.assetRotationEnabled) return Math.max(1, symbols.length);
+  const entry = cache[mode];
+  if (!entry) return Math.max(1, symbols.length);
+  let n = 0;
+  for (const s of symbols) if (entry.activeSet.has(s)) n++;
+  return Math.max(1, n);
+}
+
+/**
  * Manually clear all cooldown-disabled symbols for a mode (operator override).
  * Logs the bulk-clear in param history for audit. Returns the count cleared.
  */

@@ -18,7 +18,7 @@ import { getOptimalTpSl } from "../lib/exit-optimizer.js";
 import { invalidateLearningFlags } from "../lib/learning-control.js";
 import { getCurrentThreshold, scheduleThresholdRecompute } from "../lib/threshold-optimizer.js";
 import { recordTradeOutcome } from "../lib/exit-outcomes.js";
-import { rotationAllowsEntry, maybeRefresh as refreshRotation, autoSwapWatchlist } from "../lib/asset-rotation.js";
+import { rotationAllowsEntry, maybeRefresh as refreshRotation, autoSwapWatchlist, countEligible } from "../lib/asset-rotation.js";
 import { getMinPwinThreshold, predictPwin, schedulePwinRetrain, getRecentSymbolStats, makeEntrySnapshot, snapshotToIndicators } from "../lib/pwin-model.js";
 import { predictNextRegime } from "../lib/regime-predictor.js";
 import {
@@ -180,7 +180,9 @@ router.post("/run", async (req, res) => {
 
   const { getSelectedSymbolsFor } = await import("./market.js");
   const selectedAll = await getSelectedSymbolsFor("live");
-  const numSymbols = selectedAll.length || 1;
+  // Equal-weight divisor uses *eligible* (rotation-allowed) count so cooldowns
+  // don't strand capital — survivors get the full per-slot budget.
+  const numSymbols = await countEligible("live", selectedAll);
   const perSymbolBudget = await getPerSymbolBudget("live", numSymbols);
   const maxPos = config?.maxPositionSize || 10000;
   const tradeBudget = await computeTradeBudget("live", config);
@@ -520,14 +522,17 @@ router.post("/run-all", async (req, res) => {
     else if (globalAutoNote) reasoning = [globalAutoNote, ...reasoning];
 
     const baseBudget = await computeTradeBudget("live", config);
-    const evenSplit = symbols.length > 0 ? symbols.length : 1;
+    // Even-split divisor uses *eligible* (rotation-allowed) count so cooldowns
+    // don't strand capital. If 6 selected but only 3 eligible, each of the 3
+    // gets 1/3 of the budget rather than 1/6.
+    const evenSplit = await countEligible("live", symbols);
     const tradeBudget = baseBudget !== null ? baseBudget / evenSplit : null;
     const baseAutoQty = tradeBudget !== null
       ? Math.round((tradeBudget / price) * 1e6) / 1e6
       : Math.round(((maxPos * confidence) / evenSplit / price) * 1e6) / 1e6;
     const autoQty = Math.round(baseAutoQty * sizeMult * 1e6) / 1e6;
-    if (tradeBudget !== null && symbols.length > 1) {
-      reasoning = [`[Even split: budget ÷ ${symbols.length} symbols]`, ...reasoning];
+    if (tradeBudget !== null && evenSplit > 1) {
+      reasoning = [`[Even split: budget ÷ ${evenSplit} eligible symbol${evenSplit === 1 ? "" : "s"}]`, ...reasoning];
     }
     if (modelMeta?.positionSize !== null && modelMeta?.positionSize !== undefined && sizeMult > 0 && sizeMult < 1) {
       reasoning = [`[MIA sized to ${(sizeMult * 100).toFixed(0)}% of per-symbol budget]`, ...reasoning];
@@ -599,13 +604,13 @@ router.post("/run-all", async (req, res) => {
       const existing = await db.select().from(positionsTable)
         .where(and(eq(positionsTable.symbol, symbol), eq(positionsTable.mode, "live")));
       const heldForMs = existing[0] ? Date.now() - new Date(existing[0].openedAt).getTime() : 0;
-      const headroomUsd = await getSymbolBuyHeadroomUsd("live", symbol, symbols.length || 1);
+      const headroomUsd = await getSymbolBuyHeadroomUsd("live", symbol, evenSplit);
       if (existing[0] && heldForMs >= HOLD_LOCK_MS) {
         effectiveSignal = "HOLD";
         reasoning = [`[Holding ${symbol} for ${Math.floor(heldForMs / 60000)}m — locked: no more BUYs until TP/SL closes the position]`, ...reasoning];
       } else if (headroomUsd <= 0.01) {
         effectiveSignal = "HOLD";
-        reasoning = [`[Equal-weight cap reached for ${symbol}: position already at its 1/${symbols.length} share of book]`, ...reasoning];
+        reasoning = [`[Equal-weight cap reached for ${symbol}: position already at its 1/${evenSplit} share of book]`, ...reasoning];
       } else {
         const headroomQty = Math.floor((headroomUsd / price) * 1e6) / 1e6;
         const cappedQty = Math.min(quantity, headroomQty);
