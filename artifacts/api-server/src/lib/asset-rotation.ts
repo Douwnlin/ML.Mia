@@ -211,9 +211,24 @@ export async function refreshSnapshot(
     const skipReDisable = inGrace && !hasFreshTrade;
 
     // Apply auto-disable rules (and audit-log first-time disables this cycle).
+    //
+    // Two important guards prevent the "everyone disabled at the same instant"
+    // failure mode where profitable symbols got killed by a single losing
+    // trade after a winning streak:
+    //
+    //   1. MIN_TRADES_FOR_DISABLE — need a meaningful sample before any
+    //      auto-disable can trigger. With ≤7 trades a single loss wildly
+    //      distorts both lossStreak and drawdown%.
+    //   2. Drawdown disable additionally requires the symbol to be a
+    //      *net loser* (sumPnl < 0). A symbol with +18% net PnL is not
+    //      "in drawdown" — it's just had normal trade-to-trade volatility
+    //      and disabling it strands working capital.
+    const MIN_TRADES_FOR_DISABLE = 8;
     const wasDisabled = prev?.disabled.has(symbol) ?? false;
-    if (lossStreak >= lossStreakThreshold && !disabled.has(symbol) && !skipReDisable) {
-      const reason = `Loss streak ${lossStreak} ≥ ${lossStreakThreshold}`;
+    const enoughTrades = trades >= MIN_TRADES_FOR_DISABLE;
+    const isNetLoser = sumPnl < 0;
+    if (enoughTrades && lossStreak >= lossStreakThreshold && !disabled.has(symbol) && !skipReDisable) {
+      const reason = `Loss streak ${lossStreak} ≥ ${lossStreakThreshold} (over ${trades} trades)`;
       disabled.set(symbol, { until: now + cooldownSec * 1000, reason });
       if (!wasDisabled) {
         void recordParamChange({
@@ -222,12 +237,18 @@ export async function refreshSnapshot(
           oldValue: { active: true },
           newValue: { active: false, until: now + cooldownSec * 1000 },
           reason,
-          metadata: { mode, symbol, lossStreak, cooldownSec },
+          metadata: { mode, symbol, lossStreak, trades, cooldownSec },
         });
       }
     }
-    if (drawdownPct >= drawdownPctThreshold && !disabled.has(symbol) && !skipReDisable) {
-      const reason = `Drawdown ${drawdownPct.toFixed(1)}% ≥ ${drawdownPctThreshold}%`;
+    if (
+      enoughTrades &&
+      isNetLoser &&
+      drawdownPct >= drawdownPctThreshold &&
+      !disabled.has(symbol) &&
+      !skipReDisable
+    ) {
+      const reason = `Drawdown ${drawdownPct.toFixed(1)}% ≥ ${drawdownPctThreshold}% on net-losing symbol (${sumPnl.toFixed(2)} over ${trades} trades)`;
       disabled.set(symbol, { until: now + cooldownSec * 2 * 1000, reason });
       if (!wasDisabled) {
         void recordParamChange({
@@ -236,7 +257,7 @@ export async function refreshSnapshot(
           oldValue: { active: true },
           newValue: { active: false, until: now + cooldownSec * 2 * 1000 },
           reason,
-          metadata: { mode, symbol, drawdownPct, cooldownSec: cooldownSec * 2 },
+          metadata: { mode, symbol, drawdownPct, sumPnl, trades, cooldownSec: cooldownSec * 2 },
         });
       }
     }
