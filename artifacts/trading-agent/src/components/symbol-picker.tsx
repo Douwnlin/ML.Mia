@@ -39,7 +39,6 @@ export function SymbolPicker({ open, onOpenChange, initialSelected, accent = "sk
   const [picks, setPicks] = useState<string[]>(initialSelected);
   const [query, setQuery] = useState("");
   const [pickingMode, setPickingMode] = useState<null | "auto" | "explorer" | "performance" | "rotation">(null);
-  const API_BASE = `${import.meta.env.BASE_URL}api`;
   // Reset local picks only when the dialog transitions to open — avoid wiping
   // unsaved edits when the parent's watchlist refetches every 30s.
   useEffect(() => {
@@ -111,18 +110,8 @@ export function SymbolPicker({ open, onOpenChange, initialSelected, accent = "sk
     }
     setPickingMode(mode);
     try {
-      const res = await fetch(`${API_BASE}/market/auto-select`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        // `mode` here is the picking strategy; `target` scopes the write to this page only.
-        body: JSON.stringify({ mode, target: pickerMode }),
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const result = await res.json() as {
-        selected: string[];
-        mode: "explorer" | "performance" | "rotation";
-        rationale: Array<{ symbol: string; signal: string; changePercent: number; roiPct?: number; winRate?: number; samples?: number; score?: number }>;
-      };
+      // `mode` here is the picking strategy; `target` scopes the write to this page only.
+      const result = await autoSelect.mutateAsync({ data: { mode, target: pickerMode } });
       setPicks(result.selected);
       queryClient.invalidateQueries({ queryKey: getGetWatchlistQueryKey({ mode: pickerMode }) });
       const modeLabel = result.mode === "rotation" ? "Rotation-aware"

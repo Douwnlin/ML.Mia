@@ -6,9 +6,18 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { AutoSelectRationaleType } from "./autoSelectRationaleType";
+import type { AutoSelectResultTypeClosing } from "./autoSelectResultTypeClosing";
+import type { AutoSelectResultTypeMode } from "./autoSelectResultTypeMode";
+import type { AutoSelectResultTypeRequestedMode } from "./autoSelectResultTypeRequestedMode";
+import type { AutoSelectResultTypeTarget } from "./autoSelectResultTypeTarget";
 
 export interface AutoSelectResultType {
   selected: string[];
   max: number;
   rationale: AutoSelectRationaleType[];
+  /** Effective picking strategy chosen. */
+  mode?: AutoSelectResultTypeMode;
+  requestedMode?: AutoSelectResultTypeRequestedMode;
+  target?: AutoSelectResultTypeTarget;
+  closing?: AutoSelectResultTypeClosing;
 }

@@ -1,5 +1,27 @@
 import { useState, useEffect } from "react";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
+import {
+  useGetLearningStats,
+  useGetLearningMemory,
+  useGetLearningLessons,
+  useBackfillLearning,
+  useResetLearning,
+  useGetLearningChanges,
+  useRevertLearningChange,
+  useGetLearningExitStats,
+  useRefreshLearningExits,
+  useGetAutoConfig,
+  useRunAutoConfig,
+  useClearAutoConfigOverrides,
+  useGetPwinModel,
+  useRetrainPwinModel,
+  useSetPwinThreshold,
+  useGetRegimePrediction,
+  useRebuildRegimePredictor,
+  getGetLearningStatsQueryKey,
+  getGetLearningMemoryQueryKey,
+  getGetLearningLessonsQueryKey,
+} from "@workspace/api-client-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -11,59 +33,7 @@ import { Slider } from "@/components/ui/slider";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 
-const API_BASE = `${import.meta.env.BASE_URL}api`;
-
 type Mode = "all" | "paper" | "live";
-
-interface MemoryEntry {
-  strategy: string;
-  symbol: string;
-  regime: string;
-  mode: string;
-  wins: number;
-  losses: number;
-  sampleCount: number;
-  totalPnl: number;
-  totalPnlPct: number;
-  winRate: number;
-  avgPnlPct: number;
-  expectancy: number;
-}
-
-interface LearningStats {
-  mode: string;
-  totalWins: number;
-  totalLosses: number;
-  totalSamples: number;
-  totalPnl: number;
-  winRate: number;
-  memoryEntries: number;
-  byStrategy: Array<{ strategy: string; wins: number; losses: number; samples: number; pnl: number; winRate: number }>;
-  byRegime: Array<{ regime: string; wins: number; losses: number; samples: number; pnl: number; winRate: number }>;
-  bySymbol: Array<{ symbol: string; wins: number; losses: number; samples: number; pnl: number; winRate: number; avgPnl: number; bestStrategy: string; bestStrategyWinRate: number }>;
-}
-
-interface Lesson {
-  id: number;
-  symbol: string;
-  strategy: string;
-  regime: string;
-  mode: string;
-  outcome: string;
-  entryPrice: number;
-  exitPrice: number;
-  pnl: number;
-  pnlPct: number;
-  holdSeconds: number;
-  lesson: string;
-  createdAt: string;
-}
-
-async function fetchJson<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${API_BASE}${path}`, init);
-  if (!res.ok) throw new Error(await res.text());
-  return res.json() as Promise<T>;
-}
 
 const REGIME_COLORS: Record<string, string> = {
   bullish_trend: "bg-emerald-500/10 text-emerald-400 border-emerald-500/30",
@@ -92,132 +62,83 @@ export default function Learning() {
   const queryClient = useQueryClient();
   const { toast } = useToast();
 
-  const { data: stats, isLoading: statsLoading } = useQuery<LearningStats>({
-    queryKey: ["learning-stats", mode],
-    queryFn: () => fetchJson<LearningStats>(`/learning/stats?mode=${mode}`),
-    refetchInterval: 5000,
-  });
+  const { data: stats, isLoading: statsLoading } = useGetLearningStats(
+    { mode },
+    { query: { refetchInterval: 5000 } },
+  );
 
-  const { data: memory, isLoading: memLoading } = useQuery<{ entries: MemoryEntry[] }>({
-    queryKey: ["learning-memory", mode],
-    queryFn: () => fetchJson<{ entries: MemoryEntry[] }>(`/learning/memory?mode=${mode}`),
-    refetchInterval: 5000,
-  });
+  const { data: memory, isLoading: memLoading } = useGetLearningMemory(
+    { mode },
+    { query: { refetchInterval: 5000 } },
+  );
 
-  const { data: lessonsData } = useQuery<{ lessons: Lesson[] }>({
-    queryKey: ["learning-lessons", mode],
-    queryFn: () => fetchJson<{ lessons: Lesson[] }>(`/learning/lessons?mode=${mode}&limit=100`),
-    refetchInterval: 5000,
-  });
+  const { data: lessonsData } = useGetLearningLessons(
+    { mode, limit: 100 },
+    { query: { refetchInterval: 5000 } },
+  );
 
-  const backfillMut = useMutation({
-    mutationFn: () => fetchJson<{ importedFromTrades: number }>(`/learning/backfill`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ mode }),
-    }),
-    onSuccess: (d) => {
-      toast({ title: "Backfill complete", description: `Imported ${d.importedFromTrades} historical trades into ${mode} memory` });
-      queryClient.invalidateQueries({ queryKey: ["learning-stats", mode] });
-      queryClient.invalidateQueries({ queryKey: ["learning-memory", mode] });
+  const invalidateStatsAndMemory = () => {
+    queryClient.invalidateQueries({ queryKey: getGetLearningStatsQueryKey({ mode }) });
+    queryClient.invalidateQueries({ queryKey: getGetLearningMemoryQueryKey({ mode }) });
+  };
+
+  const backfillMut = useBackfillLearning({
+    mutation: {
+      onSuccess: (d) => {
+        toast({ title: "Backfill complete", description: `Imported ${d.importedFromTrades} historical trades into ${mode} memory` });
+        invalidateStatsAndMemory();
+      },
     },
   });
 
-  const resetMut = useMutation({
-    mutationFn: () => fetchJson(`/learning/reset`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ mode }),
-    }),
-    onSuccess: () => {
-      toast({ title: "Memory reset", description: `${mode} learning memory wiped — agent starts learning fresh` });
-      queryClient.invalidateQueries({ queryKey: ["learning-stats", mode] });
-      queryClient.invalidateQueries({ queryKey: ["learning-memory", mode] });
-      queryClient.invalidateQueries({ queryKey: ["learning-lessons", mode] });
+  const resetMut = useResetLearning({
+    mutation: {
+      onSuccess: () => {
+        toast({ title: "Memory reset", description: `${mode} learning memory wiped — agent starts learning fresh` });
+        invalidateStatsAndMemory();
+        queryClient.invalidateQueries({ queryKey: getGetLearningLessonsQueryKey({ mode }) });
+      },
     },
   });
 
-  const { data: changesData, refetch: refetchChanges } = useQuery<{ changes: Array<{
-    id: number; scope: string; paramKey: string; oldValue: unknown; newValue: unknown;
-    reason: string; source: string; status: string; createdAt: string; revertedAt: string | null;
-  }> }>({
-    queryKey: ["learning-changes"],
-    queryFn: () => fetch(`${API_BASE}/learning/changes?limit=30`).then(r => r.json()),
-    refetchInterval: 15000,
-  });
-  const revertMut = useMutation({
-    mutationFn: (id: number) => fetch(`${API_BASE}/learning/changes/${id}/revert`, { method: "POST" }).then(r => r.json()),
-    onSuccess: () => { toast({ title: "Change reverted" }); refetchChanges(); },
+  const { data: changesData, refetch: refetchChanges } = useGetLearningChanges(
+    { limit: 30 },
+    { query: { refetchInterval: 15000 } },
+  );
+  const revertMut = useRevertLearningChange({
+    mutation: { onSuccess: () => { toast({ title: "Change reverted" }); refetchChanges(); } },
   });
 
-  const { data: exitStats, refetch: refetchExitStats } = useQuery<{
-    buckets: Array<{
-      key: string; grade: string; regime: string; count: number;
-      tp: number; sl: number; source: "learned" | "fallback";
-      candidateTp: number | null; candidateSl: number | null;
-      candidateExpectancy: number | null;
-      holdoutExpectancy: number | null; holdoutBaseline: number | null;
-      previousTp: number | null; previousSl: number | null;
-      deltaTpPct: number | null; deltaSlPct: number | null;
-      reverted: boolean; confidence: number;
-      winRate: number; expectancy: number;
-      avgMfe: number; avgMae: number;
-    }>;
-    minSamplesForLearned: number;
-  }>({
-    queryKey: ["learning-exit-stats"],
-    queryFn: () => fetchJson(`/learning/exit-stats`),
-    refetchInterval: 15000,
+  const { data: exitStats, refetch: refetchExitStats } = useGetLearningExitStats({
+    query: { refetchInterval: 15000 },
   });
-  const refreshExitMut = useMutation({
-    mutationFn: () => fetch(`${API_BASE}/learning/refresh`, { method: "POST" }).then(r => r.json()),
-    onSuccess: () => { toast({ title: "Calibration recomputed" }); refetchExitStats(); },
+  const refreshExitMut = useRefreshLearningExits({
+    mutation: { onSuccess: () => { toast({ title: "Calibration recomputed" }); refetchExitStats(); } },
   });
 
   // ── Phase E: Auto-config status + actions ──
-  const { data: autoCfg, refetch: refetchAutoCfg } = useQuery<{
-    enabled: boolean;
-    aggressiveness: number;
-    lastRunAt: string | null;
-    userOverrides: Array<{ key: string; valueJson: unknown; setBy: string; createdAt: string }>;
-    currentValues: Record<string, number>;
-    performance: Record<string, { sampleCount: number; winRate: number; expectancy: number; avgPnlPct: number } | null>;
-    history?: Array<{ id: number; createdAt: string; paramKey: string; oldValue: unknown; newValue: unknown; reason: string; status: string }>;
-  }>({
-    queryKey: ["auto-config"],
-    queryFn: () => fetchJson(`/config/auto-config`),
-    refetchInterval: 15000,
+  const { data: autoCfg, refetch: refetchAutoCfg } = useGetAutoConfig(
+    undefined,
+    { query: { refetchInterval: 15000 } },
+  );
+  const runAutoCfgMut = useRunAutoConfig({
+    mutation: { onSuccess: () => { toast({ title: "Auto-config cycle triggered" }); refetchAutoCfg(); refetchChanges(); } },
   });
-  const runAutoCfgMut = useMutation({
-    mutationFn: () => fetchJson(`/config/auto-config/run`, { method: "POST" }),
-    onSuccess: () => { toast({ title: "Auto-config cycle triggered" }); refetchAutoCfg(); refetchChanges(); },
-  });
-  const clearOverridesMut = useMutation({
-    mutationFn: () => fetchJson(`/config/auto-config/clear-overrides`, { method: "POST" }),
-    onSuccess: () => { toast({ title: "User overrides cleared", description: "Auto-config will resume tuning these parameters" }); refetchAutoCfg(); },
+  const clearOverridesMut = useClearAutoConfigOverrides({
+    mutation: { onSuccess: () => { toast({ title: "User overrides cleared", description: "Auto-config will resume tuning these parameters" }); refetchAutoCfg(); } },
   });
 
   // ── Phase C: p(win) model ──
   const pwinMode: "paper" | "live" = mode === "live" ? "live" : "paper";
-  const { data: pwin, refetch: refetchPwin } = useQuery<{
-    mode: string; minPwinThreshold: number;
-    model: { exists: boolean; accuracy: number; brierScore: number; sampleCount: number; trainedAt: string | null; weights?: Record<string, number>; bias?: number; featureNames?: string[] };
-  }>({
-    queryKey: ["pwin-model", pwinMode],
-    queryFn: () => fetchJson(`/learning/pwin-model?mode=${pwinMode}`),
-    refetchInterval: 30000,
+  const { data: pwin, refetch: refetchPwin } = useGetPwinModel(
+    { mode: pwinMode },
+    { query: { refetchInterval: 30000 } },
+  );
+  const retrainPwinMut = useRetrainPwinModel({
+    mutation: { onSuccess: () => { toast({ title: "p(win) model retrained" }); refetchPwin(); } },
   });
-  const retrainPwinMut = useMutation({
-    mutationFn: () => fetchJson(`/learning/pwin-model/retrain`, {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode: pwinMode }),
-    }),
-    onSuccess: () => { toast({ title: "p(win) model retrained" }); refetchPwin(); },
-  });
-  const setPwinThresholdMut = useMutation({
-    mutationFn: (threshold: number) => fetchJson(`/learning/pwin-model/threshold`, {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode: pwinMode, threshold }),
-    }),
-    onSuccess: () => { toast({ title: "p(win) gate updated" }); refetchPwin(); },
+  const setPwinThresholdMut = useSetPwinThreshold({
+    mutation: { onSuccess: () => { toast({ title: "p(win) gate updated" }); refetchPwin(); } },
   });
   const [pwinThresholdDraft, setPwinThresholdDraft] = useState<number | null>(null);
   useEffect(() => { setPwinThresholdDraft(null); }, [pwinMode]);
@@ -226,20 +147,12 @@ export default function Learning() {
   // ── Phase D: regime predictor ──
   const REGIMES = ["bullish_trend", "bearish_trend", "range_bound", "volatile", "unknown"];
   const [regimeCurrent, setRegimeCurrent] = useState<string>("volatile");
-  const { data: regimePred, refetch: refetchRegime } = useQuery<{
-    current: string; predicted: string; prob: number;
-    distribution: Array<{ regime: string; prob: number; count: number }>;
-    totalTransitions?: number;
-  }>({
-    queryKey: ["regime-prediction", pwinMode, regimeCurrent],
-    queryFn: () => fetchJson(`/learning/regime-prediction?mode=${pwinMode}&current=${regimeCurrent}`),
-    refetchInterval: 60000,
-  });
-  const rebuildRegimeMut = useMutation({
-    mutationFn: () => fetchJson(`/learning/regime-prediction/rebuild`, {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode: pwinMode }),
-    }),
-    onSuccess: () => { toast({ title: "Regime predictor rebuilt" }); refetchRegime(); },
+  const { data: regimePred, refetch: refetchRegime } = useGetRegimePrediction(
+    { mode: pwinMode, current: regimeCurrent },
+    { query: { refetchInterval: 60000 } },
+  );
+  const rebuildRegimeMut = useRebuildRegimePredictor({
+    mutation: { onSuccess: () => { toast({ title: "Regime predictor rebuilt" }); refetchRegime(); } },
   });
 
   const winRatePct = stats ? (stats.winRate * 100).toFixed(1) : "—";
@@ -265,12 +178,12 @@ export default function Learning() {
               <TabsTrigger value="live">Live</TabsTrigger>
             </TabsList>
           </Tabs>
-          <Button size="sm" variant="outline" onClick={() => backfillMut.mutate()} disabled={backfillMut.isPending}>
+          <Button size="sm" variant="outline" onClick={() => backfillMut.mutate({ data: { mode: mode === "all" ? undefined : mode } })} disabled={backfillMut.isPending}>
             <Database className="w-4 h-4 mr-2" />
             Backfill from history
           </Button>
           <Button size="sm" variant="outline" onClick={() => {
-            if (confirm(`Wipe all ${mode} learning memory? The agent will start learning from scratch.`)) resetMut.mutate();
+            if (confirm(`Wipe all ${mode} learning memory? The agent will start learning from scratch.`)) resetMut.mutate({ data: { mode: mode === "all" ? undefined : mode } });
           }}>
             <Trash2 className="w-4 h-4 mr-2" />
             Reset memory
@@ -325,11 +238,11 @@ export default function Learning() {
                 )}
                 <div className="flex flex-wrap gap-2 pt-2">
                   <Button size="sm" variant="outline" disabled={runAutoCfgMut.isPending || !autoCfg.enabled}
-                    onClick={() => runAutoCfgMut.mutate()} data-testid="button-run-auto-config">
+                    onClick={() => runAutoCfgMut.mutate({ data: {} })} data-testid="button-run-auto-config">
                     <RefreshCw className="w-3.5 h-3.5 mr-1.5" /> Run cycle
                   </Button>
                   <Button size="sm" variant="ghost" disabled={clearOverridesMut.isPending || (autoCfg.userOverrides?.length ?? 0) === 0}
-                    onClick={() => { if (confirm("Clear user overrides? Auto-config will resume tuning these parameters.")) clearOverridesMut.mutate(); }}
+                    onClick={() => { if (confirm("Clear user overrides? Auto-config will resume tuning these parameters.")) clearOverridesMut.mutate({ data: {} }); }}
                     data-testid="button-clear-overrides">
                     <Undo2 className="w-3.5 h-3.5 mr-1.5" /> Clear overrides
                   </Button>
@@ -347,7 +260,7 @@ export default function Learning() {
                 <CardDescription className="text-xs">Logistic-regression gate · {pwinMode} mode</CardDescription>
               </div>
               <Button size="sm" variant="outline" disabled={retrainPwinMut.isPending}
-                onClick={() => retrainPwinMut.mutate()} data-testid="button-retrain-pwin">
+                onClick={() => retrainPwinMut.mutate({ data: { mode: pwinMode } })} data-testid="button-retrain-pwin">
                 <RefreshCw className={`w-3.5 h-3.5 mr-1.5 ${retrainPwinMut.isPending ? "animate-spin" : ""}`} /> Retrain
               </Button>
             </div>
@@ -380,7 +293,7 @@ export default function Learning() {
                     value={[pwinThresholdValue * 100]}
                     min={0} max={90} step={1}
                     onValueChange={([v]) => setPwinThresholdDraft(v / 100)}
-                    onValueCommit={([v]) => setPwinThresholdMut.mutate(v / 100)}
+                    onValueCommit={([v]) => setPwinThresholdMut.mutate({ data: { mode: pwinMode, threshold: v / 100 } })}
                     data-testid="slider-pwin-threshold"
                   />
                   <p className="text-[11px] text-muted-foreground">
@@ -400,7 +313,7 @@ export default function Learning() {
                 <CardDescription className="text-xs">Markov chain · {pwinMode} mode</CardDescription>
               </div>
               <Button size="sm" variant="outline" disabled={rebuildRegimeMut.isPending}
-                onClick={() => rebuildRegimeMut.mutate()} data-testid="button-rebuild-regime">
+                onClick={() => rebuildRegimeMut.mutate({ data: { mode: pwinMode } })} data-testid="button-rebuild-regime">
                 <RefreshCw className={`w-3.5 h-3.5 mr-1.5 ${rebuildRegimeMut.isPending ? "animate-spin" : ""}`} /> Rebuild
               </Button>
             </div>
@@ -498,7 +411,7 @@ export default function Learning() {
                         <TableCell className="text-right">
                           {c.status === "applied" && c.source === "auto" && (
                             <Button size="sm" variant="ghost" disabled={revertMut.isPending}
-                              onClick={() => { if (confirm("Revert this change?")) revertMut.mutate(c.id); }}
+                              onClick={() => { if (confirm("Revert this change?")) revertMut.mutate({ id: c.id }); }}
                               data-testid={`button-revert-${c.id}`}>
                               <Undo2 className="w-3.5 h-3.5 mr-1" /> Revert
                             </Button>
@@ -567,16 +480,16 @@ export default function Learning() {
                           <span className="text-red-400">{b.sl.toFixed(2)}%</span>
                         </TableCell>
                         <TableCell className="text-right tabular-nums text-muted-foreground">
-                          {b.candidateTp === null ? "—" : `${b.candidateTp.toFixed(2)}% / ${b.candidateSl?.toFixed(2)}%`}
+                          {b.candidateTp == null ? "—" : `${b.candidateTp.toFixed(2)}% / ${b.candidateSl?.toFixed(2)}%`}
                         </TableCell>
                         <TableCell className="text-right tabular-nums text-xs">
-                          {b.deltaTpPct === null ? "—" : (
+                          {b.deltaTpPct == null ? "—" : (
                             <span className={b.deltaTpPct >= 0 ? "text-emerald-400" : "text-red-400"}>
                               TP {b.deltaTpPct >= 0 ? "+" : ""}{(b.deltaTpPct * 100).toFixed(1)}%
                             </span>
                           )}
                           {" "}
-                          {b.deltaSlPct === null ? "" : (
+                          {b.deltaSlPct == null ? "" : (
                             <span className={b.deltaSlPct <= 0 ? "text-emerald-400" : "text-red-400"}>
                               SL {b.deltaSlPct >= 0 ? "+" : ""}{(b.deltaSlPct * 100).toFixed(1)}%
                             </span>
@@ -584,9 +497,9 @@ export default function Learning() {
                         </TableCell>
                         <TableCell className="text-right tabular-nums text-xs">
                           <span className={(b.holdoutExpectancy ?? 0) >= (b.holdoutBaseline ?? 0) ? "text-emerald-400" : "text-red-400"}>
-                            {exp(b.holdoutExpectancy)}
+                            {exp(b.holdoutExpectancy ?? null)}
                           </span>
-                          <span className="text-muted-foreground"> vs {exp(b.holdoutBaseline)}</span>
+                          <span className="text-muted-foreground"> vs {exp(b.holdoutBaseline ?? null)}</span>
                         </TableCell>
                         <TableCell className="text-right tabular-nums">{pct(b.confidence)}</TableCell>
                         <TableCell>
@@ -722,8 +635,8 @@ export default function Learning() {
                     <TableRow><TableCell colSpan={4} className="text-center text-muted-foreground">No data yet</TableCell></TableRow>
                   )}
                   {(stats?.byRegime ?? []).map(r => (
-                    <TableRow key={r.regime}>
-                      <TableCell><Badge variant="outline" className={REGIME_COLORS[r.regime] ?? ""}>{r.regime}</Badge></TableCell>
+                    <TableRow key={r.regime ?? "unknown"}>
+                      <TableCell><Badge variant="outline" className={REGIME_COLORS[r.regime ?? "unknown"] ?? ""}>{r.regime}</Badge></TableCell>
                       <TableCell className="text-right font-mono text-xs">{r.wins}/{r.losses}</TableCell>
                       <TableCell className={`text-right font-mono text-xs ${winRateColor(r.winRate)}`}>{(r.winRate * 100).toFixed(1)}%</TableCell>
                       <TableCell className={`text-right font-mono text-xs ${r.pnl >= 0 ? "text-emerald-400" : "text-red-400"}`}>${r.pnl.toFixed(2)}</TableCell>
@@ -768,13 +681,13 @@ export default function Learning() {
                       <TableCell className="text-right font-mono text-xs">{s.samples}</TableCell>
                       <TableCell className="text-right font-mono text-xs">{s.wins}/{s.losses}</TableCell>
                       <TableCell className={`text-right font-mono text-xs font-semibold ${winRateColor(s.winRate)}`}>{(s.winRate * 100).toFixed(1)}%</TableCell>
-                      <TableCell className={`text-right font-mono text-xs ${s.avgPnl >= 0 ? "text-emerald-400" : "text-red-400"}`}>${s.avgPnl.toFixed(2)}</TableCell>
+                      <TableCell className={`text-right font-mono text-xs ${(s.avgPnl ?? 0) >= 0 ? "text-emerald-400" : "text-red-400"}`}>${(s.avgPnl ?? 0).toFixed(2)}</TableCell>
                       <TableCell className={`text-right font-mono text-xs font-semibold ${s.pnl >= 0 ? "text-emerald-400" : "text-red-400"}`}>${s.pnl.toFixed(2)}</TableCell>
                       <TableCell>
                         {s.bestStrategy ? (
                           <div className="flex items-center gap-2">
                             <Badge variant="outline" className="font-mono text-xs">{s.bestStrategy}</Badge>
-                            <span className={`font-mono text-xs ${winRateColor(s.bestStrategyWinRate)}`}>{(s.bestStrategyWinRate * 100).toFixed(0)}%</span>
+                            <span className={`font-mono text-xs ${winRateColor(s.bestStrategyWinRate ?? 0)}`}>{((s.bestStrategyWinRate ?? 0) * 100).toFixed(0)}%</span>
                           </div>
                         ) : <span className="text-muted-foreground text-xs">—</span>}
                       </TableCell>

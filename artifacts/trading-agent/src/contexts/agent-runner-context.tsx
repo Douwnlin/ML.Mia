@@ -6,6 +6,9 @@ import {
   useGetAgentConfig,
   getTradeHistory,
   getSimulatorTrades,
+  getLearningChanges,
+  stopLiveAgent,
+  stopSimulatorAgent,
   getGetPortfolioOverviewQueryKey,
   getGetPositionsQueryKey,
   getGetTradeHistoryQueryKey,
@@ -179,13 +182,10 @@ export function AgentRunnerProvider({ children }: { children: ReactNode }) {
   fireLiveRef.current = fireLive;
   firePaperRef.current = firePaper;
 
-  const API_BASE = `${import.meta.env.BASE_URL}api`;
-
   const triggerGracefulStop = useCallback(
     async (mode: Mode) => {
       try {
-        const path = mode === "live" ? "trading/stop" : "simulator/stop";
-        await fetch(`${API_BASE}/${path}`, { method: "POST" });
+        await (mode === "live" ? stopLiveAgent() : stopSimulatorAgent());
         pushActivity({
           mode,
           title: `${mode === "live" ? "Live" : "Paper"} Agent stopping — closing positions`,
@@ -201,7 +201,7 @@ export function AgentRunnerProvider({ children }: { children: ReactNode }) {
         });
       }
     },
-    [API_BASE, pushActivity],
+    [pushActivity],
   );
 
   const toggleLive = useCallback(() => {
@@ -332,14 +332,15 @@ export function AgentRunnerProvider({ children }: { children: ReactNode }) {
   const swapPollInit = useRef(false);
   useEffect(() => {
     let cancelled = false;
-    const url = `${import.meta.env.BASE_URL}api/learning/changes?limit=50`;
     async function checkSwaps() {
       try {
-        const r = await fetch(url);
-        if (!r.ok) return;
-        const data: { changes?: Array<{ id: number; paramKey: string; metadata?: { mode?: string; dropped?: string[]; added?: string[] } }> } = await r.json();
+        const data = await getLearningChanges({ limit: 50 });
         if (cancelled) return;
-        const swaps = (data.changes ?? []).filter((c) => c.paramKey?.startsWith("auto-swap:"));
+        const swaps = (data.changes ?? []).filter((c) => c.paramKey?.startsWith("auto-swap:")) as Array<{
+          id: number;
+          paramKey: string;
+          metadata?: { mode?: string; dropped?: string[]; added?: string[] };
+        }>;
         if (swaps.length === 0) return;
         // changes endpoint returns newest-first
         const newestLive = swaps.find((s) => s.metadata?.mode === "live")?.id ?? null;

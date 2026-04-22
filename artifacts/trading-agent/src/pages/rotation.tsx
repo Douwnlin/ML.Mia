@@ -1,5 +1,15 @@
 import { useState, useEffect } from "react";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
+import {
+  useGetRotationSnapshot,
+  useRefreshRotationSnapshot,
+  useResetRotationDisabled,
+  useGetAgentConfig,
+  useUpdateAgentConfig,
+  getGetRotationSnapshotQueryKey,
+  getGetAgentConfigQueryKey,
+  type AgentConfig,
+} from "@workspace/api-client-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -12,51 +22,18 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Shuffle, RefreshCw, CheckCircle2, XCircle, Sparkles, RotateCcw } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 
-const API_BASE = `${import.meta.env.BASE_URL}api`;
-
 type Mode = "paper" | "live";
-
-interface RotationStat {
-  symbol: string;
-  trades: number;
-  wins: number;
-  winRate: number;
-  meanPnl: number;
-  sumPnl: number;
-  lossStreak: number;
-  drawdownPct: number;
-  rawScore: number;
-  score: number;
-  active: boolean;
-  exploration: boolean;
-}
-interface RotationDisabled { symbol: string; until: number; reason: string }
-interface RotationSnapshot {
-  mode: string;
-  enabled: boolean;
-  generatedAt: number;
-  active: string[];
-  exploration: string | null;
-  disabled: RotationDisabled[];
-  stats: RotationStat[];
-}
-interface RotationConfig {
-  assetRotationEnabled: boolean;
-  assetRotationMaxActive: number;
-  assetRotationCoreSlots: number;
-  assetRotationIntervalSec: number;
-  assetRotationDisableCooldownSec: number;
-  assetRotationLossStreak: number;
-  assetRotationDrawdownPct: number;
-  assetRotationStickyBonus: number;
-  assetRotationLookbackTrades: number;
-}
-
-async function fetchJson<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${API_BASE}${path}`, init);
-  if (!res.ok) throw new Error(await res.text());
-  return res.json() as Promise<T>;
-}
+type RotationConfig = Pick<AgentConfig,
+  | "assetRotationEnabled"
+  | "assetRotationMaxActive"
+  | "assetRotationCoreSlots"
+  | "assetRotationIntervalSec"
+  | "assetRotationDisableCooldownSec"
+  | "assetRotationLossStreak"
+  | "assetRotationDrawdownPct"
+  | "assetRotationStickyBonus"
+  | "assetRotationLookbackTrades"
+>;
 
 function fmtPct(n: number, d = 1) { return `${(n * 100).toFixed(d)}%`; }
 function fmtAbsPct(n: number, d = 1) { return `${n.toFixed(d)}%`; }
@@ -85,62 +62,48 @@ export default function Rotation() {
   const queryClient = useQueryClient();
   const { toast } = useToast();
 
-  const { data: snap, isLoading } = useQuery<{ snapshot: RotationSnapshot }>({
-    queryKey: ["rotation-snapshot", mode],
-    queryFn: () => fetchJson<{ snapshot: RotationSnapshot }>(`/asset-rotation/snapshot?mode=${mode}`),
-    refetchInterval: 5000,
-  });
+  const { data: snap, isLoading } = useGetRotationSnapshot(
+    { mode },
+    { query: { refetchInterval: 5000 } },
+  );
 
-  const { data: cfg } = useQuery<RotationConfig>({
-    queryKey: ["trading-config"],
-    queryFn: () => fetchJson<RotationConfig>(`/trading/config`),
-    refetchInterval: 10000,
-  });
+  const { data: cfg } = useGetAgentConfig({ query: { refetchInterval: 10000 } });
 
   const [edits, setEdits] = useState<Partial<RotationConfig>>({});
   const merged: RotationConfig | undefined = cfg ? { ...cfg, ...edits } : undefined;
 
-  const refreshMut = useMutation({
-    mutationFn: () => fetchJson(`/asset-rotation/refresh`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ mode }),
-    }),
-    onSuccess: () => {
-      toast({ title: "Rotation refreshed", description: `${mode} snapshot recomputed from latest trades` });
-      queryClient.invalidateQueries({ queryKey: ["rotation-snapshot", mode] });
+  const refreshMut = useRefreshRotationSnapshot({
+    mutation: {
+      onSuccess: () => {
+        toast({ title: "Rotation refreshed", description: `${mode} snapshot recomputed from latest trades` });
+        queryClient.invalidateQueries({ queryKey: getGetRotationSnapshotQueryKey({ mode }) });
+      },
     },
   });
 
-  const resetMut = useMutation({
-    mutationFn: () => fetchJson<{ cleared: string[] }>(`/asset-rotation/reset-disabled`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ mode }),
-    }),
-    onSuccess: (data) => {
-      const n = data?.cleared?.length ?? 0;
-      toast({
-        title: n > 0 ? `Cleared ${n} cooldown${n === 1 ? "" : "s"}` : "Nothing to clear",
-        description: n > 0
-          ? `Re-enabled: ${data.cleared.join(", ")}. Symbols still tripping the rules will re-disable on next sweep.`
-          : `No symbols were on cooldown in ${mode} mode.`,
-      });
-      queryClient.invalidateQueries({ queryKey: ["rotation-snapshot", mode] });
+  const resetMut = useResetRotationDisabled({
+    mutation: {
+      onSuccess: (data) => {
+        const n = data?.cleared?.length ?? 0;
+        toast({
+          title: n > 0 ? `Cleared ${n} cooldown${n === 1 ? "" : "s"}` : "Nothing to clear",
+          description: n > 0
+            ? `Re-enabled: ${data.cleared.join(", ")}. Symbols still tripping the rules will re-disable on next sweep.`
+            : `No symbols were on cooldown in ${mode} mode.`,
+        });
+        queryClient.invalidateQueries({ queryKey: getGetRotationSnapshotQueryKey({ mode }) });
+      },
     },
   });
 
-  const saveMut = useMutation({
-    mutationFn: (body: Partial<RotationConfig>) => fetchJson(`/trading/config`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    }),
-    onSuccess: () => {
-      toast({ title: "Rotation settings saved" });
-      setEdits({});
-      queryClient.invalidateQueries({ queryKey: ["trading-config"] });
-      queryClient.invalidateQueries({ queryKey: ["rotation-snapshot", mode] });
+  const saveMut = useUpdateAgentConfig({
+    mutation: {
+      onSuccess: () => {
+        toast({ title: "Rotation settings saved" });
+        setEdits({});
+        queryClient.invalidateQueries({ queryKey: getGetAgentConfigQueryKey() });
+        queryClient.invalidateQueries({ queryKey: getGetRotationSnapshotQueryKey({ mode }) });
+      },
     },
   });
 
@@ -167,7 +130,7 @@ export default function Rotation() {
               <TabsTrigger value="live">Live</TabsTrigger>
             </TabsList>
           </Tabs>
-          <Button size="sm" variant="outline" onClick={() => refreshMut.mutate()} disabled={refreshMut.isPending}>
+          <Button size="sm" variant="outline" onClick={() => refreshMut.mutate({ data: { mode } })} disabled={refreshMut.isPending}>
             <RefreshCw className="w-4 h-4 mr-2" />
             Refresh now
           </Button>
@@ -176,9 +139,9 @@ export default function Rotation() {
             variant="outline"
             onClick={() => {
               const n = snapshot?.disabled?.length ?? 0;
-              if (n === 0) { resetMut.mutate(); return; }
+              if (n === 0) { resetMut.mutate({ data: { mode } }); return; }
               if (confirm(`Re-enable all ${n} symbol(s) currently on cooldown in ${mode} mode?\n\nNote: Any that still trip the loss-streak / drawdown rules will be re-disabled on the next sweep.`)) {
-                resetMut.mutate();
+                resetMut.mutate({ data: { mode } });
               }
             }}
             disabled={resetMut.isPending}
@@ -360,7 +323,7 @@ export default function Rotation() {
               </div>
 
               <div className="flex items-center gap-2">
-                <Button onClick={() => saveMut.mutate(edits)} disabled={!dirty || saveMut.isPending} data-testid="button-save-rotation">
+                <Button onClick={() => saveMut.mutate({ data: edits })} disabled={!dirty || saveMut.isPending} data-testid="button-save-rotation">
                   {saveMut.isPending ? "Saving…" : "Save settings"}
                 </Button>
                 <Button variant="ghost" onClick={() => setEdits({})} disabled={!dirty}>Reset changes</Button>

@@ -670,6 +670,14 @@ export const GetSecuredEarningsResponse = zod.object({
 /**
  * @summary Get portfolio performance over time
  */
+export const getPerformanceHistoryQueryModeDefault = `live`;
+
+export const GetPerformanceHistoryQueryParams = zod.object({
+  mode: zod
+    .enum(["live", "paper"])
+    .default(getPerformanceHistoryQueryModeDefault),
+});
+
 export const GetPerformanceHistoryResponseItem = zod.object({
   date: zod.string(),
   portfolioValue: zod.number(),
@@ -764,6 +772,22 @@ export const UpdateSelectedSymbolsResponse = zod.object({
 /**
  * @summary Let the agent auto-pick the top 5 best-performing symbols
  */
+export const autoSelectSymbolsBodyModeDefault = `auto`;
+export const autoSelectSymbolsBodyTargetDefault = `both`;
+
+export const AutoSelectSymbolsBody = zod.object({
+  mode: zod
+    .enum(["auto", "explorer", "performance", "rotation"])
+    .default(autoSelectSymbolsBodyModeDefault)
+    .describe(
+      'Picking strategy. \"auto\" lets the server choose based on how much it has learned.',
+    ),
+  target: zod
+    .enum(["live", "paper", "both"])
+    .default(autoSelectSymbolsBodyTargetDefault)
+    .describe("Which page's selection to write to."),
+});
+
 export const AutoSelectSymbolsResponse = zod.object({
   selected: zod.array(zod.string()),
   max: zod.number(),
@@ -775,8 +799,21 @@ export const AutoSelectSymbolsResponse = zod.object({
       confidence: zod.number(),
       signal: zod.enum(["BUY", "SELL", "HOLD"]),
       score: zod.number(),
+      roiPct: zod.number().nullish(),
+      winRate: zod.number().nullish(),
+      samples: zod.number().nullish(),
+      volatility: zod.number().nullish(),
     }),
   ),
+  mode: zod
+    .enum(["explorer", "performance", "rotation"])
+    .optional()
+    .describe("Effective picking strategy chosen."),
+  requestedMode: zod
+    .enum(["auto", "explorer", "performance", "rotation"])
+    .optional(),
+  target: zod.enum(["live", "paper", "both"]).optional(),
+  closing: zod.record(zod.string(), zod.unknown()).nullish(),
 });
 
 /**
@@ -1013,3 +1050,611 @@ export const SendFundsResponse = zod.object({
   transactionId: zod.string().nullish(),
   requiresCoinbase: zod.boolean().nullish(),
 });
+
+/**
+ * @summary Begin graceful shutdown of the live agent (closes all open live positions)
+ */
+export const StopLiveAgentResponse = zod.object({
+  started: zod.boolean(),
+  alreadyRunning: zod.boolean(),
+  state: zod.object({
+    inProgress: zod.boolean(),
+    startedAt: zod.number().nullable(),
+    phase: zod.enum([
+      "idle",
+      "waiting-tp",
+      "exit-window",
+      "force-close",
+      "complete",
+    ]),
+    phaseEndsAt: zod.number().nullable(),
+    symbolsRemaining: zod.number(),
+    targetSymbols: zod.array(zod.string()),
+    closedSymbols: zod.array(zod.string()),
+    scope: zod.enum(["all", "subset"]),
+  }),
+});
+
+/**
+ * @summary Begin graceful shutdown of the paper agent (closes all open paper positions)
+ */
+export const StopSimulatorAgentResponse = zod.object({
+  started: zod.boolean(),
+  alreadyRunning: zod.boolean(),
+  state: zod.object({
+    inProgress: zod.boolean(),
+    startedAt: zod.number().nullable(),
+    phase: zod.enum([
+      "idle",
+      "waiting-tp",
+      "exit-window",
+      "force-close",
+      "complete",
+    ]),
+    phaseEndsAt: zod.number().nullable(),
+    symbolsRemaining: zod.number(),
+    targetSymbols: zod.array(zod.string()),
+    closedSymbols: zod.array(zod.string()),
+    scope: zod.enum(["all", "subset"]),
+  }),
+});
+
+/**
+ * @summary Get the current graceful-shutdown status for both modes
+ */
+export const GetShutdownStatusResponse = zod.object({
+  live: zod.object({
+    inProgress: zod.boolean(),
+    startedAt: zod.number().nullable(),
+    phase: zod.enum([
+      "idle",
+      "waiting-tp",
+      "exit-window",
+      "force-close",
+      "complete",
+    ]),
+    phaseEndsAt: zod.number().nullable(),
+    symbolsRemaining: zod.number(),
+    targetSymbols: zod.array(zod.string()),
+    closedSymbols: zod.array(zod.string()),
+    scope: zod.enum(["all", "subset"]),
+  }),
+  paper: zod.object({
+    inProgress: zod.boolean(),
+    startedAt: zod.number().nullable(),
+    phase: zod.enum([
+      "idle",
+      "waiting-tp",
+      "exit-window",
+      "force-close",
+      "complete",
+    ]),
+    phaseEndsAt: zod.number().nullable(),
+    symbolsRemaining: zod.number(),
+    targetSymbols: zod.array(zod.string()),
+    closedSymbols: zod.array(zod.string()),
+    scope: zod.enum(["all", "subset"]),
+  }),
+});
+
+/**
+ * @summary Get the current asset-rotation snapshot for a mode
+ */
+export const getRotationSnapshotQueryModeDefault = `paper`;
+
+export const GetRotationSnapshotQueryParams = zod.object({
+  mode: zod
+    .enum(["live", "paper"])
+    .default(getRotationSnapshotQueryModeDefault),
+});
+
+export const GetRotationSnapshotResponse = zod.object({
+  snapshot: zod.object({
+    mode: zod.string(),
+    enabled: zod.boolean(),
+    generatedAt: zod.number(),
+    active: zod.array(zod.string()),
+    exploration: zod.string().nullish(),
+    disabled: zod.array(
+      zod.object({
+        symbol: zod.string(),
+        until: zod.number(),
+        reason: zod.string(),
+      }),
+    ),
+    stats: zod.array(
+      zod.object({
+        symbol: zod.string(),
+        trades: zod.number(),
+        wins: zod.number(),
+        winRate: zod.number(),
+        meanPnl: zod.number(),
+        sumPnl: zod.number(),
+        lossStreak: zod.number(),
+        drawdownPct: zod.number(),
+        rawScore: zod.number(),
+        score: zod.number(),
+        active: zod.boolean(),
+        exploration: zod.boolean(),
+      }),
+    ),
+  }),
+  cached: zod.boolean().optional(),
+});
+
+/**
+ * @summary Force-recompute the rotation snapshot for a mode
+ */
+export const RefreshRotationSnapshotBody = zod.object({
+  mode: zod.enum(["live", "paper"]).optional(),
+});
+
+export const RefreshRotationSnapshotResponse = zod.object({
+  snapshot: zod.object({
+    mode: zod.string(),
+    enabled: zod.boolean(),
+    generatedAt: zod.number(),
+    active: zod.array(zod.string()),
+    exploration: zod.string().nullish(),
+    disabled: zod.array(
+      zod.object({
+        symbol: zod.string(),
+        until: zod.number(),
+        reason: zod.string(),
+      }),
+    ),
+    stats: zod.array(
+      zod.object({
+        symbol: zod.string(),
+        trades: zod.number(),
+        wins: zod.number(),
+        winRate: zod.number(),
+        meanPnl: zod.number(),
+        sumPnl: zod.number(),
+        lossStreak: zod.number(),
+        drawdownPct: zod.number(),
+        rawScore: zod.number(),
+        score: zod.number(),
+        active: zod.boolean(),
+        exploration: zod.boolean(),
+      }),
+    ),
+  }),
+  cached: zod.boolean().optional(),
+});
+
+/**
+ * @summary Clear the cooldown-disabled list for a mode
+ */
+export const ResetRotationDisabledBody = zod.object({
+  mode: zod.enum(["live", "paper"]).optional(),
+});
+
+export const ResetRotationDisabledResponse = zod.object({
+  cleared: zod.array(zod.string()),
+  snapshot: zod
+    .object({
+      mode: zod.string(),
+      enabled: zod.boolean(),
+      generatedAt: zod.number(),
+      active: zod.array(zod.string()),
+      exploration: zod.string().nullish(),
+      disabled: zod.array(
+        zod.object({
+          symbol: zod.string(),
+          until: zod.number(),
+          reason: zod.string(),
+        }),
+      ),
+      stats: zod.array(
+        zod.object({
+          symbol: zod.string(),
+          trades: zod.number(),
+          wins: zod.number(),
+          winRate: zod.number(),
+          meanPnl: zod.number(),
+          sumPnl: zod.number(),
+          lossStreak: zod.number(),
+          drawdownPct: zod.number(),
+          rawScore: zod.number(),
+          score: zod.number(),
+          active: zod.boolean(),
+          exploration: zod.boolean(),
+        }),
+      ),
+    })
+    .optional(),
+});
+
+/**
+ * @summary Get auto-config status, performance baseline and recent history
+ */
+export const getAutoConfigQueryLimitDefault = 30;
+
+export const GetAutoConfigQueryParams = zod.object({
+  limit: zod.coerce.number().default(getAutoConfigQueryLimitDefault),
+});
+
+export const GetAutoConfigResponse = zod.object({
+  enabled: zod.boolean(),
+  aggressiveness: zod.number(),
+  lastRunAt: zod.string().nullable(),
+  userOverrides: zod.array(
+    zod.object({
+      key: zod.string(),
+      valueJson: zod.unknown(),
+      setBy: zod.string(),
+      createdAt: zod.string(),
+    }),
+  ),
+  currentValues: zod.record(zod.string(), zod.number()),
+  performance: zod.object({
+    paper: zod
+      .object({
+        sampleCount: zod.number(),
+        winRate: zod.number(),
+        expectancy: zod.number(),
+        avgPnlPct: zod.number(),
+      })
+      .nullish(),
+    live: zod
+      .object({
+        sampleCount: zod.number(),
+        winRate: zod.number(),
+        expectancy: zod.number(),
+        avgPnlPct: zod.number(),
+      })
+      .nullish(),
+  }),
+  history: zod
+    .array(
+      zod.object({
+        id: zod.number(),
+        createdAt: zod.string(),
+        paramKey: zod.string(),
+        oldValue: zod.unknown().optional(),
+        newValue: zod.unknown().optional(),
+        reason: zod.string(),
+        status: zod.string(),
+      }),
+    )
+    .optional(),
+  status: zod.record(zod.string(), zod.unknown()).optional(),
+});
+
+/**
+ * @summary Manually trigger an auto-config tuning cycle
+ */
+export const RunAutoConfigBody = zod.object({
+  mode: zod.enum(["live", "paper"]).optional(),
+});
+
+export const RunAutoConfigResponse = zod.record(zod.string(), zod.unknown());
+
+/**
+ * @summary Release auto-config user overrides back to AI control
+ */
+export const ClearAutoConfigOverridesBody = zod.object({
+  fields: zod.array(zod.string()).optional(),
+});
+
+export const ClearAutoConfigOverridesResponse = zod.object({
+  cleared: zod.array(zod.string()),
+});
+
+/**
+ * @summary Aggregate self-learning stats by strategy / regime / symbol
+ */
+export const getLearningStatsQueryModeDefault = `paper`;
+
+export const GetLearningStatsQueryParams = zod.object({
+  mode: zod
+    .enum(["all", "paper", "live"])
+    .default(getLearningStatsQueryModeDefault),
+});
+
+export const GetLearningStatsResponse = zod.object({
+  mode: zod.string(),
+  totalWins: zod.number(),
+  totalLosses: zod.number(),
+  totalSamples: zod.number(),
+  totalPnl: zod.number(),
+  winRate: zod.number(),
+  memoryEntries: zod.number(),
+  byStrategy: zod.array(
+    zod.object({
+      strategy: zod.string().optional(),
+      regime: zod.string().optional(),
+      symbol: zod.string().optional(),
+      wins: zod.number(),
+      losses: zod.number(),
+      samples: zod.number(),
+      pnl: zod.number(),
+      winRate: zod.number(),
+      avgPnl: zod.number().nullish(),
+      bestStrategy: zod.string().nullish(),
+      bestStrategyWinRate: zod.number().nullish(),
+    }),
+  ),
+  byRegime: zod.array(
+    zod.object({
+      strategy: zod.string().optional(),
+      regime: zod.string().optional(),
+      symbol: zod.string().optional(),
+      wins: zod.number(),
+      losses: zod.number(),
+      samples: zod.number(),
+      pnl: zod.number(),
+      winRate: zod.number(),
+      avgPnl: zod.number().nullish(),
+      bestStrategy: zod.string().nullish(),
+      bestStrategyWinRate: zod.number().nullish(),
+    }),
+  ),
+  bySymbol: zod.array(
+    zod.object({
+      strategy: zod.string().optional(),
+      regime: zod.string().optional(),
+      symbol: zod.string().optional(),
+      wins: zod.number(),
+      losses: zod.number(),
+      samples: zod.number(),
+      pnl: zod.number(),
+      winRate: zod.number(),
+      avgPnl: zod.number().nullish(),
+      bestStrategy: zod.string().nullish(),
+      bestStrategyWinRate: zod.number().nullish(),
+    }),
+  ),
+});
+
+/**
+ * @summary List learned strategy/symbol/regime memory entries for a mode
+ */
+export const getLearningMemoryQueryModeDefault = `paper`;
+
+export const GetLearningMemoryQueryParams = zod.object({
+  mode: zod
+    .enum(["all", "paper", "live"])
+    .default(getLearningMemoryQueryModeDefault),
+});
+
+export const GetLearningMemoryResponse = zod.object({
+  mode: zod.string(),
+  entries: zod.array(
+    zod.object({
+      strategy: zod.string(),
+      symbol: zod.string(),
+      regime: zod.string(),
+      mode: zod.string(),
+      wins: zod.number(),
+      losses: zod.number(),
+      sampleCount: zod.number(),
+      totalPnl: zod.number(),
+      totalPnlPct: zod.number(),
+      winRate: zod.number(),
+      avgPnlPct: zod.number(),
+      expectancy: zod.number(),
+    }),
+  ),
+});
+
+/**
+ * @summary Recent trade lessons captured by the self-learning engine
+ */
+export const getLearningLessonsQueryModeDefault = `all`;
+export const getLearningLessonsQueryLimitDefault = 50;
+
+export const GetLearningLessonsQueryParams = zod.object({
+  mode: zod
+    .enum(["all", "paper", "live"])
+    .default(getLearningLessonsQueryModeDefault),
+  limit: zod.coerce.number().default(getLearningLessonsQueryLimitDefault),
+});
+
+export const GetLearningLessonsResponse = zod.object({
+  mode: zod.string(),
+  lessons: zod.array(
+    zod.object({
+      id: zod.number(),
+      symbol: zod.string(),
+      strategy: zod.string(),
+      regime: zod.string(),
+      mode: zod.string(),
+      outcome: zod.string(),
+      entryPrice: zod.number(),
+      exitPrice: zod.number(),
+      pnl: zod.number(),
+      pnlPct: zod.number(),
+      holdSeconds: zod.number(),
+      lesson: zod.string(),
+      createdAt: zod.string(),
+    }),
+  ),
+});
+
+/**
+ * @summary Seed strategy memory from existing closed trades
+ */
+export const BackfillLearningBody = zod.object({
+  mode: zod.enum(["live", "paper"]).optional(),
+});
+
+export const BackfillLearningResponse = zod.object({
+  mode: zod.string(),
+  importedFromTrades: zod.number(),
+});
+
+/**
+ * @summary Wipe strategy memory and lessons (per mode or all)
+ */
+export const ResetLearningBody = zod.object({
+  mode: zod.enum(["live", "paper"]).optional(),
+});
+
+export const ResetLearningResponse = zod.record(zod.string(), zod.unknown());
+
+/**
+ * @summary Audit log of automatic parameter changes (and reverts)
+ */
+export const getLearningChangesQueryLimitDefault = 100;
+
+export const GetLearningChangesQueryParams = zod.object({
+  limit: zod.coerce.number().default(getLearningChangesQueryLimitDefault),
+  scope: zod.coerce.string().optional(),
+});
+
+export const GetLearningChangesResponse = zod.object({
+  changes: zod.array(
+    zod.object({
+      id: zod.number(),
+      scope: zod.string(),
+      paramKey: zod.string(),
+      oldValue: zod.unknown().optional(),
+      newValue: zod.unknown().optional(),
+      reason: zod.string(),
+      source: zod.string(),
+      status: zod.string(),
+      metadata: zod.record(zod.string(), zod.unknown()).nullish(),
+      createdAt: zod.string(),
+      revertedAt: zod.string().nullable(),
+    }),
+  ),
+});
+
+/**
+ * @summary Revert a single auto-applied parameter change
+ */
+export const RevertLearningChangeParams = zod.object({
+  id: zod.coerce.number(),
+});
+
+export const RevertLearningChangeResponse = zod.record(
+  zod.string(),
+  zod.unknown(),
+);
+
+/**
+ * @summary Per-bucket learned TP/SL with sample stats
+ */
+export const GetLearningExitStatsResponse = zod.object({
+  buckets: zod.array(
+    zod.object({
+      key: zod.string(),
+      grade: zod.string(),
+      regime: zod.string(),
+      count: zod.number(),
+      tp: zod.number(),
+      sl: zod.number(),
+      source: zod.enum(["learned", "fallback"]),
+      candidateTp: zod.number().nullish(),
+      candidateSl: zod.number().nullish(),
+      candidateExpectancy: zod.number().nullish(),
+      holdoutExpectancy: zod.number().nullish(),
+      holdoutBaseline: zod.number().nullish(),
+      previousTp: zod.number().nullish(),
+      previousSl: zod.number().nullish(),
+      deltaTpPct: zod.number().nullish(),
+      deltaSlPct: zod.number().nullish(),
+      reverted: zod.boolean(),
+      confidence: zod.number(),
+      winRate: zod.number(),
+      expectancy: zod.number(),
+      avgMfe: zod.number(),
+      avgMae: zod.number(),
+    }),
+  ),
+  minSamplesForLearned: zod.number(),
+  note: zod.string().optional(),
+});
+
+/**
+ * @summary Invalidate the exit-optimizer cache (force recompute on next call)
+ */
+export const RefreshLearningExitsResponse = zod.record(
+  zod.string(),
+  zod.unknown(),
+);
+
+/**
+ * @summary Get the current p(win) model summary and gate threshold
+ */
+export const getPwinModelQueryModeDefault = `paper`;
+
+export const GetPwinModelQueryParams = zod.object({
+  mode: zod.enum(["live", "paper"]).default(getPwinModelQueryModeDefault),
+});
+
+export const GetPwinModelResponse = zod.object({
+  mode: zod.string(),
+  minPwinThreshold: zod.number(),
+  model: zod.object({
+    exists: zod.boolean(),
+    accuracy: zod.number(),
+    brierScore: zod.number(),
+    sampleCount: zod.number(),
+    trainedAt: zod.string().nullable(),
+    weights: zod.record(zod.string(), zod.number()).optional(),
+    bias: zod.number().optional(),
+    featureNames: zod.array(zod.string()).optional(),
+  }),
+});
+
+/**
+ * @summary Retrain the p(win) model for a mode
+ */
+export const RetrainPwinModelBody = zod.object({
+  mode: zod.enum(["live", "paper"]).optional(),
+});
+
+export const RetrainPwinModelResponse = zod.record(zod.string(), zod.unknown());
+
+/**
+ * @summary Set the minimum p(win) gate threshold
+ */
+export const SetPwinThresholdBody = zod.object({
+  mode: zod.enum(["live", "paper"]),
+  threshold: zod.number().optional(),
+  value: zod.number().optional(),
+});
+
+export const SetPwinThresholdResponse = zod.record(zod.string(), zod.unknown());
+
+/**
+ * @summary Predict the next regime given the current one
+ */
+export const getRegimePredictionQueryModeDefault = `paper`;
+export const getRegimePredictionQueryCurrentDefault = `unknown`;
+
+export const GetRegimePredictionQueryParams = zod.object({
+  mode: zod
+    .enum(["live", "paper"])
+    .default(getRegimePredictionQueryModeDefault),
+  current: zod.coerce.string().default(getRegimePredictionQueryCurrentDefault),
+});
+
+export const GetRegimePredictionResponse = zod.object({
+  current: zod.string(),
+  predicted: zod.string(),
+  prob: zod.number(),
+  distribution: zod.array(
+    zod.object({
+      regime: zod.string(),
+      prob: zod.number(),
+      count: zod.number(),
+    }),
+  ),
+  totalTransitions: zod.number().nullish(),
+});
+
+/**
+ * @summary Rebuild the Markov regime-transition predictor
+ */
+export const RebuildRegimePredictorBody = zod.object({
+  mode: zod.enum(["live", "paper"]).optional(),
+});
+
+export const RebuildRegimePredictorResponse = zod.record(
+  zod.string(),
+  zod.unknown(),
+);

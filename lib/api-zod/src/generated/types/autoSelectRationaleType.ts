@@ -14,4 +14,8 @@ export interface AutoSelectRationaleType {
   confidence: number;
   signal: AutoSelectRationaleTypeSignal;
   score: number;
+  roiPct?: number | null;
+  winRate?: number | null;
+  samples?: number | null;
+  volatility?: number | null;
 }

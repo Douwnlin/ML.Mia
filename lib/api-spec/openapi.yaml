@@ -19,6 +19,12 @@ tags:
     description: Paper trading simulator
   - name: funds
     description: Fund operations
+  - name: learning
+    description: Self-learning engine, p(win) model, regime predictor, auto-config
+  - name: asset-rotation
+    description: Dynamic asset rotation engine
+  - name: shutdown
+    description: Graceful agent shutdown status
 paths:
   /healthz:
     get:
@@ -256,6 +262,14 @@ paths:
       operationId: getPerformanceHistory
       tags: [portfolio]
       summary: Get portfolio performance over time
+      parameters:
+        - name: mode
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [live, paper]
+            default: live
       responses:
         "200":
           description: Performance history
@@ -361,6 +375,12 @@ paths:
       operationId: autoSelectSymbols
       tags: [market]
       summary: Let the agent auto-pick the top 5 best-performing symbols
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AutoSelectBody"
       responses:
         "200":
           description: Auto-selected symbols with rationale
@@ -570,6 +590,444 @@ paths:
               schema:
                 $ref: "#/components/schemas/FundsOperationResult"
 
+  /trading/stop:
+    post:
+      operationId: stopLiveAgent
+      tags: [trading]
+      summary: Begin graceful shutdown of the live agent (closes all open live positions)
+      responses:
+        "200":
+          description: Shutdown started
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StopAgentResult"
+
+  /simulator/stop:
+    post:
+      operationId: stopSimulatorAgent
+      tags: [simulator]
+      summary: Begin graceful shutdown of the paper agent (closes all open paper positions)
+      responses:
+        "200":
+          description: Shutdown started
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StopAgentResult"
+
+  /shutdown/status:
+    get:
+      operationId: getShutdownStatus
+      tags: [shutdown]
+      summary: Get the current graceful-shutdown status for both modes
+      responses:
+        "200":
+          description: Shutdown status snapshot
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShutdownStatus"
+
+  /asset-rotation/snapshot:
+    get:
+      operationId: getRotationSnapshot
+      tags: [asset-rotation]
+      summary: Get the current asset-rotation snapshot for a mode
+      parameters:
+        - name: mode
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [live, paper]
+            default: paper
+      responses:
+        "200":
+          description: Rotation snapshot
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RotationSnapshotResponse"
+
+  /asset-rotation/refresh:
+    post:
+      operationId: refreshRotationSnapshot
+      tags: [asset-rotation]
+      summary: Force-recompute the rotation snapshot for a mode
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ModeBody"
+      responses:
+        "200":
+          description: Recomputed rotation snapshot
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RotationSnapshotResponse"
+
+  /asset-rotation/reset-disabled:
+    post:
+      operationId: resetRotationDisabled
+      tags: [asset-rotation]
+      summary: Clear the cooldown-disabled list for a mode
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ModeBody"
+      responses:
+        "200":
+          description: Cooldowns cleared
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RotationResetResponse"
+
+  /config/auto-config:
+    get:
+      operationId: getAutoConfig
+      tags: [learning]
+      summary: Get auto-config status, performance baseline and recent history
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 30
+      responses:
+        "200":
+          description: Auto-config status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AutoConfigStatus"
+
+  /config/auto-config/run:
+    post:
+      operationId: runAutoConfig
+      tags: [learning]
+      summary: Manually trigger an auto-config tuning cycle
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ModeBody"
+      responses:
+        "200":
+          description: Auto-config cycle result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JsonObject"
+
+  /config/auto-config/clear-overrides:
+    post:
+      operationId: clearAutoConfigOverrides
+      tags: [learning]
+      summary: Release auto-config user overrides back to AI control
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ClearOverridesBody"
+      responses:
+        "200":
+          description: Overrides cleared
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClearOverridesResult"
+
+  /learning/stats:
+    get:
+      operationId: getLearningStats
+      tags: [learning]
+      summary: Aggregate self-learning stats by strategy / regime / symbol
+      parameters:
+        - name: mode
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [all, paper, live]
+            default: paper
+      responses:
+        "200":
+          description: Learning stats
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LearningStats"
+
+  /learning/memory:
+    get:
+      operationId: getLearningMemory
+      tags: [learning]
+      summary: List learned strategy/symbol/regime memory entries for a mode
+      parameters:
+        - name: mode
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [all, paper, live]
+            default: paper
+      responses:
+        "200":
+          description: Memory entries
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LearningMemoryResponse"
+
+  /learning/lessons:
+    get:
+      operationId: getLearningLessons
+      tags: [learning]
+      summary: Recent trade lessons captured by the self-learning engine
+      parameters:
+        - name: mode
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [all, paper, live]
+            default: all
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 50
+      responses:
+        "200":
+          description: Lessons
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LearningLessonsResponse"
+
+  /learning/backfill:
+    post:
+      operationId: backfillLearning
+      tags: [learning]
+      summary: Seed strategy memory from existing closed trades
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ModeBody"
+      responses:
+        "200":
+          description: Backfill result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LearningBackfillResult"
+
+  /learning/reset:
+    post:
+      operationId: resetLearning
+      tags: [learning]
+      summary: Wipe strategy memory and lessons (per mode or all)
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ModeBody"
+      responses:
+        "200":
+          description: Reset result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JsonObject"
+
+  /learning/changes:
+    get:
+      operationId: getLearningChanges
+      tags: [learning]
+      summary: Audit log of automatic parameter changes (and reverts)
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 100
+        - name: scope
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Param-changes log
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LearningChangesResponse"
+
+  /learning/changes/{id}/revert:
+    post:
+      operationId: revertLearningChange
+      tags: [learning]
+      summary: Revert a single auto-applied parameter change
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Revert result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JsonObject"
+
+  /learning/exit-stats:
+    get:
+      operationId: getLearningExitStats
+      tags: [learning]
+      summary: Per-bucket learned TP/SL with sample stats
+      responses:
+        "200":
+          description: Exit stats
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LearningExitStatsResponse"
+
+  /learning/refresh:
+    post:
+      operationId: refreshLearningExits
+      tags: [learning]
+      summary: Invalidate the exit-optimizer cache (force recompute on next call)
+      responses:
+        "200":
+          description: Refresh result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JsonObject"
+
+  /learning/pwin-model:
+    get:
+      operationId: getPwinModel
+      tags: [learning]
+      summary: Get the current p(win) model summary and gate threshold
+      parameters:
+        - name: mode
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [live, paper]
+            default: paper
+      responses:
+        "200":
+          description: p(win) model summary
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PwinModelResponse"
+
+  /learning/pwin-model/retrain:
+    post:
+      operationId: retrainPwinModel
+      tags: [learning]
+      summary: Retrain the p(win) model for a mode
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ModeBody"
+      responses:
+        "200":
+          description: Retrain result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JsonObject"
+
+  /learning/pwin-model/threshold:
+    post:
+      operationId: setPwinThreshold
+      tags: [learning]
+      summary: Set the minimum p(win) gate threshold
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PwinThresholdBody"
+      responses:
+        "200":
+          description: Threshold update result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JsonObject"
+
+  /learning/regime-prediction:
+    get:
+      operationId: getRegimePrediction
+      tags: [learning]
+      summary: Predict the next regime given the current one
+      parameters:
+        - name: mode
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [live, paper]
+            default: paper
+        - name: current
+          in: query
+          required: false
+          schema:
+            type: string
+            default: unknown
+      responses:
+        "200":
+          description: Regime prediction
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RegimePredictionResponse"
+
+  /learning/regime-prediction/rebuild:
+    post:
+      operationId: rebuildRegimePredictor
+      tags: [learning]
+      summary: Rebuild the Markov regime-transition predictor
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ModeBody"
+      responses:
+        "200":
+          description: Rebuild result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JsonObject"
+
 components:
   schemas:
     HealthStatus:
@@ -682,7 +1140,25 @@ components:
         confidence: { type: number }
         signal: { type: string, enum: [BUY, SELL, HOLD] }
         score: { type: number }
+        roiPct: { type: number, nullable: true }
+        winRate: { type: number, nullable: true }
+        samples: { type: integer, nullable: true }
+        volatility: { type: number, nullable: true }
       required: [symbol, name, changePercent, confidence, signal, score]
+
+    AutoSelectBody:
+      type: object
+      properties:
+        mode:
+          type: string
+          enum: [auto, explorer, performance, rotation]
+          default: auto
+          description: Picking strategy. "auto" lets the server choose based on how much it has learned.
+        target:
+          type: string
+          enum: [live, paper, both]
+          default: both
+          description: Which page's selection to write to.
 
     AutoSelectResult:
       type: object
@@ -695,6 +1171,20 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/AutoSelectRationale"
+        mode:
+          type: string
+          enum: [explorer, performance, rotation]
+          description: Effective picking strategy chosen.
+        requestedMode:
+          type: string
+          enum: [auto, explorer, performance, rotation]
+        target:
+          type: string
+          enum: [live, paper, both]
+        closing:
+          type: object
+          additionalProperties: true
+          nullable: true
       required: [selected, max, rationale]
 
     AgentConfig:
@@ -1326,3 +1816,444 @@ components:
         volumeSma:
           type: number
           nullable: true
+
+    JsonObject:
+      type: object
+      additionalProperties: true
+
+    ModeBody:
+      type: object
+      properties:
+        mode:
+          type: string
+          enum: [live, paper]
+
+    StopAgentResult:
+      type: object
+      properties:
+        started:
+          type: boolean
+        alreadyRunning:
+          type: boolean
+        state:
+          $ref: "#/components/schemas/ShutdownState"
+      required: [started, alreadyRunning, state]
+
+    ShutdownState:
+      type: object
+      properties:
+        inProgress:
+          type: boolean
+        startedAt:
+          type: number
+          nullable: true
+        phase:
+          type: string
+          enum: [idle, waiting-tp, exit-window, force-close, complete]
+        phaseEndsAt:
+          type: number
+          nullable: true
+        symbolsRemaining:
+          type: integer
+        targetSymbols:
+          type: array
+          items: { type: string }
+        closedSymbols:
+          type: array
+          items: { type: string }
+        scope:
+          type: string
+          enum: [all, subset]
+      required: [inProgress, startedAt, phase, phaseEndsAt, symbolsRemaining, targetSymbols, closedSymbols, scope]
+
+    ShutdownStatus:
+      type: object
+      properties:
+        live:
+          $ref: "#/components/schemas/ShutdownState"
+        paper:
+          $ref: "#/components/schemas/ShutdownState"
+      required: [live, paper]
+
+    RotationStat:
+      type: object
+      properties:
+        symbol: { type: string }
+        trades: { type: integer }
+        wins: { type: integer }
+        winRate: { type: number }
+        meanPnl: { type: number }
+        sumPnl: { type: number }
+        lossStreak: { type: integer }
+        drawdownPct: { type: number }
+        rawScore: { type: number }
+        score: { type: number }
+        active: { type: boolean }
+        exploration: { type: boolean }
+      required: [symbol, trades, wins, winRate, meanPnl, sumPnl, lossStreak, drawdownPct, rawScore, score, active, exploration]
+
+    RotationDisabled:
+      type: object
+      properties:
+        symbol: { type: string }
+        until: { type: number }
+        reason: { type: string }
+      required: [symbol, until, reason]
+
+    RotationSnapshot:
+      type: object
+      properties:
+        mode: { type: string }
+        enabled: { type: boolean }
+        generatedAt: { type: number }
+        active:
+          type: array
+          items: { type: string }
+        exploration:
+          type: string
+          nullable: true
+        disabled:
+          type: array
+          items:
+            $ref: "#/components/schemas/RotationDisabled"
+        stats:
+          type: array
+          items:
+            $ref: "#/components/schemas/RotationStat"
+      required: [mode, enabled, generatedAt, active, disabled, stats]
+
+    RotationSnapshotResponse:
+      type: object
+      properties:
+        snapshot:
+          $ref: "#/components/schemas/RotationSnapshot"
+        cached:
+          type: boolean
+      required: [snapshot]
+
+    RotationResetResponse:
+      type: object
+      properties:
+        cleared:
+          type: array
+          items: { type: string }
+        snapshot:
+          $ref: "#/components/schemas/RotationSnapshot"
+      required: [cleared]
+
+    AutoConfigPerf:
+      type: object
+      properties:
+        sampleCount: { type: integer }
+        winRate: { type: number }
+        expectancy: { type: number }
+        avgPnlPct: { type: number }
+      required: [sampleCount, winRate, expectancy, avgPnlPct]
+
+    AutoConfigOverride:
+      type: object
+      properties:
+        key: { type: string }
+        valueJson: {}
+        setBy: { type: string }
+        createdAt: { type: string }
+      required: [key, valueJson, setBy, createdAt]
+
+    AutoConfigHistoryEntry:
+      type: object
+      properties:
+        id: { type: integer }
+        createdAt: { type: string }
+        paramKey: { type: string }
+        oldValue: {}
+        newValue: {}
+        reason: { type: string }
+        status: { type: string }
+      required: [id, createdAt, paramKey, reason, status]
+
+    AutoConfigStatus:
+      type: object
+      properties:
+        enabled: { type: boolean }
+        aggressiveness: { type: number }
+        lastRunAt:
+          type: string
+          nullable: true
+        userOverrides:
+          type: array
+          items:
+            $ref: "#/components/schemas/AutoConfigOverride"
+        currentValues:
+          type: object
+          additionalProperties:
+            type: number
+        performance:
+          type: object
+          properties:
+            paper:
+              $ref: "#/components/schemas/AutoConfigPerf"
+              nullable: true
+            live:
+              $ref: "#/components/schemas/AutoConfigPerf"
+              nullable: true
+        history:
+          type: array
+          items:
+            $ref: "#/components/schemas/AutoConfigHistoryEntry"
+        status:
+          type: object
+          additionalProperties: true
+      required: [enabled, aggressiveness, lastRunAt, userOverrides, currentValues, performance]
+
+    ClearOverridesBody:
+      type: object
+      properties:
+        fields:
+          type: array
+          items: { type: string }
+
+    ClearOverridesResult:
+      type: object
+      properties:
+        cleared:
+          type: array
+          items: { type: string }
+      required: [cleared]
+
+    LearningStatGroup:
+      type: object
+      properties:
+        strategy: { type: string }
+        regime: { type: string }
+        symbol: { type: string }
+        wins: { type: integer }
+        losses: { type: integer }
+        samples: { type: integer }
+        pnl: { type: number }
+        winRate: { type: number }
+        avgPnl: { type: number, nullable: true }
+        bestStrategy: { type: string, nullable: true }
+        bestStrategyWinRate: { type: number, nullable: true }
+      required: [wins, losses, samples, pnl, winRate]
+
+    LearningStats:
+      type: object
+      properties:
+        mode: { type: string }
+        totalWins: { type: integer }
+        totalLosses: { type: integer }
+        totalSamples: { type: integer }
+        totalPnl: { type: number }
+        winRate: { type: number }
+        memoryEntries: { type: integer }
+        byStrategy:
+          type: array
+          items:
+            $ref: "#/components/schemas/LearningStatGroup"
+        byRegime:
+          type: array
+          items:
+            $ref: "#/components/schemas/LearningStatGroup"
+        bySymbol:
+          type: array
+          items:
+            $ref: "#/components/schemas/LearningStatGroup"
+      required: [mode, totalWins, totalLosses, totalSamples, totalPnl, winRate, memoryEntries, byStrategy, byRegime, bySymbol]
+
+    LearningMemoryEntry:
+      type: object
+      properties:
+        strategy: { type: string }
+        symbol: { type: string }
+        regime: { type: string }
+        mode: { type: string }
+        wins: { type: integer }
+        losses: { type: integer }
+        sampleCount: { type: integer }
+        totalPnl: { type: number }
+        totalPnlPct: { type: number }
+        winRate: { type: number }
+        avgPnlPct: { type: number }
+        expectancy: { type: number }
+      required: [strategy, symbol, regime, mode, wins, losses, sampleCount, totalPnl, totalPnlPct, winRate, avgPnlPct, expectancy]
+
+    LearningMemoryResponse:
+      type: object
+      properties:
+        mode: { type: string }
+        entries:
+          type: array
+          items:
+            $ref: "#/components/schemas/LearningMemoryEntry"
+      required: [mode, entries]
+
+    LearningLesson:
+      type: object
+      properties:
+        id: { type: integer }
+        symbol: { type: string }
+        strategy: { type: string }
+        regime: { type: string }
+        mode: { type: string }
+        outcome: { type: string }
+        entryPrice: { type: number }
+        exitPrice: { type: number }
+        pnl: { type: number }
+        pnlPct: { type: number }
+        holdSeconds: { type: number }
+        lesson: { type: string }
+        createdAt: { type: string }
+      required: [id, symbol, strategy, regime, mode, outcome, entryPrice, exitPrice, pnl, pnlPct, holdSeconds, lesson, createdAt]
+
+    LearningLessonsResponse:
+      type: object
+      properties:
+        mode: { type: string }
+        lessons:
+          type: array
+          items:
+            $ref: "#/components/schemas/LearningLesson"
+      required: [mode, lessons]
+
+    LearningBackfillResult:
+      type: object
+      properties:
+        mode: { type: string }
+        importedFromTrades: { type: integer }
+      required: [mode, importedFromTrades]
+
+    LearningChange:
+      type: object
+      properties:
+        id: { type: integer }
+        scope: { type: string }
+        paramKey: { type: string }
+        oldValue: {}
+        newValue: {}
+        reason: { type: string }
+        source: { type: string }
+        status: { type: string }
+        metadata:
+          type: object
+          additionalProperties: true
+          nullable: true
+        createdAt: { type: string }
+        revertedAt:
+          type: string
+          nullable: true
+      required: [id, scope, paramKey, reason, source, status, createdAt, revertedAt]
+
+    LearningChangesResponse:
+      type: object
+      properties:
+        changes:
+          type: array
+          items:
+            $ref: "#/components/schemas/LearningChange"
+      required: [changes]
+
+    LearningExitBucket:
+      type: object
+      properties:
+        key: { type: string }
+        grade: { type: string }
+        regime: { type: string }
+        count: { type: integer }
+        tp: { type: number }
+        sl: { type: number }
+        source:
+          type: string
+          enum: [learned, fallback]
+        candidateTp: { type: number, nullable: true }
+        candidateSl: { type: number, nullable: true }
+        candidateExpectancy: { type: number, nullable: true }
+        holdoutExpectancy: { type: number, nullable: true }
+        holdoutBaseline: { type: number, nullable: true }
+        previousTp: { type: number, nullable: true }
+        previousSl: { type: number, nullable: true }
+        deltaTpPct: { type: number, nullable: true }
+        deltaSlPct: { type: number, nullable: true }
+        reverted: { type: boolean }
+        confidence: { type: number }
+        winRate: { type: number }
+        expectancy: { type: number }
+        avgMfe: { type: number }
+        avgMae: { type: number }
+      required: [key, grade, regime, count, tp, sl, source, reverted, confidence, winRate, expectancy, avgMfe, avgMae]
+
+    LearningExitStatsResponse:
+      type: object
+      properties:
+        buckets:
+          type: array
+          items:
+            $ref: "#/components/schemas/LearningExitBucket"
+        minSamplesForLearned:
+          type: integer
+        note:
+          type: string
+      required: [buckets, minSamplesForLearned]
+
+    PwinModelSummary:
+      type: object
+      properties:
+        exists: { type: boolean }
+        accuracy: { type: number }
+        brierScore: { type: number }
+        sampleCount: { type: integer }
+        trainedAt:
+          type: string
+          nullable: true
+        weights:
+          type: object
+          additionalProperties:
+            type: number
+        bias: { type: number }
+        featureNames:
+          type: array
+          items: { type: string }
+      required: [exists, accuracy, brierScore, sampleCount, trainedAt]
+
+    PwinModelResponse:
+      type: object
+      properties:
+        mode: { type: string }
+        minPwinThreshold: { type: number }
+        model:
+          $ref: "#/components/schemas/PwinModelSummary"
+      required: [mode, minPwinThreshold, model]
+
+    PwinThresholdBody:
+      type: object
+      properties:
+        mode:
+          type: string
+          enum: [live, paper]
+        threshold:
+          type: number
+        value:
+          type: number
+      required: [mode]
+
+    RegimeDistributionEntry:
+      type: object
+      properties:
+        regime: { type: string }
+        prob: { type: number }
+        count: { type: integer }
+      required: [regime, prob, count]
+
+    RegimePredictionResponse:
+      type: object
+      properties:
+        current: { type: string }
+        predicted: { type: string }
+        prob: { type: number }
+        distribution:
+          type: array
+          items:
+            $ref: "#/components/schemas/RegimeDistributionEntry"
+        totalTransitions:
+          type: integer
+          nullable: true
+      required: [current, predicted, prob, distribution]

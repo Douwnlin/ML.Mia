@@ -104,12 +104,86 @@ export interface AutoSelectRationale {
   confidence: number;
   signal: AutoSelectRationaleSignal;
   score: number;
+  roiPct?: number | null;
+  winRate?: number | null;
+  samples?: number | null;
+  volatility?: number | null;
 }
+
+/**
+ * Picking strategy. "auto" lets the server choose based on how much it has learned.
+ */
+export type AutoSelectBodyMode =
+  (typeof AutoSelectBodyMode)[keyof typeof AutoSelectBodyMode];
+
+export const AutoSelectBodyMode = {
+  auto: "auto",
+  explorer: "explorer",
+  performance: "performance",
+  rotation: "rotation",
+} as const;
+
+/**
+ * Which page's selection to write to.
+ */
+export type AutoSelectBodyTarget =
+  (typeof AutoSelectBodyTarget)[keyof typeof AutoSelectBodyTarget];
+
+export const AutoSelectBodyTarget = {
+  live: "live",
+  paper: "paper",
+  both: "both",
+} as const;
+
+export interface AutoSelectBody {
+  /** Picking strategy. "auto" lets the server choose based on how much it has learned. */
+  mode?: AutoSelectBodyMode;
+  /** Which page's selection to write to. */
+  target?: AutoSelectBodyTarget;
+}
+
+/**
+ * Effective picking strategy chosen.
+ */
+export type AutoSelectResultMode =
+  (typeof AutoSelectResultMode)[keyof typeof AutoSelectResultMode];
+
+export const AutoSelectResultMode = {
+  explorer: "explorer",
+  performance: "performance",
+  rotation: "rotation",
+} as const;
+
+export type AutoSelectResultRequestedMode =
+  (typeof AutoSelectResultRequestedMode)[keyof typeof AutoSelectResultRequestedMode];
+
+export const AutoSelectResultRequestedMode = {
+  auto: "auto",
+  explorer: "explorer",
+  performance: "performance",
+  rotation: "rotation",
+} as const;
+
+export type AutoSelectResultTarget =
+  (typeof AutoSelectResultTarget)[keyof typeof AutoSelectResultTarget];
+
+export const AutoSelectResultTarget = {
+  live: "live",
+  paper: "paper",
+  both: "both",
+} as const;
+
+export type AutoSelectResultClosing = { [key: string]: unknown } | null;
 
 export interface AutoSelectResult {
   selected: string[];
   max: number;
   rationale: AutoSelectRationale[];
+  /** Effective picking strategy chosen. */
+  mode?: AutoSelectResultMode;
+  requestedMode?: AutoSelectResultRequestedMode;
+  target?: AutoSelectResultTarget;
+  closing?: AutoSelectResultClosing;
 }
 
 export type AgentConfigStrategy =
@@ -646,6 +720,334 @@ export interface SignalInspectionBatchResult {
   timestamp: string;
 }
 
+export interface JsonObject {
+  [key: string]: unknown;
+}
+
+export type ModeBodyMode = (typeof ModeBodyMode)[keyof typeof ModeBodyMode];
+
+export const ModeBodyMode = {
+  live: "live",
+  paper: "paper",
+} as const;
+
+export interface ModeBody {
+  mode?: ModeBodyMode;
+}
+
+export type ShutdownStatePhase =
+  (typeof ShutdownStatePhase)[keyof typeof ShutdownStatePhase];
+
+export const ShutdownStatePhase = {
+  idle: "idle",
+  "waiting-tp": "waiting-tp",
+  "exit-window": "exit-window",
+  "force-close": "force-close",
+  complete: "complete",
+} as const;
+
+export type ShutdownStateScope =
+  (typeof ShutdownStateScope)[keyof typeof ShutdownStateScope];
+
+export const ShutdownStateScope = {
+  all: "all",
+  subset: "subset",
+} as const;
+
+export interface ShutdownState {
+  inProgress: boolean;
+  startedAt: number | null;
+  phase: ShutdownStatePhase;
+  phaseEndsAt: number | null;
+  symbolsRemaining: number;
+  targetSymbols: string[];
+  closedSymbols: string[];
+  scope: ShutdownStateScope;
+}
+
+export interface StopAgentResult {
+  started: boolean;
+  alreadyRunning: boolean;
+  state: ShutdownState;
+}
+
+export interface ShutdownStatus {
+  live: ShutdownState;
+  paper: ShutdownState;
+}
+
+export interface RotationStat {
+  symbol: string;
+  trades: number;
+  wins: number;
+  winRate: number;
+  meanPnl: number;
+  sumPnl: number;
+  lossStreak: number;
+  drawdownPct: number;
+  rawScore: number;
+  score: number;
+  active: boolean;
+  exploration: boolean;
+}
+
+export interface RotationDisabled {
+  symbol: string;
+  until: number;
+  reason: string;
+}
+
+export interface RotationSnapshot {
+  mode: string;
+  enabled: boolean;
+  generatedAt: number;
+  active: string[];
+  exploration?: string | null;
+  disabled: RotationDisabled[];
+  stats: RotationStat[];
+}
+
+export interface RotationSnapshotResponse {
+  snapshot: RotationSnapshot;
+  cached?: boolean;
+}
+
+export interface RotationResetResponse {
+  cleared: string[];
+  snapshot?: RotationSnapshot;
+}
+
+export interface AutoConfigPerf {
+  sampleCount: number;
+  winRate: number;
+  expectancy: number;
+  avgPnlPct: number;
+}
+
+export interface AutoConfigOverride {
+  key: string;
+  valueJson: unknown;
+  setBy: string;
+  createdAt: string;
+}
+
+export interface AutoConfigHistoryEntry {
+  id: number;
+  createdAt: string;
+  paramKey: string;
+  oldValue?: unknown;
+  newValue?: unknown;
+  reason: string;
+  status: string;
+}
+
+export type AutoConfigStatusCurrentValues = { [key: string]: number };
+
+export type AutoConfigStatusPerformance = {
+  paper?: AutoConfigPerf | null;
+  live?: AutoConfigPerf | null;
+};
+
+export type AutoConfigStatusStatus = { [key: string]: unknown };
+
+export interface AutoConfigStatus {
+  enabled: boolean;
+  aggressiveness: number;
+  lastRunAt: string | null;
+  userOverrides: AutoConfigOverride[];
+  currentValues: AutoConfigStatusCurrentValues;
+  performance: AutoConfigStatusPerformance;
+  history?: AutoConfigHistoryEntry[];
+  status?: AutoConfigStatusStatus;
+}
+
+export interface ClearOverridesBody {
+  fields?: string[];
+}
+
+export interface ClearOverridesResult {
+  cleared: string[];
+}
+
+export interface LearningStatGroup {
+  strategy?: string;
+  regime?: string;
+  symbol?: string;
+  wins: number;
+  losses: number;
+  samples: number;
+  pnl: number;
+  winRate: number;
+  avgPnl?: number | null;
+  bestStrategy?: string | null;
+  bestStrategyWinRate?: number | null;
+}
+
+export interface LearningStats {
+  mode: string;
+  totalWins: number;
+  totalLosses: number;
+  totalSamples: number;
+  totalPnl: number;
+  winRate: number;
+  memoryEntries: number;
+  byStrategy: LearningStatGroup[];
+  byRegime: LearningStatGroup[];
+  bySymbol: LearningStatGroup[];
+}
+
+export interface LearningMemoryEntry {
+  strategy: string;
+  symbol: string;
+  regime: string;
+  mode: string;
+  wins: number;
+  losses: number;
+  sampleCount: number;
+  totalPnl: number;
+  totalPnlPct: number;
+  winRate: number;
+  avgPnlPct: number;
+  expectancy: number;
+}
+
+export interface LearningMemoryResponse {
+  mode: string;
+  entries: LearningMemoryEntry[];
+}
+
+export interface LearningLesson {
+  id: number;
+  symbol: string;
+  strategy: string;
+  regime: string;
+  mode: string;
+  outcome: string;
+  entryPrice: number;
+  exitPrice: number;
+  pnl: number;
+  pnlPct: number;
+  holdSeconds: number;
+  lesson: string;
+  createdAt: string;
+}
+
+export interface LearningLessonsResponse {
+  mode: string;
+  lessons: LearningLesson[];
+}
+
+export interface LearningBackfillResult {
+  mode: string;
+  importedFromTrades: number;
+}
+
+export type LearningChangeMetadata = { [key: string]: unknown } | null;
+
+export interface LearningChange {
+  id: number;
+  scope: string;
+  paramKey: string;
+  oldValue?: unknown;
+  newValue?: unknown;
+  reason: string;
+  source: string;
+  status: string;
+  metadata?: LearningChangeMetadata;
+  createdAt: string;
+  revertedAt: string | null;
+}
+
+export interface LearningChangesResponse {
+  changes: LearningChange[];
+}
+
+export type LearningExitBucketSource =
+  (typeof LearningExitBucketSource)[keyof typeof LearningExitBucketSource];
+
+export const LearningExitBucketSource = {
+  learned: "learned",
+  fallback: "fallback",
+} as const;
+
+export interface LearningExitBucket {
+  key: string;
+  grade: string;
+  regime: string;
+  count: number;
+  tp: number;
+  sl: number;
+  source: LearningExitBucketSource;
+  candidateTp?: number | null;
+  candidateSl?: number | null;
+  candidateExpectancy?: number | null;
+  holdoutExpectancy?: number | null;
+  holdoutBaseline?: number | null;
+  previousTp?: number | null;
+  previousSl?: number | null;
+  deltaTpPct?: number | null;
+  deltaSlPct?: number | null;
+  reverted: boolean;
+  confidence: number;
+  winRate: number;
+  expectancy: number;
+  avgMfe: number;
+  avgMae: number;
+}
+
+export interface LearningExitStatsResponse {
+  buckets: LearningExitBucket[];
+  minSamplesForLearned: number;
+  note?: string;
+}
+
+export type PwinModelSummaryWeights = { [key: string]: number };
+
+export interface PwinModelSummary {
+  exists: boolean;
+  accuracy: number;
+  brierScore: number;
+  sampleCount: number;
+  trainedAt: string | null;
+  weights?: PwinModelSummaryWeights;
+  bias?: number;
+  featureNames?: string[];
+}
+
+export interface PwinModelResponse {
+  mode: string;
+  minPwinThreshold: number;
+  model: PwinModelSummary;
+}
+
+export type PwinThresholdBodyMode =
+  (typeof PwinThresholdBodyMode)[keyof typeof PwinThresholdBodyMode];
+
+export const PwinThresholdBodyMode = {
+  live: "live",
+  paper: "paper",
+} as const;
+
+export interface PwinThresholdBody {
+  mode: PwinThresholdBodyMode;
+  threshold?: number;
+  value?: number;
+}
+
+export interface RegimeDistributionEntry {
+  regime: string;
+  prob: number;
+  count: number;
+}
+
+export interface RegimePredictionResponse {
+  current: string;
+  predicted: string;
+  prob: number;
+  distribution: RegimeDistributionEntry[];
+  totalTransitions?: number | null;
+}
+
 export type GetTradingSignalParams = {
   symbol: string;
 };
@@ -679,6 +1081,18 @@ export const GetTradeHistoryMode = {
   live: "live",
   paper: "paper",
   all: "all",
+} as const;
+
+export type GetPerformanceHistoryParams = {
+  mode?: GetPerformanceHistoryMode;
+};
+
+export type GetPerformanceHistoryMode =
+  (typeof GetPerformanceHistoryMode)[keyof typeof GetPerformanceHistoryMode];
+
+export const GetPerformanceHistoryMode = {
+  live: "live",
+  paper: "paper",
 } as const;
 
 export type GetPriceHistoryParams = {
@@ -725,3 +1139,89 @@ export type ResetSimulator200 = {
   message: string;
   cashBalance: number;
 };
+
+export type GetRotationSnapshotParams = {
+  mode?: GetRotationSnapshotMode;
+};
+
+export type GetRotationSnapshotMode =
+  (typeof GetRotationSnapshotMode)[keyof typeof GetRotationSnapshotMode];
+
+export const GetRotationSnapshotMode = {
+  live: "live",
+  paper: "paper",
+} as const;
+
+export type GetAutoConfigParams = {
+  limit?: number;
+};
+
+export type GetLearningStatsParams = {
+  mode?: GetLearningStatsMode;
+};
+
+export type GetLearningStatsMode =
+  (typeof GetLearningStatsMode)[keyof typeof GetLearningStatsMode];
+
+export const GetLearningStatsMode = {
+  all: "all",
+  paper: "paper",
+  live: "live",
+} as const;
+
+export type GetLearningMemoryParams = {
+  mode?: GetLearningMemoryMode;
+};
+
+export type GetLearningMemoryMode =
+  (typeof GetLearningMemoryMode)[keyof typeof GetLearningMemoryMode];
+
+export const GetLearningMemoryMode = {
+  all: "all",
+  paper: "paper",
+  live: "live",
+} as const;
+
+export type GetLearningLessonsParams = {
+  mode?: GetLearningLessonsMode;
+  limit?: number;
+};
+
+export type GetLearningLessonsMode =
+  (typeof GetLearningLessonsMode)[keyof typeof GetLearningLessonsMode];
+
+export const GetLearningLessonsMode = {
+  all: "all",
+  paper: "paper",
+  live: "live",
+} as const;
+
+export type GetLearningChangesParams = {
+  limit?: number;
+  scope?: string;
+};
+
+export type GetPwinModelParams = {
+  mode?: GetPwinModelMode;
+};
+
+export type GetPwinModelMode =
+  (typeof GetPwinModelMode)[keyof typeof GetPwinModelMode];
+
+export const GetPwinModelMode = {
+  live: "live",
+  paper: "paper",
+} as const;
+
+export type GetRegimePredictionParams = {
+  mode?: GetRegimePredictionMode;
+  current?: string;
+};
+
+export type GetRegimePredictionMode =
+  (typeof GetRegimePredictionMode)[keyof typeof GetRegimePredictionMode];
+
+export const GetRegimePredictionMode = {
+  live: "live",
+  paper: "paper",
+} as const;

@@ -18,11 +18,24 @@ import type {
 
 import type {
   AgentConfig,
+  AutoConfigStatus,
+  AutoSelectBody,
   AutoSelectResult,
   BatchTradeResult,
+  ClearOverridesBody,
+  ClearOverridesResult,
   FundsOperationBody,
   FundsOperationResult,
+  GetAutoConfigParams,
+  GetLearningChangesParams,
+  GetLearningLessonsParams,
+  GetLearningMemoryParams,
+  GetLearningStatsParams,
+  GetPerformanceHistoryParams,
   GetPriceHistoryParams,
+  GetPwinModelParams,
+  GetRegimePredictionParams,
+  GetRotationSnapshotParams,
   GetSimulatorTradesParams,
   GetTechnicalIndicatorsParams,
   GetTradeHistoryParams,
@@ -31,18 +44,33 @@ import type {
   HealthStatus,
   InspectSignalBatchBody,
   InspectTradingSignalParams,
+  JsonObject,
+  LearningBackfillResult,
+  LearningChangesResponse,
+  LearningExitStatsResponse,
+  LearningLessonsResponse,
+  LearningMemoryResponse,
+  LearningStats,
+  ModeBody,
   PerformancePoint,
   PortfolioOverview,
   Position,
   PriceCandle,
+  PwinModelResponse,
+  PwinThresholdBody,
+  RegimePredictionResponse,
   ResetSimulator200,
+  RotationResetResponse,
+  RotationSnapshotResponse,
   RunAgentBody,
   SecuredEarningsResponse,
   SelectedSymbolsResult,
   SellOrderBody,
   SendFundsBody,
+  ShutdownStatus,
   SignalInspection,
   SignalInspectionBatchResult,
+  StopAgentResult,
   SymbolInfo,
   SystemHealth,
   TechnicalIndicators,
@@ -1160,41 +1188,63 @@ export function useGetSecuredEarnings<
 /**
  * @summary Get portfolio performance over time
  */
-export const getGetPerformanceHistoryUrl = () => {
-  return `/api/portfolio/performance`;
+export const getGetPerformanceHistoryUrl = (
+  params?: GetPerformanceHistoryParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : value.toString());
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/portfolio/performance?${stringifiedParams}`
+    : `/api/portfolio/performance`;
 };
 
 export const getPerformanceHistory = async (
+  params?: GetPerformanceHistoryParams,
   options?: RequestInit,
 ): Promise<PerformancePoint[]> => {
-  return customFetch<PerformancePoint[]>(getGetPerformanceHistoryUrl(), {
+  return customFetch<PerformancePoint[]>(getGetPerformanceHistoryUrl(params), {
     ...options,
     method: "GET",
   });
 };
 
-export const getGetPerformanceHistoryQueryKey = () => {
-  return [`/api/portfolio/performance`] as const;
+export const getGetPerformanceHistoryQueryKey = (
+  params?: GetPerformanceHistoryParams,
+) => {
+  return [`/api/portfolio/performance`, ...(params ? [params] : [])] as const;
 };
 
 export const getGetPerformanceHistoryQueryOptions = <
   TData = Awaited<ReturnType<typeof getPerformanceHistory>>,
   TError = ErrorType<unknown>,
->(options?: {
-  query?: Partial<UseQueryOptions<
-    Awaited<ReturnType<typeof getPerformanceHistory>>,
-    TError,
-    TData
-  >>;
-  request?: SecondParameter<typeof customFetch>;
-}) => {
+>(
+  params?: GetPerformanceHistoryParams,
+  options?: {
+    query?: Partial<UseQueryOptions<
+      Awaited<ReturnType<typeof getPerformanceHistory>>,
+      TError,
+      TData
+    >>;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
   const { query: queryOptions, request: requestOptions } = options ?? {};
 
-  const queryKey = queryOptions?.queryKey ?? getGetPerformanceHistoryQueryKey();
+  const queryKey =
+    queryOptions?.queryKey ?? getGetPerformanceHistoryQueryKey(params);
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof getPerformanceHistory>>
-  > = ({ signal }) => getPerformanceHistory({ signal, ...requestOptions });
+  > = ({ signal }) =>
+    getPerformanceHistory(params, { signal, ...requestOptions });
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof getPerformanceHistory>>,
@@ -1215,15 +1265,18 @@ export type GetPerformanceHistoryQueryError = ErrorType<unknown>;
 export function useGetPerformanceHistory<
   TData = Awaited<ReturnType<typeof getPerformanceHistory>>,
   TError = ErrorType<unknown>,
->(options?: {
-  query?: Partial<UseQueryOptions<
-    Awaited<ReturnType<typeof getPerformanceHistory>>,
-    TError,
-    TData
-  >>;
-  request?: SecondParameter<typeof customFetch>;
-}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
-  const queryOptions = getGetPerformanceHistoryQueryOptions(options);
+>(
+  params?: GetPerformanceHistoryParams,
+  options?: {
+    query?: Partial<UseQueryOptions<
+      Awaited<ReturnType<typeof getPerformanceHistory>>,
+      TError,
+      TData
+    >>;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetPerformanceHistoryQueryOptions(params, options);
 
   const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
     queryKey: QueryKey;
@@ -1590,11 +1643,14 @@ export const getAutoSelectSymbolsUrl = () => {
 };
 
 export const autoSelectSymbols = async (
+  autoSelectBody?: AutoSelectBody,
   options?: RequestInit,
 ): Promise<AutoSelectResult> => {
   return customFetch<AutoSelectResult>(getAutoSelectSymbolsUrl(), {
     ...options,
     method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(autoSelectBody),
   });
 };
 
@@ -1605,14 +1661,14 @@ export const getAutoSelectSymbolsMutationOptions = <
   mutation?: UseMutationOptions<
     Awaited<ReturnType<typeof autoSelectSymbols>>,
     TError,
-    void,
+    { data: BodyType<AutoSelectBody> },
     TContext
   >;
   request?: SecondParameter<typeof customFetch>;
 }): UseMutationOptions<
   Awaited<ReturnType<typeof autoSelectSymbols>>,
   TError,
-  void,
+  { data: BodyType<AutoSelectBody> },
   TContext
 > => {
   const mutationKey = ["autoSelectSymbols"];
@@ -1626,9 +1682,11 @@ export const getAutoSelectSymbolsMutationOptions = <
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof autoSelectSymbols>>,
-    void
-  > = () => {
-    return autoSelectSymbols(requestOptions);
+    { data: BodyType<AutoSelectBody> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return autoSelectSymbols(data, requestOptions);
   };
 
   return { mutationFn, ...mutationOptions };
@@ -1637,7 +1695,7 @@ export const getAutoSelectSymbolsMutationOptions = <
 export type AutoSelectSymbolsMutationResult = NonNullable<
   Awaited<ReturnType<typeof autoSelectSymbols>>
 >;
-
+export type AutoSelectSymbolsMutationBody = BodyType<AutoSelectBody>;
 export type AutoSelectSymbolsMutationError = ErrorType<unknown>;
 
 /**
@@ -1650,14 +1708,14 @@ export const useAutoSelectSymbols = <
   mutation?: UseMutationOptions<
     Awaited<ReturnType<typeof autoSelectSymbols>>,
     TError,
-    void,
+    { data: BodyType<AutoSelectBody> },
     TContext
   >;
   request?: SecondParameter<typeof customFetch>;
 }): UseMutationResult<
   Awaited<ReturnType<typeof autoSelectSymbols>>,
   TError,
-  void,
+  { data: BodyType<AutoSelectBody> },
   TContext
 > => {
   return useMutation(getAutoSelectSymbolsMutationOptions(options));
@@ -2667,4 +2725,2049 @@ export const useSendFunds = <
   TContext
 > => {
   return useMutation(getSendFundsMutationOptions(options));
+};
+
+/**
+ * @summary Begin graceful shutdown of the live agent (closes all open live positions)
+ */
+export const getStopLiveAgentUrl = () => {
+  return `/api/trading/stop`;
+};
+
+export const stopLiveAgent = async (
+  options?: RequestInit,
+): Promise<StopAgentResult> => {
+  return customFetch<StopAgentResult>(getStopLiveAgentUrl(), {
+    ...options,
+    method: "POST",
+  });
+};
+
+export const getStopLiveAgentMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof stopLiveAgent>>,
+    TError,
+    void,
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof stopLiveAgent>>,
+  TError,
+  void,
+  TContext
+> => {
+  const mutationKey = ["stopLiveAgent"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof stopLiveAgent>>,
+    void
+  > = () => {
+    return stopLiveAgent(requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type StopLiveAgentMutationResult = NonNullable<
+  Awaited<ReturnType<typeof stopLiveAgent>>
+>;
+
+export type StopLiveAgentMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Begin graceful shutdown of the live agent (closes all open live positions)
+ */
+export const useStopLiveAgent = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof stopLiveAgent>>,
+    TError,
+    void,
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof stopLiveAgent>>,
+  TError,
+  void,
+  TContext
+> => {
+  return useMutation(getStopLiveAgentMutationOptions(options));
+};
+
+/**
+ * @summary Begin graceful shutdown of the paper agent (closes all open paper positions)
+ */
+export const getStopSimulatorAgentUrl = () => {
+  return `/api/simulator/stop`;
+};
+
+export const stopSimulatorAgent = async (
+  options?: RequestInit,
+): Promise<StopAgentResult> => {
+  return customFetch<StopAgentResult>(getStopSimulatorAgentUrl(), {
+    ...options,
+    method: "POST",
+  });
+};
+
+export const getStopSimulatorAgentMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof stopSimulatorAgent>>,
+    TError,
+    void,
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof stopSimulatorAgent>>,
+  TError,
+  void,
+  TContext
+> => {
+  const mutationKey = ["stopSimulatorAgent"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof stopSimulatorAgent>>,
+    void
+  > = () => {
+    return stopSimulatorAgent(requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type StopSimulatorAgentMutationResult = NonNullable<
+  Awaited<ReturnType<typeof stopSimulatorAgent>>
+>;
+
+export type StopSimulatorAgentMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Begin graceful shutdown of the paper agent (closes all open paper positions)
+ */
+export const useStopSimulatorAgent = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof stopSimulatorAgent>>,
+    TError,
+    void,
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof stopSimulatorAgent>>,
+  TError,
+  void,
+  TContext
+> => {
+  return useMutation(getStopSimulatorAgentMutationOptions(options));
+};
+
+/**
+ * @summary Get the current graceful-shutdown status for both modes
+ */
+export const getGetShutdownStatusUrl = () => {
+  return `/api/shutdown/status`;
+};
+
+export const getShutdownStatus = async (
+  options?: RequestInit,
+): Promise<ShutdownStatus> => {
+  return customFetch<ShutdownStatus>(getGetShutdownStatusUrl(), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetShutdownStatusQueryKey = () => {
+  return [`/api/shutdown/status`] as const;
+};
+
+export const getGetShutdownStatusQueryOptions = <
+  TData = Awaited<ReturnType<typeof getShutdownStatus>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: Partial<UseQueryOptions<
+    Awaited<ReturnType<typeof getShutdownStatus>>,
+    TError,
+    TData
+  >>;
+  request?: SecondParameter<typeof customFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetShutdownStatusQueryKey();
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getShutdownStatus>>
+  > = ({ signal }) => getShutdownStatus({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getShutdownStatus>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetShutdownStatusQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getShutdownStatus>>
+>;
+export type GetShutdownStatusQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Get the current graceful-shutdown status for both modes
+ */
+
+export function useGetShutdownStatus<
+  TData = Awaited<ReturnType<typeof getShutdownStatus>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: Partial<UseQueryOptions<
+    Awaited<ReturnType<typeof getShutdownStatus>>,
+    TError,
+    TData
+  >>;
+  request?: SecondParameter<typeof customFetch>;
+}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetShutdownStatusQueryOptions(options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Get the current asset-rotation snapshot for a mode
+ */
+export const getGetRotationSnapshotUrl = (
+  params?: GetRotationSnapshotParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : value.toString());
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/asset-rotation/snapshot?${stringifiedParams}`
+    : `/api/asset-rotation/snapshot`;
+};
+
+export const getRotationSnapshot = async (
+  params?: GetRotationSnapshotParams,
+  options?: RequestInit,
+): Promise<RotationSnapshotResponse> => {
+  return customFetch<RotationSnapshotResponse>(
+    getGetRotationSnapshotUrl(params),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getGetRotationSnapshotQueryKey = (
+  params?: GetRotationSnapshotParams,
+) => {
+  return [`/api/asset-rotation/snapshot`, ...(params ? [params] : [])] as const;
+};
+
+export const getGetRotationSnapshotQueryOptions = <
+  TData = Awaited<ReturnType<typeof getRotationSnapshot>>,
+  TError = ErrorType<unknown>,
+>(
+  params?: GetRotationSnapshotParams,
+  options?: {
+    query?: Partial<UseQueryOptions<
+      Awaited<ReturnType<typeof getRotationSnapshot>>,
+      TError,
+      TData
+    >>;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getGetRotationSnapshotQueryKey(params);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getRotationSnapshot>>
+  > = ({ signal }) =>
+    getRotationSnapshot(params, { signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getRotationSnapshot>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetRotationSnapshotQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getRotationSnapshot>>
+>;
+export type GetRotationSnapshotQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Get the current asset-rotation snapshot for a mode
+ */
+
+export function useGetRotationSnapshot<
+  TData = Awaited<ReturnType<typeof getRotationSnapshot>>,
+  TError = ErrorType<unknown>,
+>(
+  params?: GetRotationSnapshotParams,
+  options?: {
+    query?: Partial<UseQueryOptions<
+      Awaited<ReturnType<typeof getRotationSnapshot>>,
+      TError,
+      TData
+    >>;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetRotationSnapshotQueryOptions(params, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Force-recompute the rotation snapshot for a mode
+ */
+export const getRefreshRotationSnapshotUrl = () => {
+  return `/api/asset-rotation/refresh`;
+};
+
+export const refreshRotationSnapshot = async (
+  modeBody?: ModeBody,
+  options?: RequestInit,
+): Promise<RotationSnapshotResponse> => {
+  return customFetch<RotationSnapshotResponse>(
+    getRefreshRotationSnapshotUrl(),
+    {
+      ...options,
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...options?.headers },
+      body: JSON.stringify(modeBody),
+    },
+  );
+};
+
+export const getRefreshRotationSnapshotMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof refreshRotationSnapshot>>,
+    TError,
+    { data: BodyType<ModeBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof refreshRotationSnapshot>>,
+  TError,
+  { data: BodyType<ModeBody> },
+  TContext
+> => {
+  const mutationKey = ["refreshRotationSnapshot"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof refreshRotationSnapshot>>,
+    { data: BodyType<ModeBody> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return refreshRotationSnapshot(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type RefreshRotationSnapshotMutationResult = NonNullable<
+  Awaited<ReturnType<typeof refreshRotationSnapshot>>
+>;
+export type RefreshRotationSnapshotMutationBody = BodyType<ModeBody>;
+export type RefreshRotationSnapshotMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Force-recompute the rotation snapshot for a mode
+ */
+export const useRefreshRotationSnapshot = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof refreshRotationSnapshot>>,
+    TError,
+    { data: BodyType<ModeBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof refreshRotationSnapshot>>,
+  TError,
+  { data: BodyType<ModeBody> },
+  TContext
+> => {
+  return useMutation(getRefreshRotationSnapshotMutationOptions(options));
+};
+
+/**
+ * @summary Clear the cooldown-disabled list for a mode
+ */
+export const getResetRotationDisabledUrl = () => {
+  return `/api/asset-rotation/reset-disabled`;
+};
+
+export const resetRotationDisabled = async (
+  modeBody?: ModeBody,
+  options?: RequestInit,
+): Promise<RotationResetResponse> => {
+  return customFetch<RotationResetResponse>(getResetRotationDisabledUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(modeBody),
+  });
+};
+
+export const getResetRotationDisabledMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof resetRotationDisabled>>,
+    TError,
+    { data: BodyType<ModeBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof resetRotationDisabled>>,
+  TError,
+  { data: BodyType<ModeBody> },
+  TContext
+> => {
+  const mutationKey = ["resetRotationDisabled"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof resetRotationDisabled>>,
+    { data: BodyType<ModeBody> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return resetRotationDisabled(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ResetRotationDisabledMutationResult = NonNullable<
+  Awaited<ReturnType<typeof resetRotationDisabled>>
+>;
+export type ResetRotationDisabledMutationBody = BodyType<ModeBody>;
+export type ResetRotationDisabledMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Clear the cooldown-disabled list for a mode
+ */
+export const useResetRotationDisabled = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof resetRotationDisabled>>,
+    TError,
+    { data: BodyType<ModeBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof resetRotationDisabled>>,
+  TError,
+  { data: BodyType<ModeBody> },
+  TContext
+> => {
+  return useMutation(getResetRotationDisabledMutationOptions(options));
+};
+
+/**
+ * @summary Get auto-config status, performance baseline and recent history
+ */
+export const getGetAutoConfigUrl = (params?: GetAutoConfigParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : value.toString());
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/config/auto-config?${stringifiedParams}`
+    : `/api/config/auto-config`;
+};
+
+export const getAutoConfig = async (
+  params?: GetAutoConfigParams,
+  options?: RequestInit,
+): Promise<AutoConfigStatus> => {
+  return customFetch<AutoConfigStatus>(getGetAutoConfigUrl(params), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetAutoConfigQueryKey = (params?: GetAutoConfigParams) => {
+  return [`/api/config/auto-config`, ...(params ? [params] : [])] as const;
+};
+
+export const getGetAutoConfigQueryOptions = <
+  TData = Awaited<ReturnType<typeof getAutoConfig>>,
+  TError = ErrorType<unknown>,
+>(
+  params?: GetAutoConfigParams,
+  options?: {
+    query?: Partial<UseQueryOptions<
+      Awaited<ReturnType<typeof getAutoConfig>>,
+      TError,
+      TData
+    >>;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetAutoConfigQueryKey(params);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getAutoConfig>>> = ({
+    signal,
+  }) => getAutoConfig(params, { signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getAutoConfig>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetAutoConfigQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getAutoConfig>>
+>;
+export type GetAutoConfigQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Get auto-config status, performance baseline and recent history
+ */
+
+export function useGetAutoConfig<
+  TData = Awaited<ReturnType<typeof getAutoConfig>>,
+  TError = ErrorType<unknown>,
+>(
+  params?: GetAutoConfigParams,
+  options?: {
+    query?: Partial<UseQueryOptions<
+      Awaited<ReturnType<typeof getAutoConfig>>,
+      TError,
+      TData
+    >>;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetAutoConfigQueryOptions(params, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Manually trigger an auto-config tuning cycle
+ */
+export const getRunAutoConfigUrl = () => {
+  return `/api/config/auto-config/run`;
+};
+
+export const runAutoConfig = async (
+  modeBody?: ModeBody,
+  options?: RequestInit,
+): Promise<JsonObject> => {
+  return customFetch<JsonObject>(getRunAutoConfigUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(modeBody),
+  });
+};
+
+export const getRunAutoConfigMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof runAutoConfig>>,
+    TError,
+    { data: BodyType<ModeBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof runAutoConfig>>,
+  TError,
+  { data: BodyType<ModeBody> },
+  TContext
+> => {
+  const mutationKey = ["runAutoConfig"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof runAutoConfig>>,
+    { data: BodyType<ModeBody> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return runAutoConfig(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type RunAutoConfigMutationResult = NonNullable<
+  Awaited<ReturnType<typeof runAutoConfig>>
+>;
+export type RunAutoConfigMutationBody = BodyType<ModeBody>;
+export type RunAutoConfigMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Manually trigger an auto-config tuning cycle
+ */
+export const useRunAutoConfig = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof runAutoConfig>>,
+    TError,
+    { data: BodyType<ModeBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof runAutoConfig>>,
+  TError,
+  { data: BodyType<ModeBody> },
+  TContext
+> => {
+  return useMutation(getRunAutoConfigMutationOptions(options));
+};
+
+/**
+ * @summary Release auto-config user overrides back to AI control
+ */
+export const getClearAutoConfigOverridesUrl = () => {
+  return `/api/config/auto-config/clear-overrides`;
+};
+
+export const clearAutoConfigOverrides = async (
+  clearOverridesBody?: ClearOverridesBody,
+  options?: RequestInit,
+): Promise<ClearOverridesResult> => {
+  return customFetch<ClearOverridesResult>(getClearAutoConfigOverridesUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(clearOverridesBody),
+  });
+};
+
+export const getClearAutoConfigOverridesMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof clearAutoConfigOverrides>>,
+    TError,
+    { data: BodyType<ClearOverridesBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof clearAutoConfigOverrides>>,
+  TError,
+  { data: BodyType<ClearOverridesBody> },
+  TContext
+> => {
+  const mutationKey = ["clearAutoConfigOverrides"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof clearAutoConfigOverrides>>,
+    { data: BodyType<ClearOverridesBody> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return clearAutoConfigOverrides(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ClearAutoConfigOverridesMutationResult = NonNullable<
+  Awaited<ReturnType<typeof clearAutoConfigOverrides>>
+>;
+export type ClearAutoConfigOverridesMutationBody = BodyType<ClearOverridesBody>;
+export type ClearAutoConfigOverridesMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Release auto-config user overrides back to AI control
+ */
+export const useClearAutoConfigOverrides = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof clearAutoConfigOverrides>>,
+    TError,
+    { data: BodyType<ClearOverridesBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof clearAutoConfigOverrides>>,
+  TError,
+  { data: BodyType<ClearOverridesBody> },
+  TContext
+> => {
+  return useMutation(getClearAutoConfigOverridesMutationOptions(options));
+};
+
+/**
+ * @summary Aggregate self-learning stats by strategy / regime / symbol
+ */
+export const getGetLearningStatsUrl = (params?: GetLearningStatsParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : value.toString());
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/learning/stats?${stringifiedParams}`
+    : `/api/learning/stats`;
+};
+
+export const getLearningStats = async (
+  params?: GetLearningStatsParams,
+  options?: RequestInit,
+): Promise<LearningStats> => {
+  return customFetch<LearningStats>(getGetLearningStatsUrl(params), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetLearningStatsQueryKey = (
+  params?: GetLearningStatsParams,
+) => {
+  return [`/api/learning/stats`, ...(params ? [params] : [])] as const;
+};
+
+export const getGetLearningStatsQueryOptions = <
+  TData = Awaited<ReturnType<typeof getLearningStats>>,
+  TError = ErrorType<unknown>,
+>(
+  params?: GetLearningStatsParams,
+  options?: {
+    query?: Partial<UseQueryOptions<
+      Awaited<ReturnType<typeof getLearningStats>>,
+      TError,
+      TData
+    >>;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getGetLearningStatsQueryKey(params);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getLearningStats>>
+  > = ({ signal }) => getLearningStats(params, { signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getLearningStats>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetLearningStatsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getLearningStats>>
+>;
+export type GetLearningStatsQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Aggregate self-learning stats by strategy / regime / symbol
+ */
+
+export function useGetLearningStats<
+  TData = Awaited<ReturnType<typeof getLearningStats>>,
+  TError = ErrorType<unknown>,
+>(
+  params?: GetLearningStatsParams,
+  options?: {
+    query?: Partial<UseQueryOptions<
+      Awaited<ReturnType<typeof getLearningStats>>,
+      TError,
+      TData
+    >>;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetLearningStatsQueryOptions(params, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary List learned strategy/symbol/regime memory entries for a mode
+ */
+export const getGetLearningMemoryUrl = (params?: GetLearningMemoryParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : value.toString());
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/learning/memory?${stringifiedParams}`
+    : `/api/learning/memory`;
+};
+
+export const getLearningMemory = async (
+  params?: GetLearningMemoryParams,
+  options?: RequestInit,
+): Promise<LearningMemoryResponse> => {
+  return customFetch<LearningMemoryResponse>(getGetLearningMemoryUrl(params), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetLearningMemoryQueryKey = (
+  params?: GetLearningMemoryParams,
+) => {
+  return [`/api/learning/memory`, ...(params ? [params] : [])] as const;
+};
+
+export const getGetLearningMemoryQueryOptions = <
+  TData = Awaited<ReturnType<typeof getLearningMemory>>,
+  TError = ErrorType<unknown>,
+>(
+  params?: GetLearningMemoryParams,
+  options?: {
+    query?: Partial<UseQueryOptions<
+      Awaited<ReturnType<typeof getLearningMemory>>,
+      TError,
+      TData
+    >>;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getGetLearningMemoryQueryKey(params);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getLearningMemory>>
+  > = ({ signal }) => getLearningMemory(params, { signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getLearningMemory>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetLearningMemoryQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getLearningMemory>>
+>;
+export type GetLearningMemoryQueryError = ErrorType<unknown>;
+
+/**
+ * @summary List learned strategy/symbol/regime memory entries for a mode
+ */
+
+export function useGetLearningMemory<
+  TData = Awaited<ReturnType<typeof getLearningMemory>>,
+  TError = ErrorType<unknown>,
+>(
+  params?: GetLearningMemoryParams,
+  options?: {
+    query?: Partial<UseQueryOptions<
+      Awaited<ReturnType<typeof getLearningMemory>>,
+      TError,
+      TData
+    >>;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetLearningMemoryQueryOptions(params, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Recent trade lessons captured by the self-learning engine
+ */
+export const getGetLearningLessonsUrl = (params?: GetLearningLessonsParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : value.toString());
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/learning/lessons?${stringifiedParams}`
+    : `/api/learning/lessons`;
+};
+
+export const getLearningLessons = async (
+  params?: GetLearningLessonsParams,
+  options?: RequestInit,
+): Promise<LearningLessonsResponse> => {
+  return customFetch<LearningLessonsResponse>(
+    getGetLearningLessonsUrl(params),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getGetLearningLessonsQueryKey = (
+  params?: GetLearningLessonsParams,
+) => {
+  return [`/api/learning/lessons`, ...(params ? [params] : [])] as const;
+};
+
+export const getGetLearningLessonsQueryOptions = <
+  TData = Awaited<ReturnType<typeof getLearningLessons>>,
+  TError = ErrorType<unknown>,
+>(
+  params?: GetLearningLessonsParams,
+  options?: {
+    query?: Partial<UseQueryOptions<
+      Awaited<ReturnType<typeof getLearningLessons>>,
+      TError,
+      TData
+    >>;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getGetLearningLessonsQueryKey(params);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getLearningLessons>>
+  > = ({ signal }) => getLearningLessons(params, { signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getLearningLessons>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetLearningLessonsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getLearningLessons>>
+>;
+export type GetLearningLessonsQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Recent trade lessons captured by the self-learning engine
+ */
+
+export function useGetLearningLessons<
+  TData = Awaited<ReturnType<typeof getLearningLessons>>,
+  TError = ErrorType<unknown>,
+>(
+  params?: GetLearningLessonsParams,
+  options?: {
+    query?: Partial<UseQueryOptions<
+      Awaited<ReturnType<typeof getLearningLessons>>,
+      TError,
+      TData
+    >>;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetLearningLessonsQueryOptions(params, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Seed strategy memory from existing closed trades
+ */
+export const getBackfillLearningUrl = () => {
+  return `/api/learning/backfill`;
+};
+
+export const backfillLearning = async (
+  modeBody?: ModeBody,
+  options?: RequestInit,
+): Promise<LearningBackfillResult> => {
+  return customFetch<LearningBackfillResult>(getBackfillLearningUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(modeBody),
+  });
+};
+
+export const getBackfillLearningMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof backfillLearning>>,
+    TError,
+    { data: BodyType<ModeBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof backfillLearning>>,
+  TError,
+  { data: BodyType<ModeBody> },
+  TContext
+> => {
+  const mutationKey = ["backfillLearning"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof backfillLearning>>,
+    { data: BodyType<ModeBody> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return backfillLearning(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type BackfillLearningMutationResult = NonNullable<
+  Awaited<ReturnType<typeof backfillLearning>>
+>;
+export type BackfillLearningMutationBody = BodyType<ModeBody>;
+export type BackfillLearningMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Seed strategy memory from existing closed trades
+ */
+export const useBackfillLearning = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof backfillLearning>>,
+    TError,
+    { data: BodyType<ModeBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof backfillLearning>>,
+  TError,
+  { data: BodyType<ModeBody> },
+  TContext
+> => {
+  return useMutation(getBackfillLearningMutationOptions(options));
+};
+
+/**
+ * @summary Wipe strategy memory and lessons (per mode or all)
+ */
+export const getResetLearningUrl = () => {
+  return `/api/learning/reset`;
+};
+
+export const resetLearning = async (
+  modeBody?: ModeBody,
+  options?: RequestInit,
+): Promise<JsonObject> => {
+  return customFetch<JsonObject>(getResetLearningUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(modeBody),
+  });
+};
+
+export const getResetLearningMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof resetLearning>>,
+    TError,
+    { data: BodyType<ModeBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof resetLearning>>,
+  TError,
+  { data: BodyType<ModeBody> },
+  TContext
+> => {
+  const mutationKey = ["resetLearning"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof resetLearning>>,
+    { data: BodyType<ModeBody> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return resetLearning(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ResetLearningMutationResult = NonNullable<
+  Awaited<ReturnType<typeof resetLearning>>
+>;
+export type ResetLearningMutationBody = BodyType<ModeBody>;
+export type ResetLearningMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Wipe strategy memory and lessons (per mode or all)
+ */
+export const useResetLearning = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof resetLearning>>,
+    TError,
+    { data: BodyType<ModeBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof resetLearning>>,
+  TError,
+  { data: BodyType<ModeBody> },
+  TContext
+> => {
+  return useMutation(getResetLearningMutationOptions(options));
+};
+
+/**
+ * @summary Audit log of automatic parameter changes (and reverts)
+ */
+export const getGetLearningChangesUrl = (params?: GetLearningChangesParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : value.toString());
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/learning/changes?${stringifiedParams}`
+    : `/api/learning/changes`;
+};
+
+export const getLearningChanges = async (
+  params?: GetLearningChangesParams,
+  options?: RequestInit,
+): Promise<LearningChangesResponse> => {
+  return customFetch<LearningChangesResponse>(
+    getGetLearningChangesUrl(params),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getGetLearningChangesQueryKey = (
+  params?: GetLearningChangesParams,
+) => {
+  return [`/api/learning/changes`, ...(params ? [params] : [])] as const;
+};
+
+export const getGetLearningChangesQueryOptions = <
+  TData = Awaited<ReturnType<typeof getLearningChanges>>,
+  TError = ErrorType<unknown>,
+>(
+  params?: GetLearningChangesParams,
+  options?: {
+    query?: Partial<UseQueryOptions<
+      Awaited<ReturnType<typeof getLearningChanges>>,
+      TError,
+      TData
+    >>;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getGetLearningChangesQueryKey(params);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getLearningChanges>>
+  > = ({ signal }) => getLearningChanges(params, { signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getLearningChanges>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetLearningChangesQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getLearningChanges>>
+>;
+export type GetLearningChangesQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Audit log of automatic parameter changes (and reverts)
+ */
+
+export function useGetLearningChanges<
+  TData = Awaited<ReturnType<typeof getLearningChanges>>,
+  TError = ErrorType<unknown>,
+>(
+  params?: GetLearningChangesParams,
+  options?: {
+    query?: Partial<UseQueryOptions<
+      Awaited<ReturnType<typeof getLearningChanges>>,
+      TError,
+      TData
+    >>;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetLearningChangesQueryOptions(params, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Revert a single auto-applied parameter change
+ */
+export const getRevertLearningChangeUrl = (id: number) => {
+  return `/api/learning/changes/${id}/revert`;
+};
+
+export const revertLearningChange = async (
+  id: number,
+  options?: RequestInit,
+): Promise<JsonObject> => {
+  return customFetch<JsonObject>(getRevertLearningChangeUrl(id), {
+    ...options,
+    method: "POST",
+  });
+};
+
+export const getRevertLearningChangeMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof revertLearningChange>>,
+    TError,
+    { id: number },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof revertLearningChange>>,
+  TError,
+  { id: number },
+  TContext
+> => {
+  const mutationKey = ["revertLearningChange"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof revertLearningChange>>,
+    { id: number }
+  > = (props) => {
+    const { id } = props ?? {};
+
+    return revertLearningChange(id, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type RevertLearningChangeMutationResult = NonNullable<
+  Awaited<ReturnType<typeof revertLearningChange>>
+>;
+
+export type RevertLearningChangeMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Revert a single auto-applied parameter change
+ */
+export const useRevertLearningChange = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof revertLearningChange>>,
+    TError,
+    { id: number },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof revertLearningChange>>,
+  TError,
+  { id: number },
+  TContext
+> => {
+  return useMutation(getRevertLearningChangeMutationOptions(options));
+};
+
+/**
+ * @summary Per-bucket learned TP/SL with sample stats
+ */
+export const getGetLearningExitStatsUrl = () => {
+  return `/api/learning/exit-stats`;
+};
+
+export const getLearningExitStats = async (
+  options?: RequestInit,
+): Promise<LearningExitStatsResponse> => {
+  return customFetch<LearningExitStatsResponse>(getGetLearningExitStatsUrl(), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetLearningExitStatsQueryKey = () => {
+  return [`/api/learning/exit-stats`] as const;
+};
+
+export const getGetLearningExitStatsQueryOptions = <
+  TData = Awaited<ReturnType<typeof getLearningExitStats>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: Partial<UseQueryOptions<
+    Awaited<ReturnType<typeof getLearningExitStats>>,
+    TError,
+    TData
+  >>;
+  request?: SecondParameter<typeof customFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetLearningExitStatsQueryKey();
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getLearningExitStats>>
+  > = ({ signal }) => getLearningExitStats({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getLearningExitStats>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetLearningExitStatsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getLearningExitStats>>
+>;
+export type GetLearningExitStatsQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Per-bucket learned TP/SL with sample stats
+ */
+
+export function useGetLearningExitStats<
+  TData = Awaited<ReturnType<typeof getLearningExitStats>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: Partial<UseQueryOptions<
+    Awaited<ReturnType<typeof getLearningExitStats>>,
+    TError,
+    TData
+  >>;
+  request?: SecondParameter<typeof customFetch>;
+}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetLearningExitStatsQueryOptions(options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Invalidate the exit-optimizer cache (force recompute on next call)
+ */
+export const getRefreshLearningExitsUrl = () => {
+  return `/api/learning/refresh`;
+};
+
+export const refreshLearningExits = async (
+  options?: RequestInit,
+): Promise<JsonObject> => {
+  return customFetch<JsonObject>(getRefreshLearningExitsUrl(), {
+    ...options,
+    method: "POST",
+  });
+};
+
+export const getRefreshLearningExitsMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof refreshLearningExits>>,
+    TError,
+    void,
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof refreshLearningExits>>,
+  TError,
+  void,
+  TContext
+> => {
+  const mutationKey = ["refreshLearningExits"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof refreshLearningExits>>,
+    void
+  > = () => {
+    return refreshLearningExits(requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type RefreshLearningExitsMutationResult = NonNullable<
+  Awaited<ReturnType<typeof refreshLearningExits>>
+>;
+
+export type RefreshLearningExitsMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Invalidate the exit-optimizer cache (force recompute on next call)
+ */
+export const useRefreshLearningExits = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof refreshLearningExits>>,
+    TError,
+    void,
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof refreshLearningExits>>,
+  TError,
+  void,
+  TContext
+> => {
+  return useMutation(getRefreshLearningExitsMutationOptions(options));
+};
+
+/**
+ * @summary Get the current p(win) model summary and gate threshold
+ */
+export const getGetPwinModelUrl = (params?: GetPwinModelParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : value.toString());
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/learning/pwin-model?${stringifiedParams}`
+    : `/api/learning/pwin-model`;
+};
+
+export const getPwinModel = async (
+  params?: GetPwinModelParams,
+  options?: RequestInit,
+): Promise<PwinModelResponse> => {
+  return customFetch<PwinModelResponse>(getGetPwinModelUrl(params), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetPwinModelQueryKey = (params?: GetPwinModelParams) => {
+  return [`/api/learning/pwin-model`, ...(params ? [params] : [])] as const;
+};
+
+export const getGetPwinModelQueryOptions = <
+  TData = Awaited<ReturnType<typeof getPwinModel>>,
+  TError = ErrorType<unknown>,
+>(
+  params?: GetPwinModelParams,
+  options?: {
+    query?: Partial<UseQueryOptions<
+      Awaited<ReturnType<typeof getPwinModel>>,
+      TError,
+      TData
+    >>;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetPwinModelQueryKey(params);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getPwinModel>>> = ({
+    signal,
+  }) => getPwinModel(params, { signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getPwinModel>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetPwinModelQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getPwinModel>>
+>;
+export type GetPwinModelQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Get the current p(win) model summary and gate threshold
+ */
+
+export function useGetPwinModel<
+  TData = Awaited<ReturnType<typeof getPwinModel>>,
+  TError = ErrorType<unknown>,
+>(
+  params?: GetPwinModelParams,
+  options?: {
+    query?: Partial<UseQueryOptions<
+      Awaited<ReturnType<typeof getPwinModel>>,
+      TError,
+      TData
+    >>;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetPwinModelQueryOptions(params, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Retrain the p(win) model for a mode
+ */
+export const getRetrainPwinModelUrl = () => {
+  return `/api/learning/pwin-model/retrain`;
+};
+
+export const retrainPwinModel = async (
+  modeBody?: ModeBody,
+  options?: RequestInit,
+): Promise<JsonObject> => {
+  return customFetch<JsonObject>(getRetrainPwinModelUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(modeBody),
+  });
+};
+
+export const getRetrainPwinModelMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof retrainPwinModel>>,
+    TError,
+    { data: BodyType<ModeBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof retrainPwinModel>>,
+  TError,
+  { data: BodyType<ModeBody> },
+  TContext
+> => {
+  const mutationKey = ["retrainPwinModel"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof retrainPwinModel>>,
+    { data: BodyType<ModeBody> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return retrainPwinModel(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type RetrainPwinModelMutationResult = NonNullable<
+  Awaited<ReturnType<typeof retrainPwinModel>>
+>;
+export type RetrainPwinModelMutationBody = BodyType<ModeBody>;
+export type RetrainPwinModelMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Retrain the p(win) model for a mode
+ */
+export const useRetrainPwinModel = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof retrainPwinModel>>,
+    TError,
+    { data: BodyType<ModeBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof retrainPwinModel>>,
+  TError,
+  { data: BodyType<ModeBody> },
+  TContext
+> => {
+  return useMutation(getRetrainPwinModelMutationOptions(options));
+};
+
+/**
+ * @summary Set the minimum p(win) gate threshold
+ */
+export const getSetPwinThresholdUrl = () => {
+  return `/api/learning/pwin-model/threshold`;
+};
+
+export const setPwinThreshold = async (
+  pwinThresholdBody: PwinThresholdBody,
+  options?: RequestInit,
+): Promise<JsonObject> => {
+  return customFetch<JsonObject>(getSetPwinThresholdUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(pwinThresholdBody),
+  });
+};
+
+export const getSetPwinThresholdMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof setPwinThreshold>>,
+    TError,
+    { data: BodyType<PwinThresholdBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof setPwinThreshold>>,
+  TError,
+  { data: BodyType<PwinThresholdBody> },
+  TContext
+> => {
+  const mutationKey = ["setPwinThreshold"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof setPwinThreshold>>,
+    { data: BodyType<PwinThresholdBody> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return setPwinThreshold(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type SetPwinThresholdMutationResult = NonNullable<
+  Awaited<ReturnType<typeof setPwinThreshold>>
+>;
+export type SetPwinThresholdMutationBody = BodyType<PwinThresholdBody>;
+export type SetPwinThresholdMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Set the minimum p(win) gate threshold
+ */
+export const useSetPwinThreshold = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof setPwinThreshold>>,
+    TError,
+    { data: BodyType<PwinThresholdBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof setPwinThreshold>>,
+  TError,
+  { data: BodyType<PwinThresholdBody> },
+  TContext
+> => {
+  return useMutation(getSetPwinThresholdMutationOptions(options));
+};
+
+/**
+ * @summary Predict the next regime given the current one
+ */
+export const getGetRegimePredictionUrl = (
+  params?: GetRegimePredictionParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : value.toString());
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/learning/regime-prediction?${stringifiedParams}`
+    : `/api/learning/regime-prediction`;
+};
+
+export const getRegimePrediction = async (
+  params?: GetRegimePredictionParams,
+  options?: RequestInit,
+): Promise<RegimePredictionResponse> => {
+  return customFetch<RegimePredictionResponse>(
+    getGetRegimePredictionUrl(params),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getGetRegimePredictionQueryKey = (
+  params?: GetRegimePredictionParams,
+) => {
+  return [
+    `/api/learning/regime-prediction`,
+    ...(params ? [params] : []),
+  ] as const;
+};
+
+export const getGetRegimePredictionQueryOptions = <
+  TData = Awaited<ReturnType<typeof getRegimePrediction>>,
+  TError = ErrorType<unknown>,
+>(
+  params?: GetRegimePredictionParams,
+  options?: {
+    query?: Partial<UseQueryOptions<
+      Awaited<ReturnType<typeof getRegimePrediction>>,
+      TError,
+      TData
+    >>;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getGetRegimePredictionQueryKey(params);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getRegimePrediction>>
+  > = ({ signal }) =>
+    getRegimePrediction(params, { signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getRegimePrediction>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetRegimePredictionQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getRegimePrediction>>
+>;
+export type GetRegimePredictionQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Predict the next regime given the current one
+ */
+
+export function useGetRegimePrediction<
+  TData = Awaited<ReturnType<typeof getRegimePrediction>>,
+  TError = ErrorType<unknown>,
+>(
+  params?: GetRegimePredictionParams,
+  options?: {
+    query?: Partial<UseQueryOptions<
+      Awaited<ReturnType<typeof getRegimePrediction>>,
+      TError,
+      TData
+    >>;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetRegimePredictionQueryOptions(params, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Rebuild the Markov regime-transition predictor
+ */
+export const getRebuildRegimePredictorUrl = () => {
+  return `/api/learning/regime-prediction/rebuild`;
+};
+
+export const rebuildRegimePredictor = async (
+  modeBody?: ModeBody,
+  options?: RequestInit,
+): Promise<JsonObject> => {
+  return customFetch<JsonObject>(getRebuildRegimePredictorUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(modeBody),
+  });
+};
+
+export const getRebuildRegimePredictorMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof rebuildRegimePredictor>>,
+    TError,
+    { data: BodyType<ModeBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof rebuildRegimePredictor>>,
+  TError,
+  { data: BodyType<ModeBody> },
+  TContext
+> => {
+  const mutationKey = ["rebuildRegimePredictor"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof rebuildRegimePredictor>>,
+    { data: BodyType<ModeBody> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return rebuildRegimePredictor(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type RebuildRegimePredictorMutationResult = NonNullable<
+  Awaited<ReturnType<typeof rebuildRegimePredictor>>
+>;
+export type RebuildRegimePredictorMutationBody = BodyType<ModeBody>;
+export type RebuildRegimePredictorMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Rebuild the Markov regime-transition predictor
+ */
+export const useRebuildRegimePredictor = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof rebuildRegimePredictor>>,
+    TError,
+    { data: BodyType<ModeBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof rebuildRegimePredictor>>,
+  TError,
+  { data: BodyType<ModeBody> },
+  TContext
+> => {
+  return useMutation(getRebuildRegimePredictorMutationOptions(options));
 };

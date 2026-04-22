@@ -1,5 +1,4 @@
-import { useGetPortfolioOverview, useGetTradeHistory } from "@workspace/api-client-react";
-import { useQuery } from "@tanstack/react-query";
+import { useGetPortfolioOverview, useGetTradeHistory, useGetPerformanceHistory } from "@workspace/api-client-react";
 import { useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -15,8 +14,6 @@ function formatPercent(value: number) {
   return new Intl.NumberFormat("en-US", { style: "percent", minimumFractionDigits: 2 }).format(value / 100);
 }
 
-type EquityPoint = { date: string; portfolioValue: number; benchmarkValue: number; dailyReturn: number };
-
 export default function Portfolio() {
   const { format: formatCurrency } = useCurrency();
   const [equityMode, setEquityModeState] = useState<"live" | "paper">(() => {
@@ -29,16 +26,10 @@ export default function Portfolio() {
     try { window.localStorage.setItem("mia-equity-mode", mode); } catch {}
   };
   const { data: overview, isLoading: overviewLoading } = useGetPortfolioOverview();
-  const { data: performance, isLoading: performanceLoading } = useQuery<EquityPoint[]>({
-    queryKey: ["portfolio-performance", equityMode],
-    queryFn: async () => {
-      const base = import.meta.env.BASE_URL;
-      const res = await fetch(`${base}api/portfolio/performance?mode=${equityMode}`);
-      if (!res.ok) throw new Error("Failed to load equity curve");
-      return res.json();
-    },
-    refetchInterval: 60_000,
-  });
+  const { data: performance, isLoading: performanceLoading } = useGetPerformanceHistory(
+    { mode: equityMode },
+    { query: { refetchInterval: 60_000 } },
+  );
   const { data: trades, isLoading: tradesLoading } = useGetTradeHistory({ limit: 100, mode: "all" });
 
   return (

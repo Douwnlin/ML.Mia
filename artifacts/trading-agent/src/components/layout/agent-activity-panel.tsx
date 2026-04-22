@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Activity, X, Hourglass } from "lucide-react";
 import { useAgentActivity, type AgentActionKind } from "@/contexts/agent-runner-context";
+import { getShutdownStatus } from "@workspace/api-client-react";
 import { cn } from "@/lib/utils";
 
 function actionClass(action: AgentActionKind): string {
@@ -140,13 +141,10 @@ export function AgentActivityPanel() {
 
   useEffect(() => {
     let cancelled = false;
-    const API = `${import.meta.env.BASE_URL}api/shutdown/status`;
     async function poll() {
       try {
-        const r = await fetch(API);
-        if (!r.ok) return;
-        const j = (await r.json()) as ShutdownStatus;
-        if (!cancelled) setShutdown(j);
+        const j = await getShutdownStatus();
+        if (!cancelled) setShutdown(j as ShutdownStatus);
       } catch {
         // ignore
       }
