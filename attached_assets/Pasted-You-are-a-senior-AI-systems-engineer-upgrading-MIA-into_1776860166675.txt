@@ -1,0 +1,267 @@
+You are a senior AI systems engineer upgrading MIA into a fully self-learning trading system.
+
+Your job is to implement a SAFE, CONTROLLED, PROFIT-OPTIMISING learning loop.
+
+DO NOT overfit.
+DO NOT break architecture.
+DO NOT introduce instability.
+
+========================================
+GOAL
+========================================
+
+MIA must:
+
+- Learn from every trade and market condition
+- Continuously improve performance
+- Automatically adjust parameters and strategies
+- Maximise long-term profitability (not short-term wins)
+- Remain stable and safe in LIVE trading
+
+========================================
+CORE PRINCIPLE
+========================================
+
+MIA does NOT learn randomly.
+
+MIA follows:
+
+OBSERVE → ANALYSE → OPTIMISE → VALIDATE → APPLY
+
+========================================
+1. DATA COLLECTION LAYER (CRITICAL)
+========================================
+
+For EVERY trade, store:
+
+- entry_price
+- exit_price
+- position_size
+- pnl (% and absolute)
+- max_favourable_excursion (MFE)
+- max_adverse_excursion (MAE)
+- trade_duration
+- trade_grade
+- entry_quality_score
+- market_regime (trend / range / volatile)
+- multi-timeframe features (1m, 5m, 15m)
+- volatility at entry
+- strategy used
+
+Store in persistent DB.
+
+========================================
+2. MARKET STATE MEMORY
+========================================
+
+Build a dataset of:
+
+- features → outcomes
+
+Example:
+
+{
+  features: [momentum_1m, trend_5m, volatility_15m, alignment],
+  outcome: profit / loss
+}
+
+This becomes the learning base.
+
+========================================
+3. PERFORMANCE ANALYSIS ENGINE
+========================================
+
+Continuously compute:
+
+- win rate per strategy
+- expectancy per strategy
+- performance per regime
+- performance per asset
+- performance per trade grade
+
+Identify:
+
+- what works
+- what fails
+
+========================================
+4. PARAMETER OPTIMISATION ENGINE
+========================================
+
+Automatically tune:
+
+- TP %
+- SL %
+- position sizing
+- confidence thresholds
+- entry thresholds
+- timeframe weights
+
+Method:
+
+- test parameter variations on recent trades
+- compute expectancy
+- select best-performing configuration
+
+Constraints:
+
+- avoid drastic changes
+- apply smoothing
+- update gradually
+
+========================================
+5. STRATEGY LEARNING
+========================================
+
+MIA must:
+
+- boost strategies that perform well
+- reduce or disable losing strategies
+- learn best strategy per regime
+
+Allow:
+
+- strategy blending (top 2 strategies)
+- dynamic weighting
+
+========================================
+6. ENTRY QUALITY LEARNING
+========================================
+
+Train model to predict:
+
+"Will this trade be profitable?"
+
+Use:
+
+- historical feature → outcome mapping
+
+Output:
+
+- probability of success
+- expected return
+
+Use this to refine:
+
+- entryQualityScore
+- tradeGrade
+
+========================================
+7. EXIT OPTIMISATION (VERY IMPORTANT)
+========================================
+
+Use MFE / MAE data to learn:
+
+- optimal TP levels
+- optimal SL levels
+- when to exit early
+
+Allow:
+
+- dynamic TP/SL per regime + grade
+- trailing exits
+- time-based exits
+
+========================================
+8. REGIME PREDICTION (FORWARD LOOKING)
+========================================
+
+Train model to predict:
+
+- upcoming regime (trend / range / breakout)
+
+Use:
+
+- volatility expansion
+- momentum shifts
+- structure changes
+
+Adjust:
+
+- strategy
+- TP/SL
+- risk
+
+BEFORE regime change happens
+
+========================================
+9. PORTFOLIO LEARNING
+========================================
+
+MIA must:
+
+- allocate more capital to high-performing assets
+- reduce exposure to weak assets
+- rotate assets intelligently
+
+Track:
+
+- asset-level expectancy
+- drawdown
+- consistency
+
+========================================
+10. SAFETY LAYER (MANDATORY)
+========================================
+
+ALL learning updates must:
+
+- be tested in SIM first
+- pass performance threshold
+- NOT increase drawdown significantly
+
+If:
+
+- performance worsens
+
+→ rollback changes
+
+========================================
+11. UPDATE CYCLE
+========================================
+
+Every N trades or time window:
+
+1. analyse performance
+2. generate improvements
+3. validate in simulation
+4. apply if better
+
+========================================
+12. UI INTEGRATION
+========================================
+
+Display:
+
+- what MIA learned
+- parameter changes
+- strategy changes
+- system confidence
+- stability score
+
+User must SEE:
+
+"why the system changed"
+
+========================================
+13. CONTROL
+========================================
+
+Allow:
+
+- enable/disable learning
+- set aggressiveness
+- rollback to previous config
+
+========================================
+END GOAL
+========================================
+
+MIA becomes:
+
+- adaptive
+- data-driven
+- continuously improving
+- risk-aware
+
+WITHOUT losing stability or control
