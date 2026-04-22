@@ -1,0 +1,259 @@
+You are a senior full-stack + systems QA engineer.
+
+Your task is to run a COMPLETE END-TO-END DIAGNOSIS of the MIA system across:
+
+- GitHub repo sync
+- Cursor backend (Python brain)
+- Replit agent + UI (web/)
+- API communication layer
+- Learning + ML systems
+
+========================================
+GOAL
+========================================
+
+Verify that ALL system components:
+
+1. Are correctly integrated
+2. Communicate properly
+3. Produce expected behaviour
+4. Stay in sync across environments
+
+========================================
+TEST SCOPE
+========================================
+
+----------------------------------------
+1. GITHUB SYNC
+----------------------------------------
+
+Verify:
+
+- Replit and Cursor are using same repo state
+- latest commits are pulled
+- no drift between environments
+
+Check:
+
+- schema consistency
+- shared types consistency
+- endpoint definitions match usage
+
+----------------------------------------
+2. API CONTRACT VALIDATION
+----------------------------------------
+
+Test:
+
+POST /api/external/decision
+
+Verify response ALWAYS includes:
+
+- signal
+- confidence
+- entryQuality
+- tradeGrade
+- positionSize
+- tp
+- sl
+- reasoning
+- version
+
+Check:
+
+- no null values
+- correct types
+- correct ranges
+
+----------------------------------------
+3. CONFIG FLOW (UI → BRAIN)
+----------------------------------------
+
+Test:
+
+1. Change config in UI
+2. Trigger decision
+3. Confirm backend receives config
+4. Confirm decision output changes
+
+Check:
+
+- minConfidenceToBuy
+- autoConfigEnabled
+- aggressiveness
+- TP/SL settings
+
+----------------------------------------
+4. ACTION FLOW (UI → EXECUTION)
+----------------------------------------
+
+Test:
+
+- run
+- run-all
+- stop
+- simulate vs live
+- retrain p(win)
+- rebuild regime predictor
+- run auto-config
+- clear overrides
+
+Verify:
+
+- endpoints triggered
+- system state updates
+
+----------------------------------------
+5. DECISION PIPELINE
+----------------------------------------
+
+Test:
+
+Trigger decision and verify:
+
+- signal valid
+- confidence calibrated
+- p(win) used
+- regime handled correctly
+- TP/SL applied
+
+----------------------------------------
+6. LEARNING SYSTEMS
+----------------------------------------
+
+Test after trade close:
+
+Verify:
+
+- p(win) model updates
+- memory updates
+- auto-config triggers
+- threshold optimizer runs
+
+----------------------------------------
+7. FEEDBACK LOOP (CRITICAL)
+----------------------------------------
+
+Verify:
+
+Trade closes →
+→ feedback sent to brain →
+→ learning updated →
+→ next decision changes
+
+----------------------------------------
+8. UI VISIBILITY
+----------------------------------------
+
+Verify UI displays:
+
+- p(win stats)
+- regime prediction
+- auto-config status
+- learning memory
+- decision reasoning
+
+Check for:
+
+- missing panels
+- stale data
+- placeholders
+
+----------------------------------------
+9. SYSTEM HEALTH CHECK
+----------------------------------------
+
+Call:
+
+GET /api/system/health
+
+Verify all components:
+
+- correct status (online/degraded/offline)
+- accurate details
+- no false positives
+
+----------------------------------------
+10. ERROR HANDLING
+----------------------------------------
+
+Simulate:
+
+- API failure
+- invalid response
+- timeout
+
+Verify:
+
+- fallback behaviour (HOLD)
+- no crashes
+- proper logging
+
+========================================
+OUTPUT FORMAT (MANDATORY)
+========================================
+
+Return:
+
+----------------------------------------
+1. SUMMARY TABLE
+----------------------------------------
+
+Category | Status (PASS / PARTIAL / FAIL) | Notes
+
+----------------------------------------
+2. WORKING SYSTEMS
+----------------------------------------
+
+List all components confirmed working end-to-end.
+
+----------------------------------------
+3. BROKEN / MISSING SYSTEMS
+----------------------------------------
+
+For each issue:
+
+- description
+- where it breaks (Cursor / Replit / API)
+- severity (P0 / P1 / P2)
+
+----------------------------------------
+4. ROOT CAUSE ANALYSIS
+----------------------------------------
+
+Explain WHY each issue exists.
+
+----------------------------------------
+5. FIX PLAN
+----------------------------------------
+
+For each issue:
+
+- exact fix required
+- which side (Cursor or Replit)
+- priority
+
+----------------------------------------
+6. OPTIONAL AUTO-FIX
+----------------------------------------
+
+If safe, implement fixes directly.
+
+========================================
+IMPORTANT RULES
+========================================
+
+- DO NOT assume anything works — verify everything
+- Be strict and critical
+- Prioritise system integrity over convenience
+
+========================================
+END GOAL
+========================================
+
+Produce a complete system diagnosis so MIA becomes:
+
+- fully synced
+- fully functional
+- fully observable
+- production-ready
