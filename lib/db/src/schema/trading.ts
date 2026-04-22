@@ -33,6 +33,9 @@ export const agentConfigTable = pgTable("agent_config", {
   assetRotationDrawdownPct: real("asset_rotation_drawdown_pct").notNull().default(8),
   assetRotationStickyBonus: real("asset_rotation_sticky_bonus").notNull().default(0.1),
   assetRotationLookbackTrades: integer("asset_rotation_lookback_trades").notNull().default(50),
+  // Master learning controls
+  learningEnabled: boolean("learning_enabled").notNull().default(true),
+  learningAggressiveness: real("learning_aggressiveness").notNull().default(0.5),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
 
@@ -139,6 +142,20 @@ export const tradeLessonsTable = pgTable("trade_lessons", {
   signalSnapshot: jsonb("signal_snapshot").$type<Record<string, unknown>>().notNull().default({}),
   lesson: text("lesson").notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const parameterChangesTable = pgTable("parameter_changes", {
+  id: serial("id").primaryKey(),
+  scope: text("scope").notNull(), // e.g. "exit-optimizer", "asset-rotation", "entry-threshold"
+  paramKey: text("param_key").notNull(), // e.g. "tpSl:A:bullish_trend", "disabled:TSLA"
+  oldValue: jsonb("old_value").$type<unknown>(),
+  newValue: jsonb("new_value").$type<unknown>().notNull(),
+  reason: text("reason").notNull(),
+  source: text("source").notNull().default("auto"), // "auto" | "manual" | "system"
+  status: text("status").notNull().default("applied"), // "applied" | "reverted"
+  metadata: jsonb("metadata").$type<Record<string, unknown>>().notNull().default({}),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  revertedAt: timestamp("reverted_at"),
 });
 
 export const insertTradeSchema = createInsertSchema(tradesTable).omit({ id: true, timestamp: true });

@@ -178,6 +178,38 @@ export default function Config() {
               </div>
             </div>
 
+            <div className="space-y-3 pt-4 border rounded-lg p-4 bg-card/50">
+              <div className="flex items-center justify-between">
+                <div>
+                  <Label className="text-base">Self-learning master switch</Label>
+                  <p className="text-xs text-muted-foreground mt-1">
+                    When OFF, the optimizer falls back to the fixed grade table and stops auto-tuning. Audit log keeps recording but no new learned parameters are applied.
+                  </p>
+                </div>
+                <Switch
+                  checked={formData.learningEnabled !== false}
+                  onCheckedChange={(v) => setFormData({ ...formData, learningEnabled: v })}
+                  className="data-[state=checked]:bg-emerald-500"
+                  data-testid="switch-learning-enabled"
+                />
+              </div>
+              <div className={`pt-2 ${formData.learningEnabled === false ? "opacity-50 pointer-events-none" : ""}`}>
+                <div className="flex justify-between mb-2">
+                  <Label>Learning aggressiveness</Label>
+                  <span className="text-sm font-mono text-muted-foreground">{Math.round((formData.learningAggressiveness ?? 0.5) * 100)}%</span>
+                </div>
+                <Slider
+                  value={[(formData.learningAggressiveness ?? 0.5) * 100]}
+                  min={0} max={100} step={5}
+                  onValueChange={([v]) => setFormData({ ...formData, learningAggressiveness: v / 100 })}
+                  disabled={formData.learningEnabled === false}
+                />
+                <p className="text-xs text-muted-foreground mt-2">
+                  Lower = smaller, slower parameter steps (safer). Higher = larger, faster steps (more adaptive). Used as a multiplier on future auto-tuning step sizes.
+                </p>
+              </div>
+            </div>
+
             <div className="space-y-3 pt-4">
               <div className="flex items-center justify-between">
                 <div>

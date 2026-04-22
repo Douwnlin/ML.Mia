@@ -2,6 +2,7 @@ import { db, tradeOutcomesTable } from "@workspace/db";
 import { desc } from "drizzle-orm";
 import { adaptiveTpSlForGrade } from "./adaptive-tp-sl.js";
 import { getCloseCounter } from "./exit-outcomes.js";
+import { isLearningEnabled, recordParamChange } from "./learning-control.js";
 import { logger } from "./logger.js";
 
 const MIN_SAMPLES = 20;
@@ -109,7 +110,53 @@ async function ensureCache(): Promise<Map<string, BucketStats>> {
   const stale = cache === null || (cur - cacheBuiltAtCounter) >= RECOMPUTE_EVERY_N_CLOSES;
   if (stale) {
     try {
-      cache = await rebuildCache();
+      const prev = cache;
+      const next = await rebuildCache();
+      // Audit-log bucket changes (TP/SL moves ≥0.05%, learned↔fallback transitions, removals).
+      if (prev) {
+        for (const [k, nv] of next.entries()) {
+          const old = prev.get(k);
+          if (nv.source === "learned") {
+            const oldLearned = old?.source === "learned";
+            const tpChanged = !oldLearned || Math.abs((old!.tp) - nv.tp) >= 0.05;
+            const slChanged = !oldLearned || Math.abs((old!.sl) - nv.sl) >= 0.05;
+            if (tpChanged || slChanged) {
+              void recordParamChange({
+                scope: "exit-optimizer",
+                paramKey: `tpSl:${nv.grade}:${nv.regime}`,
+                oldValue: oldLearned ? { tp: old!.tp, sl: old!.sl, source: "learned" } : (old ? { tp: old.tp, sl: old.sl, source: "fallback" } : null),
+                newValue: { tp: nv.tp, sl: nv.sl, source: "learned" },
+                reason: `Recomputed from ${nv.count} closed trades (winRate ${(nv.winRate * 100).toFixed(1)}%, expectancy ${nv.expectancy.toFixed(3)}%)`,
+                metadata: { samples: nv.count, winRate: nv.winRate, expectancy: nv.expectancy },
+              });
+            }
+          } else if (old?.source === "learned") {
+            // learned → fallback transition (sample count dropped or rebuild reset)
+            void recordParamChange({
+              scope: "exit-optimizer",
+              paramKey: `tpSl:${nv.grade}:${nv.regime}`,
+              oldValue: { tp: old.tp, sl: old.sl, source: "learned" },
+              newValue: { tp: nv.tp, sl: nv.sl, source: "fallback" },
+              reason: `Reverted to fallback table — only ${nv.count} samples available (need ≥20)`,
+              metadata: { samples: nv.count },
+            });
+          }
+        }
+        // Buckets that disappeared entirely
+        for (const [k, ov] of prev.entries()) {
+          if (!next.has(k) && ov.source === "learned") {
+            void recordParamChange({
+              scope: "exit-optimizer",
+              paramKey: `tpSl:${ov.grade}:${ov.regime}`,
+              oldValue: { tp: ov.tp, sl: ov.sl, source: "learned" },
+              newValue: { source: "fallback", reason: "no-samples" },
+              reason: `Bucket dropped from cache — no recent closed trades`,
+              metadata: {},
+            });
+          }
+        }
+      }
+      cache = next;
       cacheBuiltAtCounter = cur;
       logger.info({ buckets: cache.size, sampledClosed: cur }, "Exit-optimizer cache rebuilt");
     } catch (err) {
@@ -124,6 +171,11 @@ export async function getOptimalTpSl(
   grade: string | null,
   regime: string | null,
 ): Promise<{ tp: number; sl: number; source: "learned" | "fallback"; samples: number }> {
+  // Master kill switch: when learning disabled, always return fallback table.
+  if (!(await isLearningEnabled())) {
+    const fb = adaptiveTpSlForGrade((grade ?? null) as "A+" | "A" | "B" | "C" | null);
+    return { tp: fb.tpPercent, sl: fb.slPercent, source: "fallback", samples: 0 };
+  }
   const c = await ensureCache();
   const exact = c.get(bucketKey(grade, regime));
   if (exact && exact.source === "learned") {

@@ -1,6 +1,7 @@
 import { db, tradesTable, strategyMemoryTable, tradeLessonsTable, positionsTable } from "@workspace/db";
 import { eq, and, desc, sql } from "drizzle-orm";
 import type { TechnicalIndicators, Signal } from "./trading-engine.js";
+import { isLearningEnabled } from "./learning-control.js";
 
 const STRATEGIES = ["momentum", "mean_reversion", "trend_following", "breakout"] as const;
 export type Strategy = typeof STRATEGIES[number];
@@ -180,6 +181,12 @@ export async function applyMemoryToSignal(
   let confidence = base.confidence;
   let suppressed = false;
 
+  // Master kill switch: skip memory application entirely when learning is disabled.
+  if (!(await isLearningEnabled())) {
+    reasoning.push(`[LEARN] disabled by master switch — base signal used as-is`);
+    return { signal, confidence, reasoning, suppressed };
+  }
+
   if (!mem || mem.sampleCount < MIN_SAMPLES_FOR_TRUST) {
     if (mem) reasoning.push(`[LEARN] limited memory (${mem.sampleCount} closed trades) — using base signal as-is`);
     return { signal, confidence, reasoning, suppressed };
@@ -235,6 +242,8 @@ export async function recordOutcome(opts: {
   indicators: TechnicalIndicators;
   holdSeconds: number;
 }): Promise<void> {
+  // Master kill switch: when learning is disabled, do not write to memory or lessons.
+  if (!(await isLearningEnabled())) return;
   const { symbol, mode, entryPrice, exitPrice, pnl, regime, indicators, holdSeconds } = opts;
   let { strategy } = opts;
   if (!STRATEGIES.includes(strategy as Strategy)) {

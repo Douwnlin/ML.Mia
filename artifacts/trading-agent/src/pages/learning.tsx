@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
-import { Brain, TrendingUp, TrendingDown, Sparkles, RefreshCw, Trash2, Database } from "lucide-react";
+import { Brain, TrendingUp, TrendingDown, Sparkles, RefreshCw, Trash2, Database, Activity, Undo2 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 
 const API_BASE = `${import.meta.env.BASE_URL}api`;
@@ -135,6 +135,19 @@ export default function Learning() {
     },
   });
 
+  const { data: changesData, refetch: refetchChanges } = useQuery<{ changes: Array<{
+    id: number; scope: string; paramKey: string; oldValue: unknown; newValue: unknown;
+    reason: string; source: string; status: string; createdAt: string; revertedAt: string | null;
+  }> }>({
+    queryKey: ["learning-changes"],
+    queryFn: () => fetch(`${API_BASE}/learning/changes?limit=30`).then(r => r.json()),
+    refetchInterval: 15000,
+  });
+  const revertMut = useMutation({
+    mutationFn: (id: number) => fetch(`${API_BASE}/learning/changes/${id}/revert`, { method: "POST" }).then(r => r.json()),
+    onSuccess: () => { toast({ title: "Change reverted" }); refetchChanges(); },
+  });
+
   const winRatePct = stats ? (stats.winRate * 100).toFixed(1) : "—";
   const targetGap = stats ? (100 - stats.winRate * 100).toFixed(1) : "—";
 
@@ -170,6 +183,75 @@ export default function Learning() {
           </Button>
         </div>
       </div>
+
+      <Card data-testid="card-learning-activity">
+        <CardHeader className="pb-3">
+          <div className="flex items-center justify-between">
+            <div>
+              <CardTitle className="flex items-center gap-2"><Activity className="w-5 h-5 text-primary" /> Learning Activity</CardTitle>
+              <CardDescription>What MIA changed automatically, why, and when. Revert any change to roll back to the previous value.</CardDescription>
+            </div>
+            <Button size="sm" variant="outline" onClick={() => refetchChanges()}>
+              <RefreshCw className="w-4 h-4 mr-2" /> Refresh
+            </Button>
+          </div>
+        </CardHeader>
+        <CardContent>
+          {!changesData ? (
+            <Skeleton className="h-32 w-full" />
+          ) : changesData.changes.length === 0 ? (
+            <div className="text-sm text-muted-foreground py-6 text-center">No automatic changes yet — they'll appear here as MIA re-tunes parameters from new trade outcomes.</div>
+          ) : (
+            <div className="overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>When</TableHead>
+                    <TableHead>Scope</TableHead>
+                    <TableHead>Parameter</TableHead>
+                    <TableHead>Change</TableHead>
+                    <TableHead>Reason</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead className="text-right">Actions</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {changesData.changes.map((c) => {
+                    const fmt = (v: unknown) => v === null || v === undefined ? "—" : (typeof v === "object" ? JSON.stringify(v) : String(v));
+                    return (
+                      <TableRow key={c.id} data-testid={`row-change-${c.id}`}>
+                        <TableCell className="text-xs whitespace-nowrap">{new Date(c.createdAt).toLocaleString()}</TableCell>
+                        <TableCell><Badge variant="outline">{c.scope}</Badge></TableCell>
+                        <TableCell className="font-mono text-xs">{c.paramKey}</TableCell>
+                        <TableCell className="text-xs">
+                          <span className="text-muted-foreground">{fmt(c.oldValue)}</span>
+                          <span className="mx-2">→</span>
+                          <span className="font-medium">{fmt(c.newValue)}</span>
+                        </TableCell>
+                        <TableCell className="text-xs max-w-[280px]">{c.reason}</TableCell>
+                        <TableCell>
+                          {c.status === "reverted"
+                            ? <Badge variant="secondary">Reverted</Badge>
+                            : <Badge variant="default" className="bg-emerald-500/15 text-emerald-400 border-emerald-500/30">Applied</Badge>}
+                        </TableCell>
+                        <TableCell className="text-right">
+                          {c.status === "applied" && c.source === "auto" && (
+                            <Button size="sm" variant="ghost" disabled={revertMut.isPending}
+                              onClick={() => { if (confirm("Revert this change?")) revertMut.mutate(c.id); }}
+                              data-testid={`button-revert-${c.id}`}>
+                              <Undo2 className="w-3.5 h-3.5 mr-1" /> Revert
+                            </Button>
+                          )}
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+            </div>
+          )}
+        </CardContent>
+      </Card>
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
         <Card>

@@ -1,6 +1,7 @@
 import { db, tradesTable, agentConfigTable } from "@workspace/db";
 import { eq, and, desc, sql } from "drizzle-orm";
 import { logger } from "./logger.js";
+import { recordParamChange } from "./learning-control.js";
 
 export type Mode = "live" | "paper";
 
@@ -144,18 +145,35 @@ export async function refreshSnapshot(
     const lossStreak = computeLossStreak(pnls);
     const drawdownPct = computeDrawdownPct(pnls);
 
-    // Apply auto-disable rules
+    // Apply auto-disable rules (and audit-log first-time disables this cycle).
+    const wasDisabled = prev?.disabled.has(symbol) ?? false;
     if (lossStreak >= lossStreakThreshold && !disabled.has(symbol)) {
-      disabled.set(symbol, {
-        until: now + cooldownSec * 1000,
-        reason: `Loss streak ${lossStreak} ≥ ${lossStreakThreshold}`,
-      });
+      const reason = `Loss streak ${lossStreak} ≥ ${lossStreakThreshold}`;
+      disabled.set(symbol, { until: now + cooldownSec * 1000, reason });
+      if (!wasDisabled) {
+        void recordParamChange({
+          scope: "asset-rotation",
+          paramKey: `disabled:${mode}:${symbol}`,
+          oldValue: { active: true },
+          newValue: { active: false, until: now + cooldownSec * 1000 },
+          reason,
+          metadata: { mode, symbol, lossStreak, cooldownSec },
+        });
+      }
     }
     if (drawdownPct >= drawdownPctThreshold && !disabled.has(symbol)) {
-      disabled.set(symbol, {
-        until: now + cooldownSec * 2 * 1000,
-        reason: `Drawdown ${drawdownPct.toFixed(1)}% ≥ ${drawdownPctThreshold}%`,
-      });
+      const reason = `Drawdown ${drawdownPct.toFixed(1)}% ≥ ${drawdownPctThreshold}%`;
+      disabled.set(symbol, { until: now + cooldownSec * 2 * 1000, reason });
+      if (!wasDisabled) {
+        void recordParamChange({
+          scope: "asset-rotation",
+          paramKey: `disabled:${mode}:${symbol}`,
+          oldValue: { active: true },
+          newValue: { active: false, until: now + cooldownSec * 2 * 1000 },
+          reason,
+          metadata: { mode, symbol, drawdownPct, cooldownSec: cooldownSec * 2 },
+        });
+      }
     }
 
     // Raw score: performance - drawdown penalty - loss streak penalty + sticky

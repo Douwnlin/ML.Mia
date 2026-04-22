@@ -1,8 +1,52 @@
 import { Router } from "express";
 import { getAllBucketStats, getOptimalTpSl, invalidateExitOptimizerCache } from "../lib/exit-optimizer.js";
 import { computeBestExpectancy } from "../lib/expectancy-optimizer.js";
+import {
+  listParamChanges,
+  revertParamChange,
+  isLearningEnabled,
+  getLearningAggressiveness,
+} from "../lib/learning-control.js";
 
 const router = Router();
+
+// Master learning status (kill switch + aggressiveness).
+router.get("/status", async (_req, res) => {
+  const [enabled, aggressiveness] = await Promise.all([isLearningEnabled(), getLearningAggressiveness()]);
+  res.json({ enabled, aggressiveness });
+});
+
+// Audit log of automatic parameter changes (and reverts).
+router.get("/changes", async (req, res) => {
+  const limit = Math.min(500, Math.max(1, parseInt(String(req.query.limit ?? "100"), 10) || 100));
+  const scope = typeof req.query.scope === "string" && req.query.scope ? req.query.scope : undefined;
+  const rows = await listParamChanges(limit, scope);
+  res.json({
+    changes: rows.map(r => ({
+      id: r.id,
+      scope: r.scope,
+      paramKey: r.paramKey,
+      oldValue: r.oldValue,
+      newValue: r.newValue,
+      reason: r.reason,
+      source: r.source,
+      status: r.status,
+      metadata: r.metadata,
+      createdAt: r.createdAt.toISOString(),
+      revertedAt: r.revertedAt?.toISOString() ?? null,
+    })),
+  });
+});
+
+router.post("/changes/:id/revert", async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  if (!Number.isFinite(id)) return res.status(400).json({ error: "invalid id" });
+  const reason = (req.body?.reason as string | undefined) ?? "manual revert";
+  const result = await revertParamChange(id, reason);
+  if (!result.ok) return res.status(404).json({ error: "change not found" });
+  invalidateExitOptimizerCache(); // force optimizer to re-read on next call
+  res.json({ ok: true });
+});
 
 // Per-bucket learned TP/SL with sample stats.
 router.get("/exit-stats", async (_req, res) => {

@@ -14,6 +14,7 @@ import { computeTradeBudget, getSymbolBuyHeadroomUsd, getPerSymbolBudget } from 
 import { startGracefulShutdown, getShutdownState } from "../lib/graceful-shutdown.js";
 import { adaptiveTpSlForGrade } from "../lib/adaptive-tp-sl.js";
 import { getOptimalTpSl } from "../lib/exit-optimizer.js";
+import { invalidateLearningFlags } from "../lib/learning-control.js";
 import { recordTradeOutcome } from "../lib/exit-outcomes.js";
 import { rotationAllowsEntry, maybeRefresh as refreshRotation } from "../lib/asset-rotation.js";
 import {
@@ -651,6 +652,8 @@ router.get("/config", async (req, res) => {
     assetRotationDrawdownPct: c.assetRotationDrawdownPct,
     assetRotationStickyBonus: c.assetRotationStickyBonus,
     assetRotationLookbackTrades: c.assetRotationLookbackTrades,
+    learningEnabled: c.learningEnabled !== false,
+    learningAggressiveness: c.learningAggressiveness ?? 0.5,
   });
 });
 
@@ -658,7 +661,7 @@ router.get("/config", async (req, res) => {
 router.put("/config", async (req, res) => {
   const configs = await db.select().from(agentConfigTable).limit(1);
   const updates: Partial<typeof req.body> = {};
-  const allowed = ["strategy", "riskTolerance", "maxPositionSize", "stopLossPercent", "takeProfitPercent", "rebalanceInterval", "executionTiming", "enabled", "externalModelUrl", "coinbaseApiKey", "coinbaseApiSecret", "maxConcurrentTrades", "tradeSizeUsd", "tradeSizePercent", "adaptiveTpSl", "assetRotationEnabled", "assetRotationMaxActive", "assetRotationCoreSlots", "assetRotationIntervalSec", "assetRotationDisableCooldownSec", "assetRotationLossStreak", "assetRotationDrawdownPct", "assetRotationStickyBonus", "assetRotationLookbackTrades"];
+  const allowed = ["strategy", "riskTolerance", "maxPositionSize", "stopLossPercent", "takeProfitPercent", "rebalanceInterval", "executionTiming", "enabled", "externalModelUrl", "coinbaseApiKey", "coinbaseApiSecret", "maxConcurrentTrades", "tradeSizeUsd", "tradeSizePercent", "adaptiveTpSl", "assetRotationEnabled", "assetRotationMaxActive", "assetRotationCoreSlots", "assetRotationIntervalSec", "assetRotationDisableCooldownSec", "assetRotationLossStreak", "assetRotationDrawdownPct", "assetRotationStickyBonus", "assetRotationLookbackTrades", "learningEnabled", "learningAggressiveness"];
   for (const key of allowed) {
     if (req.body[key] !== undefined) updates[key] = req.body[key];
   }
@@ -714,9 +717,15 @@ router.put("/config", async (req, res) => {
       if (Number.isFinite(n)) dbUpdates[k] = n;
     }
   }
+  if (updates.learningEnabled !== undefined) dbUpdates.learningEnabled = !!updates.learningEnabled;
+  if (updates.learningAggressiveness !== undefined) {
+    const n = Number(updates.learningAggressiveness);
+    if (Number.isFinite(n)) dbUpdates.learningAggressiveness = Math.max(0, Math.min(1, n));
+  }
   dbUpdates.updatedAt = new Date();
 
   const [c] = await db.update(agentConfigTable).set(dbUpdates).where(eq(agentConfigTable.id, configs[0].id)).returning();
+  invalidateLearningFlags();
   return res.json({
     strategy: c.strategy,
     riskTolerance: c.riskTolerance,
