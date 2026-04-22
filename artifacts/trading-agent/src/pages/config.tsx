@@ -183,8 +183,9 @@ export default function Config() {
                 <div>
                   <Label>Adaptive TP/SL (MIA grade-driven)</Label>
                   <p className="text-xs text-muted-foreground mt-1">
-                    When ON, each new live BUY uses TP/SL chosen from MIA's trade grade —
-                    A+: 2.5%/1.1% &middot; A: 1.75%/1.0% &middot; B: 1.0%/0.8%. Manual sliders below are ignored for new positions.
+                    When ON, each new BUY (live <em>and</em> paper/sim) uses TP/SL chosen from MIA's trade grade and
+                    learned from past trade outcomes per (grade × regime) — fallback table: A+: 2.5%/1.1% &middot; A: 1.75%/1.0% &middot; B: 1.0%/0.8%.
+                    Manual sliders below are ignored for new positions.
                   </p>
                 </div>
                 <Switch
