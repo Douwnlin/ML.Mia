@@ -696,6 +696,18 @@ export const GetPriceHistoryPeriod = {
   "3mo": "3mo",
 } as const;
 
+export type GetWatchlistParams = {
+  mode?: GetWatchlistMode;
+};
+
+export type GetWatchlistMode =
+  (typeof GetWatchlistMode)[keyof typeof GetWatchlistMode];
+
+export const GetWatchlistMode = {
+  live: "live",
+  paper: "paper",
+} as const;
+
 export type UpdateSelectedSymbolsBody = {
   symbols: string[];
 };

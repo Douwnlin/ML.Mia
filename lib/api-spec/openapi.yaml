@@ -298,6 +298,14 @@ paths:
       operationId: getWatchlist
       tags: [market]
       summary: Get watchlist of tradeable symbols
+      parameters:
+        - name: mode
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [live, paper]
+            default: live
       responses:
         "200":
           description: Symbol list

@@ -714,6 +714,12 @@ export const GetPriceHistoryResponse = zod.array(GetPriceHistoryResponseItem);
 /**
  * @summary Get watchlist of tradeable symbols
  */
+export const getWatchlistQueryModeDefault = `live`;
+
+export const GetWatchlistQueryParams = zod.object({
+  mode: zod.enum(["live", "paper"]).default(getWatchlistQueryModeDefault),
+});
+
 export const GetWatchlistResponseItem = zod.object({
   symbol: zod.string(),
   name: zod.string(),

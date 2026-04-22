@@ -27,6 +27,7 @@ import type {
   GetTechnicalIndicatorsParams,
   GetTradeHistoryParams,
   GetTradingSignalParams,
+  GetWatchlistParams,
   HealthStatus,
   InspectSignalBatchBody,
   InspectTradingSignalParams,
@@ -1328,41 +1329,57 @@ export function useGetPriceHistory<
 /**
  * @summary Get watchlist of tradeable symbols
  */
-export const getGetWatchlistUrl = () => {
-  return `/api/market/symbols`;
+export const getGetWatchlistUrl = (params?: GetWatchlistParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : value.toString());
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/market/symbols?${stringifiedParams}`
+    : `/api/market/symbols`;
 };
 
 export const getWatchlist = async (
+  params?: GetWatchlistParams,
   options?: RequestInit,
 ): Promise<SymbolInfo[]> => {
-  return customFetch<SymbolInfo[]>(getGetWatchlistUrl(), {
+  return customFetch<SymbolInfo[]>(getGetWatchlistUrl(params), {
     ...options,
     method: "GET",
   });
 };
 
-export const getGetWatchlistQueryKey = () => {
-  return [`/api/market/symbols`] as const;
+export const getGetWatchlistQueryKey = (params?: GetWatchlistParams) => {
+  return [`/api/market/symbols`, ...(params ? [params] : [])] as const;
 };
 
 export const getGetWatchlistQueryOptions = <
   TData = Awaited<ReturnType<typeof getWatchlist>>,
   TError = ErrorType<unknown>,
->(options?: {
-  query?: Partial<UseQueryOptions<
-    Awaited<ReturnType<typeof getWatchlist>>,
-    TError,
-    TData
-  >>;
-  request?: SecondParameter<typeof customFetch>;
-}) => {
+>(
+  params?: GetWatchlistParams,
+  options?: {
+    query?: Partial<UseQueryOptions<
+      Awaited<ReturnType<typeof getWatchlist>>,
+      TError,
+      TData
+    >>;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
   const { query: queryOptions, request: requestOptions } = options ?? {};
 
-  const queryKey = queryOptions?.queryKey ?? getGetWatchlistQueryKey();
+  const queryKey = queryOptions?.queryKey ?? getGetWatchlistQueryKey(params);
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof getWatchlist>>> = ({
     signal,
-  }) => getWatchlist({ signal, ...requestOptions });
+  }) => getWatchlist(params, { signal, ...requestOptions });
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof getWatchlist>>,
@@ -1383,15 +1400,18 @@ export type GetWatchlistQueryError = ErrorType<unknown>;
 export function useGetWatchlist<
   TData = Awaited<ReturnType<typeof getWatchlist>>,
   TError = ErrorType<unknown>,
->(options?: {
-  query?: Partial<UseQueryOptions<
-    Awaited<ReturnType<typeof getWatchlist>>,
-    TError,
-    TData
-  >>;
-  request?: SecondParameter<typeof customFetch>;
-}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
-  const queryOptions = getGetWatchlistQueryOptions(options);
+>(
+  params?: GetWatchlistParams,
+  options?: {
+    query?: Partial<UseQueryOptions<
+      Awaited<ReturnType<typeof getWatchlist>>,
+      TError,
+      TData
+    >>;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetWatchlistQueryOptions(params, options);
 
   const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
     queryKey: QueryKey;

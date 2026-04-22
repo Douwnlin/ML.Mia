@@ -114,14 +114,14 @@ export function AgentRunnerProvider({ children }: { children: ReactNode }) {
     qc.invalidateQueries({ queryKey: getGetPositionsQueryKey() });
     qc.invalidateQueries({ queryKey: getGetTradeHistoryQueryKey() });
     qc.invalidateQueries({ queryKey: getGetPerformanceHistoryQueryKey() });
-    qc.invalidateQueries({ queryKey: getGetWatchlistQueryKey() });
+    qc.invalidateQueries({ queryKey: getGetWatchlistQueryKey({ mode: "live" }) });
   }, [qc]);
 
   const invalidatePaper = useCallback(() => {
     qc.invalidateQueries({ queryKey: getGetSimulatorOverviewQueryKey() });
     qc.invalidateQueries({ queryKey: getGetSimulatorPositionsQueryKey() });
     qc.invalidateQueries({ queryKey: getGetSimulatorTradesQueryKey() });
-    qc.invalidateQueries({ queryKey: getGetWatchlistQueryKey() });
+    qc.invalidateQueries({ queryKey: getGetWatchlistQueryKey({ mode: "paper" }) });
   }, [qc]);
 
   const fireLive = useCallback(() => {

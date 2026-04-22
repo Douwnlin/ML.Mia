@@ -1,4 +1,3 @@
-import { useQuery } from "@tanstack/react-query";
 import {
   useGetSimulatorOverview,
   useGetSimulatorPositions,
@@ -7,6 +6,7 @@ import {
   useWithdrawFunds,
   useSendFunds,
   useResetSimulator,
+  useGetWatchlist,
   getGetSimulatorOverviewQueryKey,
   getGetSimulatorPositionsQueryKey,
 } from "@workspace/api-client-react";
@@ -53,15 +53,10 @@ export default function Simulator() {
   const { data: positions, isLoading: positionsLoading } = useGetSimulatorPositions({
     query: { refetchInterval: 2000 },
   });
-  const { data: watchlist, isLoading: watchlistLoading } = useQuery({
-    queryKey: ["/api/market/symbols", "paper"],
-    queryFn: async () => {
-      const res = await fetch(`${import.meta.env.BASE_URL}api/market/symbols?mode=paper`);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      return res.json() as Promise<Array<{ symbol: string; name: string; currentPrice: number; change: number; changePercent: number; volume: number; signal: string }>>;
-    },
-    refetchInterval: 2000,
-  });
+  const { data: watchlist, isLoading: watchlistLoading } = useGetWatchlist(
+    { mode: "paper" },
+    { query: { refetchInterval: 2000 } },
+  );
   const { data: config } = useGetAgentConfig();
   const { data: health } = useHealthCheck();
   const continuous = useAgentRunner("paper");

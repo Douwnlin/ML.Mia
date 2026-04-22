@@ -26,6 +26,8 @@ export * from "./getTechnicalIndicatorsParams";
 export * from "./getTradeHistoryMode";
 export * from "./getTradeHistoryParams";
 export * from "./getTradingSignalParams";
+export * from "./getWatchlistMode";
+export * from "./getWatchlistParams";
 export * from "./healthStatusType";
 export * from "./inspectSignalBatchBodyType";
 export * from "./inspectSignalBatchBodyTypeMode";

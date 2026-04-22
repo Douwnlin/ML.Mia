@@ -92,7 +92,7 @@ export function SymbolPicker({ open, onOpenChange, initialSelected, accent = "sk
     // Write only to this page's mode-specific selection.
     updateSelected.mutate({ data: { symbols: picks, mode } as { symbols: string[]; mode: "live" | "paper" } }, {
       onSuccess: () => {
-        queryClient.invalidateQueries({ queryKey: getGetWatchlistQueryKey() });
+        queryClient.invalidateQueries({ queryKey: getGetWatchlistQueryKey({ mode }) });
         toast({
           title: `${mode === "paper" ? "Simulator" : "Dashboard"} assets updated`,
           description: `Trading ${picks.length} asset${picks.length > 1 ? "s" : ""}: ${picks.join(", ")}`,
@@ -124,7 +124,7 @@ export function SymbolPicker({ open, onOpenChange, initialSelected, accent = "sk
         rationale: Array<{ symbol: string; signal: string; changePercent: number; roiPct?: number; winRate?: number; samples?: number; score?: number }>;
       };
       setPicks(result.selected);
-      queryClient.invalidateQueries({ queryKey: getGetWatchlistQueryKey() });
+      queryClient.invalidateQueries({ queryKey: getGetWatchlistQueryKey({ mode: pickerMode }) });
       const modeLabel = result.mode === "rotation" ? "Rotation-aware"
         : result.mode === "performance" ? "Performance"
         : "Asset Explorer";
