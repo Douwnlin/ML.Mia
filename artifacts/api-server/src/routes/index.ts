@@ -9,6 +9,7 @@ import fundsRouter from "./funds";
 import learningRouter from "./learning";
 import shutdownRouter from "./shutdown";
 import assetRotationRouter from "./asset-rotation";
+import configRouter from "./config";
 
 const router: IRouter = Router();
 
@@ -22,5 +23,6 @@ router.use("/funds", fundsRouter);
 router.use("/learning", learningRouter);
 router.use("/shutdown", shutdownRouter);
 router.use("/asset-rotation", assetRotationRouter);
+router.use("/config", configRouter);
 
 export default router;

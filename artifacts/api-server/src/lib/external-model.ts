@@ -1,5 +1,6 @@
 import { getLatestIndicators } from "./trading-engine.js";
 import { logger } from "./logger.js";
+import type { BrainConfig } from "./agent-config.js";
 
 export type TradeGrade = "A+" | "A" | "B" | "C";
 
@@ -129,12 +130,18 @@ export async function callExternalModel(
   symbol: string,
   price: number,
   indicators: ReturnType<typeof getLatestIndicators>,
+  /**
+   * Validated/clamped UI configuration to forward to the brain. Use
+   * buildBrainConfig(row, mode) at the call site. Pass null only for the
+   * health probe — the brain will fall back to its own internal defaults.
+   */
+  config: BrainConfig | null = null,
 ): Promise<ExternalModelResult | null> {
   try {
     const response = await fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ symbol, price, indicators }),
+      body: JSON.stringify({ symbol, price, indicators, config }),
       signal: AbortSignal.timeout(10000),
     });
     if (!response.ok) {

@@ -13,6 +13,7 @@ import {
 } from "../lib/trading-engine.js";
 import { detectRegime, pickStrategyForContext, applyMemoryToSignal, recordOutcome, coerceRegime } from "../lib/self-learning.js";
 import { callExternalModel, applyMiaGrade, type ModelMeta } from "../lib/external-model.js";
+import { buildBrainConfig } from "../lib/agent-config.js";
 import { adaptiveTpSlForGrade } from "../lib/adaptive-tp-sl.js";
 import { getOptimalTpSl } from "../lib/exit-optimizer.js";
 import { getCurrentThreshold, scheduleThresholdRecompute } from "../lib/threshold-optimizer.js";
@@ -218,7 +219,8 @@ router.post("/run", async (req, res) => {
   let modelMeta: ModelMeta | null = null;
   const externalModelUrl = config?.externalModelUrl;
   if (externalModelUrl) {
-    const result = await callExternalModel(externalModelUrl, symbol, price, indicators);
+    const brainConfig = buildBrainConfig(config ?? null, "paper");
+    const result = await callExternalModel(externalModelUrl, symbol, price, indicators, brainConfig);
     if (result) {
       ({ signal, confidence, reasoning: preMemReasoning } = result);
       modelMeta = { entryQuality: result.entryQuality, tradeGrade: result.tradeGrade, positionSize: result.positionSize, takeProfitPct: result.takeProfitPct, stopLossPct: result.stopLossPct };
@@ -571,7 +573,8 @@ router.post("/run-all", async (req, res) => {
     let modelMeta: ModelMeta | null = null;
     const externalModelUrl = config?.externalModelUrl;
     if (externalModelUrl) {
-      const result = await callExternalModel(externalModelUrl, symbol, price, indicators);
+      const brainConfig = buildBrainConfig(config ?? null, "paper");
+      const result = await callExternalModel(externalModelUrl, symbol, price, indicators, brainConfig);
       if (result) {
         ({ signal, confidence, reasoning: preMemReasoning } = result);
         modelMeta = { entryQuality: result.entryQuality, tradeGrade: result.tradeGrade, positionSize: result.positionSize, takeProfitPct: result.takeProfitPct, stopLossPct: result.stopLossPct };

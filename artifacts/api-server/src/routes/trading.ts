@@ -27,6 +27,7 @@ import {
   type ModelMeta,
   type TradeGrade,
 } from "../lib/external-model.js";
+import { buildBrainConfig } from "../lib/agent-config.js";
 import {
   generateCandles,
   getLatestIndicators,
@@ -98,7 +99,8 @@ router.get("/signal", async (req, res) => {
   let positionSize: number | null = null;
 
   if (externalModelUrl) {
-    const result = await callExternalModel(externalModelUrl, symbol, price, indicators);
+    const brainConfig = buildBrainConfig(config[0] ?? null, "live");
+    const result = await callExternalModel(externalModelUrl, symbol, price, indicators, brainConfig);
     if (result) {
       ({ signal, confidence, reasoning, entryQuality, tradeGrade, positionSize } = result);
       reasoning = [`[External Model] ${reasoning[0]}`, ...reasoning.slice(1)];
@@ -155,7 +157,8 @@ router.post("/run", async (req, res) => {
   let modelMeta: ModelMeta | null = null;
 
   if (externalModelUrl) {
-    const result = await callExternalModel(externalModelUrl, symbol, price, indicators);
+    const brainConfig = buildBrainConfig(config ?? null, "live");
+    const result = await callExternalModel(externalModelUrl, symbol, price, indicators, brainConfig);
     if (result) {
       ({ signal, confidence, reasoning } = result);
       modelMeta = { entryQuality: result.entryQuality, tradeGrade: result.tradeGrade, positionSize: result.positionSize, takeProfitPct: result.takeProfitPct, stopLossPct: result.stopLossPct };
@@ -506,7 +509,8 @@ router.post("/run-all", async (req, res) => {
     let modelMeta: ModelMeta | null = null;
 
     if (externalModelUrl) {
-      const result = await callExternalModel(externalModelUrl, symbol, price, indicators);
+      const brainConfig = buildBrainConfig(config ?? null, "live");
+      const result = await callExternalModel(externalModelUrl, symbol, price, indicators, brainConfig);
       if (result) {
         ({ signal, confidence, reasoning } = result);
         modelMeta = { entryQuality: result.entryQuality, tradeGrade: result.tradeGrade, positionSize: result.positionSize, takeProfitPct: result.takeProfitPct, stopLossPct: result.stopLossPct };

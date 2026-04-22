@@ -539,7 +539,10 @@ async function checkBrainInference(url: string | null | undefined): Promise<Heal
   try {
     const indicators = getLatestIndicators("AAPL");
     const price = getCurrentPrice("AAPL");
-    const result = await callExternalModel(url, "AAPL", price, indicators);
+    // Probe the brain with a null config to verify it tolerates missing config
+    // (brain is required to fall back to its own internal defaults). Real BUY/
+    // SELL paths always pass a fully validated BrainConfig.
+    const result = await callExternalModel(url, "AAPL", price, indicators, null);
     const latencyMs = Date.now() - start;
     if (!result) {
       return {
