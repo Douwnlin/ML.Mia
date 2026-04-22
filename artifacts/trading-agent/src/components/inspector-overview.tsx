@@ -1,9 +1,12 @@
+import { useEffect, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   inspectTradingSignalBatch,
   type SignalInspection,
   type SignalInspectionBatchEntry,
 } from "@workspace/api-client-react";
+import { useToast } from "@/hooks/use-toast";
+import { ToastAction } from "@/components/ui/toast";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -228,13 +231,43 @@ export function InspectorOverview({ symbols }: { symbols: string[] }) {
   for (const r of data?.results ?? []) {
     entriesBySymbol.set(r.symbol, r);
   }
-  const failedCount = (data?.results ?? []).filter(
-    (r) => !r.inspection && r.error,
-  ).length;
+  const failedSymbols = (data?.results ?? [])
+    .filter((r) => !r.inspection && r.error)
+    .map((r) => r.symbol);
+  const failedCount = failedSymbols.length;
   const totalCount = symbols.length;
   const handleRetry = () => {
     void refetch();
   };
+
+  const { toast } = useToast();
+  const prevFailedRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (!data) return;
+    const currentFailed = new Set(failedSymbols);
+    const prevFailed = prevFailedRef.current;
+    const newlyFailed = failedSymbols.filter((s) => !prevFailed.has(s));
+    prevFailedRef.current = currentFailed;
+    if (newlyFailed.length === 0) return;
+    const count = newlyFailed.length;
+    toast({
+      variant: "destructive",
+      title: `${count} ${count === 1 ? "symbol" : "symbols"} failed to inspect`,
+      description: newlyFailed.join(", "),
+      action: (
+        <ToastAction
+          altText="Retry inspection"
+          onClick={() => {
+            void refetch();
+          }}
+          data-testid="button-toast-inspector-retry"
+        >
+          Retry
+        </ToastAction>
+      ),
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data]);
 
   return (
     <Card
