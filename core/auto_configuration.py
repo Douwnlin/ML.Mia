@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 from typing import Any, Callable
 
 from core.config_runtime import clamp_runtime_config, default_runtime_config
-from core.persistence import load_sim_trades
+from core.persistence import load_sim_state, load_sim_trades
 
 logger = logging.getLogger(__name__)
 
@@ -470,3 +470,69 @@ def on_trade_closed_bump_auto_config_counter(runtime_config: dict[str, Any]) -> 
         return rc
     rc["auto_config_pending_trades"] = int(rc.get("auto_config_pending_trades", 0)) + 1
     return rc
+
+
+def force_run_auto_configuration_now() -> dict[str, Any]:
+    """POST /api/config/auto-config/run — bump pending counter and run one optimisation pass."""
+    from core.persistence import load_sim_state, save_sim_state
+
+    st = load_sim_state() or {}
+    rc = dict(st.get("runtime_config") or {})
+    if not bool(rc.get("auto_config_enabled", False)):
+        return {"ok": False, "message": "auto_config_enabled is False", "metrics": None}
+    every_n = max(5, int(rc.get("auto_config_every_n_trades", 50)))
+    rc["auto_config_pending_trades"] = every_n
+    vs = st.get("volatility_snapshot") if isinstance(st.get("volatility_snapshot"), dict) else {}
+    max_vol = float(vs.get("max_vol") or vs.get("max_volatility") or 0.02)
+    new_rc = maybe_run_auto_configuration(
+        rc,
+        equity=float(st.get("equity", 0.0) or 0.0),
+        drawdown=float(st.get("drawdown", 0.0) or 0.0),
+        max_vol=max_vol,
+    )
+    save_sim_state(
+        runtime_config=new_rc,
+        updated_at=datetime.now(timezone.utc).isoformat(),
+    )
+    try:
+        from core.learning_visibility import record_auto_config_run
+
+        record_auto_config_run()
+    except Exception:
+        pass
+    return {
+        "ok": True,
+        "message": "auto-config step finished (may skip if too few trades)",
+        "metrics": new_rc.get("auto_config_metrics"),
+    }
+
+
+def clear_auto_config_overrides() -> dict[str, Any]:
+    """POST /api/config/auto-config/clear-overrides — drop table + revert snapshot + metrics."""
+    from core.persistence import load_sim_state, save_sim_state
+
+    st = load_sim_state() or {}
+    rc = dict(st.get("runtime_config") or {})
+    rc.pop("auto_config_revert_snapshot", None)
+    rc.pop("agent_config_table", None)
+    rc["auto_config_metrics"] = {}
+    rc = clamp_runtime_config(rc)
+    save_sim_state(
+        runtime_config=rc,
+        updated_at=datetime.now(timezone.utc).isoformat(),
+    )
+    return {"ok": True, "message": "cleared agent_config_table, revert snapshot, metrics"}
+
+
+def get_auto_config_snapshot() -> dict[str, Any]:
+    """GET /api/config/auto-config — live runtime view for UI."""
+    st = load_sim_state() or {}
+    rc = dict(st.get("runtime_config") or {})
+    metrics = rc.get("auto_config_metrics") if isinstance(rc.get("auto_config_metrics"), dict) else {}
+    return {
+        "enabled": bool(rc.get("auto_config_enabled", False)),
+        "aggressiveness": float(rc.get("auto_config_max_step_pct", 0.10)),
+        "lastRun": metrics.get("lastRunAt"),
+        "changes": rc.get("agent_config_table") or {},
+        "metrics": metrics,
+    }

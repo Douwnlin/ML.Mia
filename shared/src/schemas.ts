@@ -22,6 +22,8 @@ export const brainDecisionMetadataSchema = z.object({
 export const externalDecisionResponseSchema: z.ZodType<ExternalDecisionResponse> = z.object({
   signal: z.enum(["BUY", "SELL", "WAIT"]),
   confidence: z.number(),
+  pwin: z.number(),
+  regime: z.string(),
   entryQuality: z.number(),
   tradeGrade: z.enum(["A+", "A", "B", "C"]),
   positionSize: z.number(),

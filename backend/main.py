@@ -6,11 +6,13 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 
 from api.routes.brain import router as brain_router
+from api.routes.cockpit_config import router as cockpit_config_router
 from api.routes.external import router as external_router
 from api.routes.learning import router as learning_router
 from api.routes.metrics import router as metrics_router
 from api.routes.orders import router as orders_router
 from api.routes.sim import router as sim_router
+from api.routes.trading_control import router as trading_control_router
 from api.services.realtime import live_state_stream
 from backend.api.routes import router
 from backend.simulation_worker import start_simulation_worker
@@ -43,6 +45,8 @@ app.include_router(router)
 app.include_router(external_router)
 app.include_router(brain_router)
 app.include_router(learning_router)
+app.include_router(cockpit_config_router)
+app.include_router(trading_control_router)
 
 # Sim / metrics / orders for local Docker stack and integrations.
 app.include_router(sim_router, prefix="/sim", tags=["sim"])

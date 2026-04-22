@@ -18,6 +18,8 @@ def test_safe_external_decision_includes_quality_fields():
     for k in (
         "signal",
         "confidence",
+        "pwin",
+        "regime",
         "reasoning",
         "entryQuality",
         "tradeGrade",

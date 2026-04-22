@@ -24,6 +24,8 @@ class ExternalDecisionResponse(BaseModel):
 
     signal: Literal["BUY", "SELL", "WAIT"]
     confidence: float = Field(ge=0.0, le=1.0)
+    pwin: float = Field(ge=0.0, le=1.0, default=0.5, description="Model / fused P(win) used for sizing and gates.")
+    regime: str = Field(default="", description="MIA regime label (aligned with metadata.regime).")
     entryQuality: float = Field(ge=0.0, le=1.0)
     tradeGrade: Literal["A+", "A", "B", "C"]
     positionSize: float = Field(ge=0.0, le=1.0)

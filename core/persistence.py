@@ -509,6 +509,19 @@ def init_db():
     )
     """)
 
+    c.execute("""
+    CREATE TABLE IF NOT EXISTS learning_activity (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        last_trade_processed TEXT,
+        last_learning_update TEXT,
+        last_pwin_trained TEXT,
+        last_auto_config TEXT,
+        pwin_updated_flag INTEGER NOT NULL DEFAULT 0,
+        auto_config_triggered_flag INTEGER NOT NULL DEFAULT 0,
+        updated_at TEXT
+    )
+    """)
+
     conn.commit()
     conn.close()
 

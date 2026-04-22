@@ -275,6 +275,12 @@ def _train_and_store_pwin(mode: str) -> None:
     )
     conn.commit()
     conn.close()
+    try:
+        from core.learning_visibility import record_pwin_retrained
+
+        record_pwin_retrained()
+    except Exception:
+        pass
 
 
 def _upsert_memory_bucket(mode: str, trade: dict[str, Any]) -> None:
@@ -356,6 +362,44 @@ def get_memory_by_mode(mode: str | None) -> dict[str, Any]:
     }
 
 
+def get_memory_detail(mode: str | None) -> dict[str, Any]:
+    """GET /api/learning/memory — aggregates + bucket rows."""
+    base = get_memory_by_mode(mode)
+    m = normalize_learning_mode(mode)
+    conn = get_conn()
+    c = conn.cursor()
+    rows = c.execute(
+        """
+        SELECT strategy, symbol, regime, trades, wins, pnl_sum, last_updated
+        FROM agent_learning_buckets WHERE mode = ? ORDER BY trades DESC LIMIT 500
+        """,
+        (m,),
+    ).fetchall()
+    conn.close()
+    buckets = [
+        {
+            "strategy": r[0],
+            "symbol": r[1],
+            "regime": r[2],
+            "trades": int(r[3] or 0),
+            "wins": int(r[4] or 0),
+            "pnlSum": float(r[5] or 0.0),
+            "lastUpdated": r[6],
+        }
+        for r in rows
+    ]
+    out = dict(base)
+    out["buckets"] = buckets
+    return out
+
+
+def force_retrain_pwin_model(mode: str | None) -> dict[str, Any]:
+    """POST /api/learning/pwin-model/retrain — refit logistic head from SQLite rows."""
+    m = normalize_learning_mode(mode)
+    _train_and_store_pwin(m)
+    return get_pwin_model_summary(m)
+
+
 def get_rotation_snapshot(mode: str | None) -> dict[str, Any]:
     """Uses persisted sim state + runtime_config asset_rotation."""
     _ = normalize_learning_mode(mode)
@@ -419,6 +463,14 @@ def run_agent_learning_closed_trade(
         from core.strategy_agent_performance import record_agent_outcome_from_closed_trade
 
         record_agent_outcome_from_closed_trade(trade, use_mode)
+        try:
+            from core.learning_visibility import record_trade_processed
+
+            record_trade_processed(
+                str(trade.get("timestamp") or "") or None,
+            )
+        except Exception:
+            pass
         _append_pwin_row(use_mode, trade)
         n_rows = _pwin_row_count(use_mode)
         retrain_every = max(50, int(rc.get("pwin_retrain_every_n", PWIN_RETRAIN_EVERY_N_DEFAULT)))

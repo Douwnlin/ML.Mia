@@ -224,7 +224,7 @@ def validate_external_decision(d: Mapping[str, Any]) -> dict[str, Any]:
     reasons = d.get("reasoning")
     if not isinstance(reasons, list):
         reasons = [str(reasons)] if reasons is not None else []
-    reasons = [str(x) for x in reasons if x is not None][:48]
+    reasons = [str(x) for x in reasons if x is not None][:64]
     if not reasons:
         reasons = ["No reasoning provided."]
 
@@ -245,9 +245,19 @@ def validate_external_decision(d: Mapping[str, Any]) -> dict[str, Any]:
     else:
         metadata = default_decision_metadata()
 
+    pwin_top = _clamp01(_finite(d.get("pwin"), metadata["pwin"]))
+    regime_top = str(d.get("regime") or metadata.get("regime") or "")[:128]
+    metadata = {
+        **metadata,
+        "pwin": round(pwin_top, 6),
+        "regime": regime_top,
+    }
+
     out = {
         "signal": raw_sig,
         "confidence": round(conf, 6),
+        "pwin": round(pwin_top, 6),
+        "regime": regime_top,
         "entryQuality": round(eq, 6),
         "tradeGrade": grade,
         "positionSize": round(pos, 6),

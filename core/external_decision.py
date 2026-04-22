@@ -581,6 +581,13 @@ def compute_external_decision(payload: dict[str, Any]) -> dict[str, Any]:
                 f"minConfidenceToBuy gate: calibrated {confidence:.3f} < {min_c:.3f} ({exe_mode}) → WAIT."
             )
 
+        pt = float(ext.get("pwin_threshold") or 0.0)
+        if pt > 0.0 and signal in ("BUY", "SELL") and float(p_win) < pt:
+            signal = "HOLD"
+            reasoning.append(
+                f"pwinThreshold gate: P(win) {float(p_win):.3f} < {pt:.3f} → WAIT."
+            )
+
         if ext.get("block_buys") and signal == "BUY":
             signal = "HOLD"
             reasoning.append("External config: blockBuys — buy suppressed.")
@@ -602,12 +609,16 @@ def compute_external_decision(payload: dict[str, Any]) -> dict[str, Any]:
         for b in explained.get("blocked_by") or []:
             reasoning.append(f"Blocked factor noted: {b}")
 
+        decision_regime = (
+            str(regime_pack_early.get("regime", scenario)) if regime_pack_early else str(scenario)
+        )
         out = {
             "signal": signal,
             "confidence": round(confidence, 4),
-            "reasoning": reasoning[:24],
+            "reasoning": reasoning[:48],
             "_p_win": p_win,
             "_regime_uncertain": regime_uncertain,
+            "_decision_regime": decision_regime,
         }
         out.update(ma_tags)
         logger.info(
@@ -631,6 +642,8 @@ def _finalize_external_dict(
     iq: dict[str, Any],
     state: dict[str, Any] | None,
     metadata: dict[str, Any] | None = None,
+    decision_pwin: float = 0.5,
+    decision_regime: str = "",
 ) -> dict[str, Any]:
     """
     market_data → … → TP/SL decision: full adaptive TP/SL only for confident BUY/SELL;
@@ -657,6 +670,8 @@ def _finalize_external_dict(
         "tp": tp,
         "sl": sl,
         "version": MIA_EXTERNAL_DECISION_API_VERSION,
+        "pwin": float(max(0.0, min(1.0, decision_pwin))),
+        "regime": str(decision_regime or "")[:128],
     }
     if metadata is not None:
         merged["metadata"] = metadata
@@ -691,7 +706,10 @@ def safe_external_decision(payload: dict[str, Any]) -> dict[str, Any]:
                 iq=iq,
                 state=effective_state,
                 metadata=md,
+                decision_pwin=0.5,
+                decision_regime="",
             )
+        decision_regime = ""
         if isinstance(out, dict):
             try:
                 p_win = float(out.pop("_p_win", 0.5) or 0.5)
@@ -699,6 +717,15 @@ def safe_external_decision(payload: dict[str, Any]) -> dict[str, Any]:
                 p_win = 0.5
             p_win = _clamp01(max(0.0, min(1.0, p_win)))
             regime_uncertain = bool(out.pop("_regime_uncertain", False))
+            try:
+                ma_pos_f = float(out.pop("_multi_agent_position_factor", 1.0) or 1.0)
+            except (TypeError, ValueError):
+                ma_pos_f = 1.0
+            ma_pos_f = max(0.05, min(1.0, ma_pos_f))
+            strategy_agent_meta = str(out.pop("_selected_strategy_agent", "") or "")[:64]
+            out.pop("_secondary_strategy_agent", None)
+            out.pop("_multi_agent_grade", None)
+            decision_regime = str(out.pop("_decision_regime", "") or "")
         sig = str(out.get("signal", "HOLD")).upper()
         if sig not in {"BUY", "SELL", "HOLD", "WAIT"}:
             sig = "HOLD"
@@ -709,7 +736,7 @@ def safe_external_decision(payload: dict[str, Any]) -> dict[str, Any]:
         reasons = out.get("reasoning")
         if not isinstance(reasons, list):
             reasons = [str(reasons)] if reasons is not None else []
-        reasons = [str(x) for x in reasons][:32]
+        reasons = [str(x) for x in reasons][:48]
         iq = merge_api_quality_fields(sym, effective_state)
         exe_safe = _execution_mode_from_payload(payload) if isinstance(payload, dict) else "SIM"
         min_c = effective_min_confidence_to_buy(ext, exe_safe)
@@ -719,6 +746,12 @@ def safe_external_decision(payload: dict[str, Any]) -> dict[str, Any]:
                 reasons = list(reasons) + [
                     f"External config: min confidence to buy ({exe_safe}) not met; deferred to WAIT."
                 ]
+        pt = float(ext.get("pwin_threshold") or 0.0)
+        if pt > 0.0 and sig in ("BUY", "SELL") and p_win < pt:
+            sig = "HOLD"
+            reasons = list(reasons) + [
+                f"External config: P(win) {p_win:.3f} < pwinThreshold {pt:.3f} → WAIT."
+            ]
         if sig in ("BUY", "SELL"):
             iq = apply_learning_aware_quality_adjustments(
                 iq,
@@ -751,9 +784,10 @@ def safe_external_decision(payload: dict[str, Any]) -> dict[str, Any]:
             iq["positionSize"] = 0.0
 
         pred_reg_md = _predicted_regime_from_payload(payload) if isinstance(payload, dict) else None
+        regime_for_api = str(decision_regime or pred_reg_md or "")
         md = default_decision_metadata(
             pwin=p_win,
-            regime=str(pred_reg_md or ""),
+            regime=regime_for_api,
             config_used=config_used_for_api(ext),
             strategy_agent=strategy_agent_meta,
         )
@@ -765,6 +799,8 @@ def safe_external_decision(payload: dict[str, Any]) -> dict[str, Any]:
             iq=iq,
             state=effective_state,
             metadata=md,
+            decision_pwin=p_win,
+            decision_regime=regime_for_api,
         )
     except Exception as exc:
         logger.exception("safe_external_decision: %s", exc)
@@ -784,4 +820,6 @@ def safe_external_decision(payload: dict[str, Any]) -> dict[str, Any]:
             iq=iq,
             state=effective,
             metadata=md,
+            decision_pwin=0.5,
+            decision_regime="",
         )

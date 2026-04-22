@@ -31,6 +31,8 @@ export const EXTERNAL_DECISION_CONFIG_KEYS = [
   "multi_agent_mode",
   "multi_agent_min_agent_confidence",
   "multi_agent_min_selection_score",
+  "min_confidence_to_buy",
+  "pwin_threshold",
 ] as const;
 
 /** Subset of high-impact `runtime_config` keys for UI hints (full set is large — use JSON editor). */

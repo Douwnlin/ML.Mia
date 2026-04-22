@@ -27,6 +27,8 @@ Recognized keys (camelCase or snake_case):
 - multiAgentMode / multi_agent_mode — best | top2 (default best)
 - multiAgentMinAgentConfidence / multi_agent_min_agent_confidence — drop agents below this raw conf (default 0.18)
 - multiAgentMinSelectionScore / multi_agent_min_selection_score — HOLD if best score below (default 0.28)
+- minConfidenceToBuy / min_confidence_to_buy — extra floor on top of paper/live mins (0–1; 0 = off)
+- pwinThreshold / pwin_threshold — if > 0, BUY|SELL require model P(win) ≥ this or → WAIT
 """
 
 from __future__ import annotations
@@ -166,6 +168,12 @@ def clamp_external_request_config(raw: Any) -> dict[str, Any]:
     ma_mss = _finite(pick("multiAgentMinSelectionScore", "multi_agent_min_selection_score"), 0.28)
     ma_mss = float(max(0.12, min(ma_mss, 0.55)))
 
+    min_buy_any = pick("minConfidenceToBuy", "min_confidence_to_buy")
+    min_confidence_to_buy = 0.0 if min_buy_any is None else float(max(0.0, min(_finite(min_buy_any, 0.0), 1.0)))
+
+    pt_raw = pick("pwinThreshold", "pwin_threshold")
+    pwin_threshold = 0.0 if pt_raw is None else float(max(0.0, min(_finite(pt_raw, 0.0), 1.0)))
+
     return {
         "max_position_size": max_position_size,
         "position_size_multiplier": position_size_multiplier,
@@ -192,12 +200,15 @@ def clamp_external_request_config(raw: Any) -> dict[str, Any]:
         "multi_agent_mode": mam,
         "multi_agent_min_agent_confidence": ma_mac,
         "multi_agent_min_selection_score": ma_mss,
+        "min_confidence_to_buy": min_confidence_to_buy,
+        "pwin_threshold": pwin_threshold,
     }
 
 
 def effective_min_confidence_to_buy(ext: Mapping[str, Any] | None, execution_mode: str | None) -> float:
     """
-    Hard BUY|SELL confidence floor: mode-specific min when set, combined with legacy minTradeConfidence (max).
+    Hard BUY|SELL confidence floor: mode-specific min when set, combined with legacy minTradeConfidence (max),
+    then raised by optional min_confidence_to_buy (minConfidenceToBuy) when > 0.
     """
     ext = ext or {}
     m = normalize_learning_mode(execution_mode)
@@ -206,7 +217,10 @@ def effective_min_confidence_to_buy(ext: Mapping[str, Any] | None, execution_mod
     else:
         spec = float(ext.get("min_confidence_to_buy_paper") or 0.0)
     legacy = float(ext.get("min_trade_confidence") or 0.0)
-    return float(max(0.0, min(max(spec, legacy), 1.0)))
+    base = float(max(0.0, min(max(spec, legacy), 1.0)))
+    floor = float(ext.get("min_confidence_to_buy") or 0.0)
+    floor = max(0.0, min(floor, 1.0))
+    return float(max(base, floor))
 
 
 _GRADE_ORDER = ("C", "B", "A", "A+")

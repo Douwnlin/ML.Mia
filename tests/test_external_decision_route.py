@@ -10,6 +10,8 @@ from backend.main import app
 _CONTRACT_KEYS = (
     "signal",
     "confidence",
+    "pwin",
+    "regime",
     "entryQuality",
     "tradeGrade",
     "positionSize",
@@ -39,3 +41,5 @@ def test_external_decision_minimal_body_all_keys_non_null(external_client: TestC
     assert all(item is not None for item in data["reasoning"])
     assert isinstance(data["metadata"], dict)
     assert "pwin" in data["metadata"]
+    assert "pwin" in data and data["pwin"] is not None
+    assert "regime" in data and data["regime"] is not None
