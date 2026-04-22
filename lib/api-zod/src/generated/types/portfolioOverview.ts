@@ -15,6 +15,8 @@ export interface PortfolioOverview {
   dayPnl: number;
   dayPnlPercent: number;
   winRate: number;
+  wins?: number;
+  losses?: number;
   totalTrades: number;
   openPositions: number;
   sharpeRatio: number;

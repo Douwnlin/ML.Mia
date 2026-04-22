@@ -824,6 +824,10 @@ components:
           type: number
         winRate:
           type: number
+        wins:
+          type: integer
+        losses:
+          type: integer
         totalTrades:
           type: integer
         openPositions:

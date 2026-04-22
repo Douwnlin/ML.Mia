@@ -47,8 +47,12 @@ type ModalType = "withdraw" | "send" | null;
 export default function Simulator() {
   const { format: formatCurrency, toUSD, currency } = useCurrency();
   const { toast } = useToast();
-  const { data: portfolio, isLoading: portfolioLoading } = useGetSimulatorOverview({ query: { refetchInterval: 2000 } });
-  const { data: positions, isLoading: positionsLoading } = useGetSimulatorPositions({ query: { refetchInterval: 2000 } });
+  const { data: portfolio, isLoading: portfolioLoading } = useGetSimulatorOverview({
+    query: { queryKey: getGetSimulatorOverviewQueryKey(), refetchInterval: 2000 },
+  });
+  const { data: positions, isLoading: positionsLoading } = useGetSimulatorPositions({
+    query: { queryKey: getGetSimulatorPositionsQueryKey(), refetchInterval: 2000 },
+  });
   const { data: watchlist, isLoading: watchlistLoading } = useQuery({
     queryKey: ["/api/market/symbols", "paper"],
     queryFn: async () => {
