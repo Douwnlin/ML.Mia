@@ -7,6 +7,8 @@ import {
   isLearningEnabled,
   getLearningAggressiveness,
 } from "../lib/learning-control.js";
+import { listOverrides, setOverride, clearOverride } from "../lib/parameter-overrides.js";
+import { recomputeConfidenceThreshold, getCurrentThreshold } from "../lib/threshold-optimizer.js";
 
 const router = Router();
 
@@ -36,6 +38,54 @@ router.get("/changes", async (req, res) => {
       revertedAt: r.revertedAt?.toISOString() ?? null,
     })),
   });
+});
+
+// ----- Confidence-threshold optimizer (Phase B) -----
+router.get("/threshold", async (req, res) => {
+  const mode = (req.query.mode === "live" ? "live" : "paper") as "live" | "paper";
+  const dry = req.query.dryRun === "1";
+  const current = await getCurrentThreshold(mode);
+  if (dry) {
+    const analysis = await recomputeConfidenceThreshold(mode, { dryRun: true });
+    return res.json({ ...analysis, current });
+  }
+  res.json({ mode, current });
+});
+
+router.post("/threshold/recompute", async (req, res) => {
+  const mode = (req.body?.mode === "live" ? "live" : "paper") as "live" | "paper";
+  const r = await recomputeConfidenceThreshold(mode);
+  res.json(r);
+});
+
+// ----- Parameter overrides -----
+router.get("/overrides", async (_req, res) => {
+  const rows = await listOverrides();
+  res.json({
+    overrides: rows.map(r => ({
+      id: r.id, scope: r.scope, paramKey: r.paramKey,
+      pinnedValue: r.pinnedValue, pinnedUntil: r.pinnedUntil?.toISOString() ?? null,
+      reason: r.reason, createdAt: r.createdAt.toISOString(),
+    })),
+  });
+});
+
+router.post("/overrides", async (req, res) => {
+  const { scope, paramKey, pinnedValue, pinnedUntilMs, pinForMs, reason } = req.body ?? {};
+  if (typeof scope !== "string" || typeof paramKey !== "string") return res.status(400).json({ error: "scope+paramKey required" });
+  let absExpiry: number | null = null;
+  if (typeof pinnedUntilMs === "number") absExpiry = pinnedUntilMs;
+  else if (typeof pinForMs === "number" && pinForMs > 0) absExpiry = Date.now() + pinForMs;
+  const r = await setOverride({ scope, paramKey, pinnedValue, pinnedUntilMs: absExpiry, reason: typeof reason === "string" ? reason : "manual override" });
+  res.json({ ok: true, override: { id: r.id, scope: r.scope, paramKey: r.paramKey, pinnedValue: r.pinnedValue, pinnedUntil: r.pinnedUntil?.toISOString() ?? null } });
+});
+
+router.delete("/overrides", async (req, res) => {
+  const scope = String(req.query.scope ?? "");
+  const paramKey = String(req.query.paramKey ?? "");
+  if (!scope || !paramKey) return res.status(400).json({ error: "scope+paramKey required" });
+  const ok = await clearOverride(scope, paramKey);
+  res.json({ ok });
 });
 
 router.post("/changes/:id/revert", async (req, res) => {

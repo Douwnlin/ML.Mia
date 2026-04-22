@@ -15,6 +15,7 @@ import { startGracefulShutdown, getShutdownState } from "../lib/graceful-shutdow
 import { adaptiveTpSlForGrade } from "../lib/adaptive-tp-sl.js";
 import { getOptimalTpSl } from "../lib/exit-optimizer.js";
 import { invalidateLearningFlags } from "../lib/learning-control.js";
+import { getCurrentThreshold, scheduleThresholdRecompute } from "../lib/threshold-optimizer.js";
 import { recordTradeOutcome } from "../lib/exit-outcomes.js";
 import { rotationAllowsEntry, maybeRefresh as refreshRotation } from "../lib/asset-rotation.js";
 import {
@@ -223,12 +224,19 @@ router.post("/run", async (req, res) => {
       reasoning = [`No open ${symbol} position to sell — skipping`, ...reasoning];
     }
   } else if (signal === "BUY") {
-    await refreshRotation("live", selectedAll);
-    const allowed = await rotationAllowsEntry("live", symbol);
-    if (!allowed) {
+    const minConf = await getCurrentThreshold("live");
+    if (minConf > 0 && confidence < minConf) {
       effectiveSignal = "HOLD";
-      reasoning = [`[Asset rotation: ${symbol} not in active rotation set — entry blocked]`, ...reasoning];
+      reasoning = [`[Confidence gate: ${confidence.toFixed(2)} < learned threshold ${minConf.toFixed(2)} — entry blocked]`, ...reasoning];
+    } else {
+      await refreshRotation("live", selectedAll);
+      const allowed = await rotationAllowsEntry("live", symbol);
+      if (!allowed) {
+        effectiveSignal = "HOLD";
+        reasoning = [`[Asset rotation: ${symbol} not in active rotation set — entry blocked]`, ...reasoning];
+      }
     }
+    scheduleThresholdRecompute("live");
   }
   if (effectiveSignal === "BUY") {
     const HOLD_LOCK_MS = 5 * 60 * 1000;
@@ -519,11 +527,18 @@ router.post("/run-all", async (req, res) => {
         reasoning = [`No open ${symbol} position to sell — skipping`, ...reasoning];
       }
     } else if (signal === "BUY") {
-      const allowed = await rotationAllowsEntry("live", symbol);
-      if (!allowed) {
+      const minConf = await getCurrentThreshold("live");
+      if (minConf > 0 && confidence < minConf) {
         effectiveSignal = "HOLD";
-        reasoning = [`[Asset rotation: ${symbol} not in active rotation set — entry blocked]`, ...reasoning];
+        reasoning = [`[Confidence gate: ${confidence.toFixed(2)} < learned threshold ${minConf.toFixed(2)} — entry blocked]`, ...reasoning];
+      } else {
+        const allowed = await rotationAllowsEntry("live", symbol);
+        if (!allowed) {
+          effectiveSignal = "HOLD";
+          reasoning = [`[Asset rotation: ${symbol} not in active rotation set — entry blocked]`, ...reasoning];
+        }
       }
+      scheduleThresholdRecompute("live");
     }
     if (effectiveSignal === "BUY") {
       const HOLD_LOCK_MS = 5 * 60 * 1000;
@@ -654,6 +669,8 @@ router.get("/config", async (req, res) => {
     assetRotationLookbackTrades: c.assetRotationLookbackTrades,
     learningEnabled: c.learningEnabled !== false,
     learningAggressiveness: c.learningAggressiveness ?? 0.5,
+    minConfidenceToBuyLive: c.minConfidenceToBuyLive ?? 0,
+    minConfidenceToBuyPaper: c.minConfidenceToBuyPaper ?? 0,
   });
 });
 
@@ -661,14 +678,19 @@ router.get("/config", async (req, res) => {
 router.put("/config", async (req, res) => {
   const configs = await db.select().from(agentConfigTable).limit(1);
   const updates: Partial<typeof req.body> = {};
-  const allowed = ["strategy", "riskTolerance", "maxPositionSize", "stopLossPercent", "takeProfitPercent", "rebalanceInterval", "executionTiming", "enabled", "externalModelUrl", "coinbaseApiKey", "coinbaseApiSecret", "maxConcurrentTrades", "tradeSizeUsd", "tradeSizePercent", "adaptiveTpSl", "assetRotationEnabled", "assetRotationMaxActive", "assetRotationCoreSlots", "assetRotationIntervalSec", "assetRotationDisableCooldownSec", "assetRotationLossStreak", "assetRotationDrawdownPct", "assetRotationStickyBonus", "assetRotationLookbackTrades", "learningEnabled", "learningAggressiveness"];
+  const allowed = ["strategy", "riskTolerance", "maxPositionSize", "stopLossPercent", "takeProfitPercent", "rebalanceInterval", "executionTiming", "enabled", "externalModelUrl", "coinbaseApiKey", "coinbaseApiSecret", "maxConcurrentTrades", "tradeSizeUsd", "tradeSizePercent", "adaptiveTpSl", "assetRotationEnabled", "assetRotationMaxActive", "assetRotationCoreSlots", "assetRotationIntervalSec", "assetRotationDisableCooldownSec", "assetRotationLossStreak", "assetRotationDrawdownPct", "assetRotationStickyBonus", "assetRotationLookbackTrades", "learningEnabled", "learningAggressiveness", "minConfidenceToBuyLive", "minConfidenceToBuyPaper"];
   for (const key of allowed) {
     if (req.body[key] !== undefined) updates[key] = req.body[key];
   }
 
   if (configs.length === 0) {
     const [c] = await db.insert(agentConfigTable).values({ ...updates }).returning();
-    return res.json({ ...c, externalModelUrl: c.externalModelUrl ?? null });
+    return res.json({
+      ...c,
+      externalModelUrl: c.externalModelUrl ?? null,
+      minConfidenceToBuyLive: c.minConfidenceToBuyLive ?? 0,
+      minConfidenceToBuyPaper: c.minConfidenceToBuyPaper ?? 0,
+    });
   }
 
   const dbUpdates: Record<string, unknown> = {};
@@ -722,6 +744,12 @@ router.put("/config", async (req, res) => {
     const n = Number(updates.learningAggressiveness);
     if (Number.isFinite(n)) dbUpdates.learningAggressiveness = Math.max(0, Math.min(1, n));
   }
+  for (const k of ["minConfidenceToBuyLive", "minConfidenceToBuyPaper"] as const) {
+    if (updates[k] !== undefined) {
+      const n = Number(updates[k]);
+      if (Number.isFinite(n)) dbUpdates[k] = Math.max(0, Math.min(1, n));
+    }
+  }
   dbUpdates.updatedAt = new Date();
 
   const [c] = await db.update(agentConfigTable).set(dbUpdates).where(eq(agentConfigTable.id, configs[0].id)).returning();
@@ -741,6 +769,10 @@ router.put("/config", async (req, res) => {
     maxConcurrentTrades: c.maxConcurrentTrades,
     tradeSizeUsd: c.tradeSizeUsd ?? null,
     tradeSizePercent: c.tradeSizePercent ?? null,
+    learningEnabled: c.learningEnabled !== false,
+    learningAggressiveness: c.learningAggressiveness ?? 0.5,
+    minConfidenceToBuyLive: c.minConfidenceToBuyLive ?? 0,
+    minConfidenceToBuyPaper: c.minConfidenceToBuyPaper ?? 0,
   });
 });
 

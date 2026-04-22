@@ -14,6 +14,7 @@ import { detectRegime, pickStrategyForContext, applyMemoryToSignal, recordOutcom
 import { callExternalModel, applyMiaGrade, type ModelMeta } from "../lib/external-model.js";
 import { adaptiveTpSlForGrade } from "../lib/adaptive-tp-sl.js";
 import { getOptimalTpSl } from "../lib/exit-optimizer.js";
+import { getCurrentThreshold, scheduleThresholdRecompute } from "../lib/threshold-optimizer.js";
 import { recordTradeOutcome } from "../lib/exit-outcomes.js";
 import { rotationAllowsEntry, maybeRefresh as refreshRotation } from "../lib/asset-rotation.js";
 import { calcSharpeRatio } from "../lib/sharpe.js";
@@ -286,12 +287,19 @@ router.post("/run", async (req, res) => {
       reasoning = [`No open ${symbol} position to sell — skipping`, ...reasoning];
     }
   } else if (signal === "BUY") {
-    await refreshRotation("paper", selectedAll);
-    const allowed = await rotationAllowsEntry("paper", symbol);
-    if (!allowed) {
+    const minConf = await getCurrentThreshold("paper");
+    if (minConf > 0 && confidence < minConf) {
       effectiveSignal = "HOLD";
-      reasoning = [`[Asset rotation: ${symbol} not in active rotation set — entry blocked]`, ...reasoning];
+      reasoning = [`[Confidence gate: ${confidence.toFixed(2)} < learned threshold ${minConf.toFixed(2)} — entry blocked]`, ...reasoning];
+    } else {
+      await refreshRotation("paper", selectedAll);
+      const allowed = await rotationAllowsEntry("paper", symbol);
+      if (!allowed) {
+        effectiveSignal = "HOLD";
+        reasoning = [`[Asset rotation: ${symbol} not in active rotation set — entry blocked]`, ...reasoning];
+      }
     }
+    scheduleThresholdRecompute("paper");
   }
   if (effectiveSignal === "BUY") {
     const cash = await getAvailablePaperCash();
@@ -588,11 +596,18 @@ router.post("/run-all", async (req, res) => {
         reasoning = [`No open ${symbol} position to sell — skipping`, ...reasoning];
       }
     } else if (signal === "BUY") {
-      const allowed = await rotationAllowsEntry("paper", symbol);
-      if (!allowed) {
+      const minConf = await getCurrentThreshold("paper");
+      if (minConf > 0 && confidence < minConf) {
         effectiveSignal = "HOLD";
-        reasoning = [`[Asset rotation: ${symbol} not in active rotation set — entry blocked]`, ...reasoning];
+        reasoning = [`[Confidence gate: ${confidence.toFixed(2)} < learned threshold ${minConf.toFixed(2)} — entry blocked]`, ...reasoning];
+      } else {
+        const allowed = await rotationAllowsEntry("paper", symbol);
+        if (!allowed) {
+          effectiveSignal = "HOLD";
+          reasoning = [`[Asset rotation: ${symbol} not in active rotation set — entry blocked]`, ...reasoning];
+        }
       }
+      scheduleThresholdRecompute("paper");
     }
     if (effectiveSignal === "BUY") {
       const HOLD_LOCK_MS = 5 * 60 * 1000;

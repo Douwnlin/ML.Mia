@@ -36,8 +36,23 @@ export const agentConfigTable = pgTable("agent_config", {
   // Master learning controls
   learningEnabled: boolean("learning_enabled").notNull().default(true),
   learningAggressiveness: real("learning_aggressiveness").notNull().default(0.5),
+  // Auto-tuned confidence threshold (per mode). 0 = no gate.
+  minConfidenceToBuyLive: real("min_confidence_to_buy_live").notNull().default(0),
+  minConfidenceToBuyPaper: real("min_confidence_to_buy_paper").notNull().default(0),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
+
+export const parameterOverridesTable = pgTable("parameter_overrides", {
+  id: serial("id").primaryKey(),
+  scope: text("scope").notNull(),
+  paramKey: text("param_key").notNull(),
+  pinnedValue: jsonb("pinned_value").$type<unknown>(),  // when null, optimizer skips updating
+  pinnedUntil: timestamp("pinned_until"),                // when null, no expiry
+  reason: text("reason").notNull().default(""),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (t) => ({
+  uniqParam: uniqueIndex("parameter_overrides_param_uniq").on(t.scope, t.paramKey),
+}));
 
 export const tradesTable = pgTable("trades", {
   id: serial("id").primaryKey(),

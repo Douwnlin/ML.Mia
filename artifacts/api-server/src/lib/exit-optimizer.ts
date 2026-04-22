@@ -3,6 +3,7 @@ import { desc } from "drizzle-orm";
 import { adaptiveTpSlForGrade } from "./adaptive-tp-sl.js";
 import { getCloseCounter } from "./exit-outcomes.js";
 import { isLearningEnabled, recordParamChange } from "./learning-control.js";
+import { getOverride } from "./parameter-overrides.js";
 import { logger } from "./logger.js";
 
 const MIN_SAMPLES = 20;
@@ -175,6 +176,12 @@ export async function getOptimalTpSl(
   if (!(await isLearningEnabled())) {
     const fb = adaptiveTpSlForGrade((grade ?? null) as "A+" | "A" | "B" | "C" | null);
     return { tp: fb.tpPercent, sl: fb.slPercent, source: "fallback", samples: 0 };
+  }
+  // Manual override for this bucket?
+  const ov = await getOverride("exit-optimizer", `tpSl:${grade ?? "none"}|${regime ?? "unknown"}`);
+  if (ov && ov.pinnedValue && typeof (ov.pinnedValue as { tp?: number }).tp === "number") {
+    const pv = ov.pinnedValue as { tp: number; sl: number };
+    return { tp: pv.tp, sl: pv.sl, source: "fallback", samples: 0 };
   }
   const c = await ensureCache();
   const exact = c.get(bucketKey(grade, regime));

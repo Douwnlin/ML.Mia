@@ -64,7 +64,7 @@ export async function listParamChanges(limit = 100, scope?: string) {
   return filtered.orderBy(desc(parameterChangesTable.createdAt)).limit(limit);
 }
 
-export async function revertParamChange(id: number, reason = "manual revert"): Promise<{ ok: boolean; row?: typeof parameterChangesTable.$inferSelect }> {
+export async function revertParamChange(id: number, reason = "manual revert", pinForMs = 60 * 60 * 1000): Promise<{ ok: boolean; row?: typeof parameterChangesTable.$inferSelect }> {
   const rows = await db.select().from(parameterChangesTable).where(eq(parameterChangesTable.id, id)).limit(1);
   const row = rows[0];
   if (!row) return { ok: false };
@@ -72,6 +72,34 @@ export async function revertParamChange(id: number, reason = "manual revert"): P
   await db.update(parameterChangesTable)
     .set({ status: "reverted", revertedAt: new Date() })
     .where(eq(parameterChangesTable.id, id));
+  // Pin the parameter to its prior value so the optimizer doesn't re-apply immediately.
+  try {
+    const { setOverride } = await import("./parameter-overrides.js");
+    await setOverride({
+      scope: row.scope,
+      paramKey: row.paramKey,
+      pinnedValue: row.oldValue,
+      pinnedUntilMs: pinForMs > 0 ? Date.now() + pinForMs : null,
+      reason: `Revert of change #${row.id}: ${reason}`,
+    });
+  } catch (err) {
+    logger.warn({ err, id }, "Failed to pin override on revert");
+  }
+  // Apply revert to live config for known scopes.
+  try {
+    if (row.scope === "threshold-optimizer") {
+      const { db: dbi, agentConfigTable: cfg } = await import("@workspace/db");
+      const m = String(row.paramKey).match(/^minConfidenceToBuy:(live|paper)$/);
+      const old = (row.oldValue as { threshold?: number } | null)?.threshold;
+      if (m && typeof old === "number") {
+        const field = m[1] === "live" ? "minConfidenceToBuyLive" : "minConfidenceToBuyPaper";
+        const c = (await dbi.select().from(cfg).limit(1))[0];
+        if (c) await dbi.update(cfg).set({ [field]: old, updatedAt: new Date() }).where(eq(cfg.id, c.id));
+      }
+    }
+  } catch (err) {
+    logger.warn({ err, id }, "Failed to apply revert to live config");
+  }
   // Log the revert as its own change (so the timeline is complete).
   // newValue is NOT NULL in schema, so coalesce nulls (first-time learned values had null oldValue).
   await recordParamChange({
