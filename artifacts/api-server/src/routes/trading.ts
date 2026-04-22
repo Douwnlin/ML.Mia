@@ -158,7 +158,7 @@ router.post("/run", async (req, res) => {
     const result = await callExternalModel(externalModelUrl, symbol, price, indicators);
     if (result) {
       ({ signal, confidence, reasoning } = result);
-      modelMeta = { entryQuality: result.entryQuality, tradeGrade: result.tradeGrade, positionSize: result.positionSize };
+      modelMeta = { entryQuality: result.entryQuality, tradeGrade: result.tradeGrade, positionSize: result.positionSize, takeProfitPct: result.takeProfitPct, stopLossPct: result.stopLossPct };
       reasoning = [`[External Model] ${reasoning[0]}`, ...reasoning.slice(1)];
     } else {
       const fallback = generateTradingSignal(symbol, strategy, indicators, price);
@@ -631,10 +631,17 @@ router.post("/run-all", async (req, res) => {
         } else {
           let tpOv: number | null = null;
           let slOv: number | null = null;
+          let tpSlSource = "default";
           if (config?.adaptiveTpSl) {
             const learned = await getOptimalTpSl(modelMeta?.tradeGrade ?? null, regime);
             tpOv = learned.tp; slOv = learned.sl;
+            tpSlSource = `adaptive ${learned.source}`;
             reasoning = [`[Adaptive TP/SL ${learned.source}: TP ${learned.tp}% / SL ${learned.sl}% (${learned.samples} samples, ${regime})]`, ...reasoning];
+          }
+          if (modelMeta?.takeProfitPct !== null && modelMeta?.takeProfitPct !== undefined) tpOv = modelMeta.takeProfitPct;
+          if (modelMeta?.stopLossPct !== null && modelMeta?.stopLossPct !== undefined) slOv = modelMeta.stopLossPct;
+          if ((modelMeta?.takeProfitPct ?? null) !== null || (modelMeta?.stopLossPct ?? null) !== null) {
+            reasoning = [`[Brain TP/SL: TP ${modelMeta?.takeProfitPct ?? "?"}% / SL ${modelMeta?.stopLossPct ?? "?"}% — overriding ${tpSlSource}]`, ...reasoning];
           }
           await db.insert(positionsTable).values({
             symbol, quantity: cappedQty, avgCost: price, mode: "live",
