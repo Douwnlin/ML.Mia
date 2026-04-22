@@ -129,14 +129,10 @@ router.get("/signal", async (req, res) => {
   });
 });
 
-// GET /api/trading/inspect-signal — preview the next decision MIA would make
-// for a symbol without writing anything to the database. Mirrors the signal
-// pipeline used by /run and /run-all so users can audit gates and reasoning.
-router.get("/inspect-signal", async (req, res) => {
-  const { symbol, mode: modeRaw } = req.query as { symbol?: string; mode?: string };
-  if (!symbol) return res.status(400).json({ error: "symbol is required" });
-  const mode: "live" | "paper" = modeRaw === "paper" ? "paper" : "live";
-
+// Core inspection routine — produces the same payload the GET /inspect-signal
+// endpoint returns, but as a plain function so the batch endpoint can call it
+// once per symbol and aggregate partial results without a second HTTP hop.
+async function inspectSignal(symbol: string, mode: "live" | "paper") {
   const configs = await db.select().from(agentConfigTable).limit(1);
   const config = configs[0];
   const externalModelUrl = config?.externalModelUrl;
@@ -292,7 +288,7 @@ router.get("/inspect-signal", async (req, res) => {
   const blocked = signal === "BUY" && gates.some((g) => g.status === "block" && g.name !== "Risk monitor");
   const finalAction: "BUY" | "SELL" | "HOLD" = blocked ? "HOLD" : signal;
 
-  return res.json({
+  return {
     symbol,
     mode,
     price,
@@ -313,6 +309,56 @@ router.get("/inspect-signal", async (req, res) => {
     tpSlSource,
     gates,
     finalAction,
+    timestamp: new Date().toISOString(),
+  };
+}
+
+// GET /api/trading/inspect-signal — preview the next decision MIA would make
+// for a symbol without writing anything to the database. Mirrors the signal
+// pipeline used by /run and /run-all so users can audit gates and reasoning.
+router.get("/inspect-signal", async (req, res) => {
+  const { symbol, mode: modeRaw } = req.query as { symbol?: string; mode?: string };
+  if (!symbol) return res.status(400).json({ error: "symbol is required" });
+  const mode: "live" | "paper" = modeRaw === "paper" ? "paper" : "live";
+  const result = await inspectSignal(symbol, mode);
+  return res.json(result);
+});
+
+// POST /api/trading/inspect-signal-batch — run /inspect-signal for many symbols
+// in a single round-trip. Per-symbol failures are returned as { symbol, error }
+// entries instead of failing the whole batch, so the dashboard can render
+// partial results when one symbol's pipeline blows up.
+router.post("/inspect-signal-batch", async (req, res) => {
+  const { symbols, mode: modeRaw } = (req.body ?? {}) as {
+    symbols?: unknown;
+    mode?: string;
+  };
+  if (!Array.isArray(symbols) || symbols.length === 0) {
+    return res.status(400).json({ error: "symbols (non-empty array) is required" });
+  }
+  const cleaned = symbols
+    .filter((s): s is string => typeof s === "string" && s.length > 0)
+    .slice(0, 50);
+  if (cleaned.length === 0) {
+    return res.status(400).json({ error: "symbols must contain at least one non-empty string" });
+  }
+  const mode: "live" | "paper" = modeRaw === "paper" ? "paper" : "live";
+
+  const settled = await Promise.allSettled(
+    cleaned.map((sym) => inspectSignal(sym, mode)),
+  );
+  const results = settled.map((r, i) => {
+    if (r.status === "fulfilled") {
+      return { symbol: cleaned[i], inspection: r.value, error: null };
+    }
+    const message = r.reason instanceof Error ? r.reason.message : String(r.reason);
+    logger.warn({ err: r.reason, symbol: cleaned[i] }, "inspect-signal-batch failed for symbol");
+    return { symbol: cleaned[i], inspection: null, error: message };
+  });
+  return res.json({
+    mode,
+    requested: cleaned.length,
+    results,
     timestamp: new Date().toISOString(),
   });
 });

@@ -89,6 +89,61 @@ export const InspectTradingSignalResponse = zod.object({
 });
 
 /**
+ * @summary Preview the next decision MIA would make for many symbols (no DB writes)
+ */
+export const inspectTradingSignalBatchBodyModeDefault = `live`;
+
+export const InspectTradingSignalBatchBody = zod.object({
+  symbols: zod.array(zod.string()),
+  mode: zod
+    .enum(["live", "paper"])
+    .default(inspectTradingSignalBatchBodyModeDefault),
+});
+
+export const InspectTradingSignalBatchResponse = zod.object({
+  mode: zod.enum(["live", "paper"]),
+  requested: zod.number(),
+  results: zod.array(
+    zod.object({
+      symbol: zod.string(),
+      inspection: zod
+        .object({
+          symbol: zod.string(),
+          mode: zod.enum(["live", "paper"]),
+          price: zod.number(),
+          signal: zod.enum(["BUY", "SELL", "HOLD"]),
+          confidence: zod.number(),
+          reasoning: zod.array(zod.string()),
+          regime: zod.string(),
+          predictedNextRegime: zod.string().nullish(),
+          predictedNextRegimeProb: zod.number(),
+          strategy: zod.string(),
+          entryQuality: zod.number().nullish(),
+          tradeGrade: zod.string().nullish(),
+          positionSize: zod.number().nullish(),
+          pwin: zod.number(),
+          pwinModelExists: zod.boolean(),
+          takeProfitPct: zod.number().nullish(),
+          stopLossPct: zod.number().nullish(),
+          tpSlSource: zod.string(),
+          gates: zod.array(
+            zod.object({
+              name: zod.string(),
+              status: zod.enum(["pass", "block", "n/a"]),
+              detail: zod.string(),
+            }),
+          ),
+          finalAction: zod.enum(["BUY", "SELL", "HOLD"]),
+          timestamp: zod.string(),
+        })
+        .nullish(),
+      error: zod.string().nullish(),
+    }),
+  ),
+  timestamp: zod.string(),
+});
+
+/**
  * @summary Run the trading agent to execute a decision
  */
 export const RunTradingAgentBody = zod.object({

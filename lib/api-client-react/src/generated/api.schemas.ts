@@ -612,6 +612,40 @@ export interface SignalInspection {
   timestamp: string;
 }
 
+export type InspectSignalBatchBodyMode =
+  (typeof InspectSignalBatchBodyMode)[keyof typeof InspectSignalBatchBodyMode];
+
+export const InspectSignalBatchBodyMode = {
+  live: "live",
+  paper: "paper",
+} as const;
+
+export interface InspectSignalBatchBody {
+  symbols: string[];
+  mode?: InspectSignalBatchBodyMode;
+}
+
+export interface SignalInspectionBatchEntry {
+  symbol: string;
+  inspection?: SignalInspection | null;
+  error?: string | null;
+}
+
+export type SignalInspectionBatchResultMode =
+  (typeof SignalInspectionBatchResultMode)[keyof typeof SignalInspectionBatchResultMode];
+
+export const SignalInspectionBatchResultMode = {
+  live: "live",
+  paper: "paper",
+} as const;
+
+export interface SignalInspectionBatchResult {
+  mode: SignalInspectionBatchResultMode;
+  requested: number;
+  results: SignalInspectionBatchEntry[];
+  timestamp: string;
+}
+
 export type GetTradingSignalParams = {
   symbol: string;
 };

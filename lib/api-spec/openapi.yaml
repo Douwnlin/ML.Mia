@@ -78,6 +78,25 @@ paths:
               schema:
                 $ref: "#/components/schemas/SignalInspection"
 
+  /trading/inspect-signal-batch:
+    post:
+      operationId: inspectTradingSignalBatch
+      tags: [trading]
+      summary: Preview the next decision MIA would make for many symbols (no DB writes)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InspectSignalBatchBody"
+      responses:
+        "200":
+          description: Per-symbol inspection results
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SignalInspectionBatchResult"
+
   /trading/run:
     post:
       operationId: runTradingAgent
@@ -1211,6 +1230,48 @@ components:
         timestamp:
           type: string
       required: [symbol, mode, price, signal, confidence, reasoning, regime, predictedNextRegimeProb, strategy, pwin, pwinModelExists, tpSlSource, gates, finalAction, timestamp]
+
+    InspectSignalBatchBody:
+      type: object
+      properties:
+        symbols:
+          type: array
+          items:
+            type: string
+        mode:
+          type: string
+          enum: [live, paper]
+          default: live
+      required: [symbols]
+
+    SignalInspectionBatchEntry:
+      type: object
+      properties:
+        symbol:
+          type: string
+        inspection:
+          $ref: "#/components/schemas/SignalInspection"
+          nullable: true
+        error:
+          type: string
+          nullable: true
+      required: [symbol]
+
+    SignalInspectionBatchResult:
+      type: object
+      properties:
+        mode:
+          type: string
+          enum: [live, paper]
+        requested:
+          type: integer
+        results:
+          type: array
+          items:
+            $ref: "#/components/schemas/SignalInspectionBatchEntry"
+        timestamp:
+          type: string
+      required: [mode, requested, results, timestamp]
 
     TechnicalIndicators:
       type: object

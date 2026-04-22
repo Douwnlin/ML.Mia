@@ -28,6 +28,7 @@ import type {
   GetTradeHistoryParams,
   GetTradingSignalParams,
   HealthStatus,
+  InspectSignalBatchBody,
   InspectTradingSignalParams,
   PerformancePoint,
   PortfolioOverview,
@@ -40,6 +41,7 @@ import type {
   SellOrderBody,
   SendFundsBody,
   SignalInspection,
+  SignalInspectionBatchResult,
   SymbolInfo,
   SystemHealth,
   TechnicalIndicators,
@@ -330,6 +332,96 @@ export function useInspectTradingSignal<
 
   return { ...query, queryKey: queryOptions.queryKey };
 }
+
+/**
+ * @summary Preview the next decision MIA would make for many symbols (no DB writes)
+ */
+export const getInspectTradingSignalBatchUrl = () => {
+  return `/api/trading/inspect-signal-batch`;
+};
+
+export const inspectTradingSignalBatch = async (
+  inspectSignalBatchBody: InspectSignalBatchBody,
+  options?: RequestInit,
+): Promise<SignalInspectionBatchResult> => {
+  return customFetch<SignalInspectionBatchResult>(
+    getInspectTradingSignalBatchUrl(),
+    {
+      ...options,
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...options?.headers },
+      body: JSON.stringify(inspectSignalBatchBody),
+    },
+  );
+};
+
+export const getInspectTradingSignalBatchMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof inspectTradingSignalBatch>>,
+    TError,
+    { data: BodyType<InspectSignalBatchBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof inspectTradingSignalBatch>>,
+  TError,
+  { data: BodyType<InspectSignalBatchBody> },
+  TContext
+> => {
+  const mutationKey = ["inspectTradingSignalBatch"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof inspectTradingSignalBatch>>,
+    { data: BodyType<InspectSignalBatchBody> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return inspectTradingSignalBatch(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type InspectTradingSignalBatchMutationResult = NonNullable<
+  Awaited<ReturnType<typeof inspectTradingSignalBatch>>
+>;
+export type InspectTradingSignalBatchMutationBody =
+  BodyType<InspectSignalBatchBody>;
+export type InspectTradingSignalBatchMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Preview the next decision MIA would make for many symbols (no DB writes)
+ */
+export const useInspectTradingSignalBatch = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof inspectTradingSignalBatch>>,
+    TError,
+    { data: BodyType<InspectSignalBatchBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof inspectTradingSignalBatch>>,
+  TError,
+  { data: BodyType<InspectSignalBatchBody> },
+  TContext
+> => {
+  return useMutation(getInspectTradingSignalBatchMutationOptions(options));
+};
 
 /**
  * @summary Run the trading agent to execute a decision

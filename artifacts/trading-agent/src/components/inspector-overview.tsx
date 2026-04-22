@@ -1,7 +1,8 @@
+import { useQuery } from "@tanstack/react-query";
 import {
-  useInspectTradingSignal,
-  getInspectTradingSignalQueryKey,
+  inspectTradingSignalBatch,
   type SignalInspection,
+  type SignalInspectionBatchEntry,
 } from "@workspace/api-client-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -67,16 +68,17 @@ function gateSummaryBadge(gates: SignalInspection["gates"]) {
   );
 }
 
-function InspectorRow({ symbol }: { symbol: string }) {
-  const params = { symbol, mode: "live" as const };
-  const { data, isLoading, isError, error } = useInspectTradingSignal(params, {
-    query: {
-      queryKey: getInspectTradingSignalQueryKey(params),
-      refetchInterval: 15000,
-      retry: 1,
-      staleTime: 10000,
-    },
-  });
+function InspectorRow({
+  symbol,
+  entry,
+  isLoading,
+}: {
+  symbol: string;
+  entry: SignalInspectionBatchEntry | undefined;
+  isLoading: boolean;
+}) {
+  const data = entry?.inspection ?? null;
+  const errorMsg = entry?.error ?? null;
 
   return (
     <TableRow data-testid={`row-inspector-${symbol}`}>
@@ -134,7 +136,7 @@ function InspectorRow({ symbol }: { symbol: string }) {
         ) : (
           <span
             className="text-xs text-red-500"
-            title={isError ? (error as Error)?.message : undefined}
+            title={errorMsg ?? undefined}
           >
             error
           </span>
@@ -155,7 +157,28 @@ function InspectorRow({ symbol }: { symbol: string }) {
 }
 
 export function InspectorOverview({ symbols }: { symbols: string[] }) {
+  // One batch request for all watched symbols instead of N parallel hooks.
+  // The query key includes the sorted symbol list so adding/removing a watch
+  // refetches automatically. Per-symbol failures come back inside `results`
+  // so they don't fail the whole panel.
+  const sortedKey = [...symbols].sort();
+  const { data, isLoading, isError, error } = useQuery({
+    queryKey: ["inspectTradingSignalBatch", "live", sortedKey],
+    queryFn: () =>
+      inspectTradingSignalBatch({ symbols, mode: "live" }),
+    enabled: symbols.length > 0,
+    refetchInterval: 15000,
+    staleTime: 10000,
+    retry: 1,
+  });
+
   if (symbols.length === 0) return null;
+
+  const entriesBySymbol = new Map<string, SignalInspectionBatchEntry>();
+  for (const r of data?.results ?? []) {
+    entriesBySymbol.set(r.symbol, r);
+  }
+
   return (
     <Card
       className="border-sky-400/20 mt-2"
@@ -174,6 +197,14 @@ export function InspectorOverview({ symbols }: { symbols: string[] }) {
             Per-symbol inspection — refreshes every 15s.
           </p>
         </div>
+        {isError && (
+          <p
+            className="text-xs text-red-500 mt-2"
+            data-testid="text-inspector-batch-error"
+          >
+            Couldn't load predictions: {(error as Error)?.message ?? "request failed"}
+          </p>
+        )}
       </CardHeader>
       <CardContent>
         <div className="rounded-md border border-border">
@@ -191,7 +222,12 @@ export function InspectorOverview({ symbols }: { symbols: string[] }) {
             </TableHeader>
             <TableBody>
               {symbols.map((s) => (
-                <InspectorRow key={s} symbol={s} />
+                <InspectorRow
+                  key={s}
+                  symbol={s}
+                  entry={entriesBySymbol.get(s)}
+                  isLoading={isLoading}
+                />
               ))}
             </TableBody>
           </Table>
