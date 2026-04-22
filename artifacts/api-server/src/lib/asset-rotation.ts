@@ -45,6 +45,12 @@ interface CacheEntry {
   refreshedAt: number;
   disabled: Map<string, { until: number; reason: string }>;
   activeSet: Set<string>;
+  // After a cooldown expires we keep the timestamp of when it expired so
+  // the next cycle can require *fresh* losing evidence (a new SELL after
+  // that time) before re-disabling. Prevents the "expire → immediately
+  // re-disable on the same stale history" flapping that floods the audit
+  // log and keeps the watchlist starved.
+  lastDisabledUntil: Map<string, number>;
 }
 
 const cache: Record<Mode, CacheEntry | null> = { live: null, paper: null };
@@ -62,26 +68,31 @@ async function fetchSymbolStats(
   mode: Mode,
   symbol: string,
   lookback: number,
-): Promise<{ wins: number; trades: number; sumPnl: number; pnls: number[] }> {
+): Promise<{ wins: number; trades: number; sumPnl: number; pnls: number[]; lastTradeAt: number }> {
   // Primary source: SELL rows in trades table.
   const rows = await db
-    .select({ pnl: tradesTable.pnl })
+    .select({ pnl: tradesTable.pnl, ts: tradesTable.timestamp })
     .from(tradesTable)
     .where(and(eq(tradesTable.symbol, symbol), eq(tradesTable.mode, mode), eq(tradesTable.action, "SELL")))
     .orderBy(desc(tradesTable.timestamp))
     .limit(lookback);
   let pnls = rows.map((r) => r.pnl ?? 0);
+  let lastTradeAt = rows.length ? new Date(rows[0].ts as unknown as string).getTime() : 0;
   // Fallback / supplement: trade_lessons captures every closed outcome and is
   // populated even when the trades table was reset (e.g. paper account wipe).
   if (pnls.length < lookback) {
     const need = lookback - pnls.length;
     const lessons = await db
-      .select({ pnl: tradeLessonsTable.pnl })
+      .select({ pnl: tradeLessonsTable.pnl, ts: tradeLessonsTable.createdAt })
       .from(tradeLessonsTable)
       .where(and(eq(tradeLessonsTable.symbol, symbol), eq(tradeLessonsTable.mode, mode)))
       .orderBy(desc(tradeLessonsTable.createdAt))
       .limit(need);
     pnls = pnls.concat(lessons.map((l) => l.pnl ?? 0));
+    if (lessons.length) {
+      const ts = new Date(lessons[0].ts as unknown as string).getTime();
+      if (ts > lastTradeAt) lastTradeAt = ts;
+    }
   }
   let wins = 0;
   let sum = 0;
@@ -89,7 +100,7 @@ async function fetchSymbolStats(
     if (p > 0) wins++;
     sum += p;
   }
-  return { wins, trades: pnls.length, sumPnl: sum, pnls };
+  return { wins, trades: pnls.length, sumPnl: sum, pnls, lastTradeAt };
 }
 
 function computeLossStreak(pnls: number[]): number {
@@ -103,21 +114,26 @@ function computeLossStreak(pnls: number[]): number {
 }
 
 function computeDrawdownPct(pnls: number[]): number {
-  // peak-to-trough on cumulative pnl walked from oldest → newest, then expressed as
-  // a percent of peak (with peak floor=1 to avoid div/0).
+  // Peak-to-trough on cumulative pnl walked oldest → newest, expressed as a
+  // percent of total gross flow (sum of |pnl|). Using gross flow as the
+  // denominator keeps the metric naturally bounded in [0, 100]: the previous
+  // formula divided by `max(1, |peak|)`, which exploded to 100%+ whenever the
+  // peak was tiny — that's why nearly every symbol was tripping the threshold.
   if (pnls.length === 0) return 0;
   const ordered = [...pnls].reverse();
   let cum = 0;
   let peak = 0;
   let maxDd = 0;
+  let gross = 0;
   for (const p of ordered) {
     cum += p;
     if (cum > peak) peak = cum;
     const dd = peak - cum;
     if (dd > maxDd) maxDd = dd;
+    gross += Math.abs(p);
   }
-  const denom = Math.max(1, Math.abs(peak));
-  return (maxDd / denom) * 100;
+  const denom = Math.max(1, gross);
+  return Math.min(100, (maxDd / denom) * 100);
 }
 
 export async function refreshSnapshot(
@@ -154,10 +170,18 @@ export async function refreshSnapshot(
   const prev = cache[mode];
   const previousActive = prev?.activeSet ?? new Set<string>();
   const disabled = new Map(prev?.disabled ?? []);
+  const lastDisabledUntil = new Map(prev?.lastDisabledUntil ?? []);
+  // Anti-flap re-disable grace window: after a cooldown expires, give the
+  // symbol at least this much wall-clock time to log a fresh trade before
+  // we'd consider re-disabling it on the still-stale history.
+  const reDisableGraceMs = Math.max(60_000, cooldownSec * 500); // ~half the cooldown, min 1 min
 
-  // Expire cooldowns
+  // Expire cooldowns and remember when each one ended.
   for (const [sym, entry] of disabled) {
-    if (entry.until <= now) disabled.delete(sym);
+    if (entry.until <= now) {
+      lastDisabledUntil.set(sym, entry.until);
+      disabled.delete(sym);
+    }
   }
 
   const symbols = Array.from(new Set(universe.filter(Boolean)));
@@ -165,15 +189,23 @@ export async function refreshSnapshot(
   // Build raw stats per symbol
   const stats: AssetStat[] = [];
   for (const symbol of symbols) {
-    const { wins, trades, sumPnl, pnls } = await fetchSymbolStats(mode, symbol, lookback);
+    const { wins, trades, sumPnl, pnls, lastTradeAt } = await fetchSymbolStats(mode, symbol, lookback);
     const winRate = trades > 0 ? wins / trades : 0;
     const meanPnl = trades > 0 ? sumPnl / trades : 0;
     const lossStreak = computeLossStreak(pnls);
     const drawdownPct = computeDrawdownPct(pnls);
 
+    // Anti-flap: if this symbol's last cooldown ended recently AND no fresh
+    // SELL has been recorded since then, skip re-disable. The history that
+    // tripped the threshold is the same history we already cooled down on.
+    const lastEndedAt = lastDisabledUntil.get(symbol) ?? 0;
+    const inGrace = lastEndedAt > 0 && now - lastEndedAt < reDisableGraceMs;
+    const hasFreshTrade = lastTradeAt > lastEndedAt;
+    const skipReDisable = inGrace && !hasFreshTrade;
+
     // Apply auto-disable rules (and audit-log first-time disables this cycle).
     const wasDisabled = prev?.disabled.has(symbol) ?? false;
-    if (lossStreak >= lossStreakThreshold && !disabled.has(symbol)) {
+    if (lossStreak >= lossStreakThreshold && !disabled.has(symbol) && !skipReDisable) {
       const reason = `Loss streak ${lossStreak} ≥ ${lossStreakThreshold}`;
       disabled.set(symbol, { until: now + cooldownSec * 1000, reason });
       if (!wasDisabled) {
@@ -187,7 +219,7 @@ export async function refreshSnapshot(
         });
       }
     }
-    if (drawdownPct >= drawdownPctThreshold && !disabled.has(symbol)) {
+    if (drawdownPct >= drawdownPctThreshold && !disabled.has(symbol) && !skipReDisable) {
       const reason = `Drawdown ${drawdownPct.toFixed(1)}% ≥ ${drawdownPctThreshold}%`;
       disabled.set(symbol, { until: now + cooldownSec * 2 * 1000, reason });
       if (!wasDisabled) {
@@ -270,6 +302,7 @@ export async function refreshSnapshot(
       snapshot, refreshedAt: now,
       disabled,
       activeSet: new Set(activeSyms),
+      lastDisabledUntil,
     };
     logger.info({ mode, active: activeSyms, exploration: snapshot.exploration }, "asset-rotation snapshot refreshed");
   }
