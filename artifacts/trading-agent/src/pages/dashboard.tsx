@@ -16,6 +16,7 @@ import { SymbolPicker } from "@/components/symbol-picker";
 import { HeldFor } from "@/components/held-for";
 import { ConcurrentTradesPicker } from "@/components/concurrent-trades-picker";
 import { TradingViewChart } from "@/components/tradingview-chart";
+import { InspectorOverview } from "@/components/inspector-overview";
 import { Settings2 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -286,6 +287,8 @@ export default function Dashboard() {
           </CardContent>
         </Card>
       )}
+
+      <InspectorOverview symbols={selectedSymbols} />
 
       <div className="flex items-center justify-between mt-8 mb-4">
         <h2 className="text-xl font-bold tracking-tight">
