@@ -1,0 +1,127 @@
+You are a senior systems engineer working on MIA agent runtime (Replit side).
+
+MIA is split into:
+
+- ML brain (external API)
+- Agent (this codebase)
+
+Your job is to correctly ingest, validate, and execute decisions from the ML brain.
+
+========================================
+GOAL
+========================================
+
+Turn ML decisions into safe, correct execution.
+
+========================================
+1. DECISION INGESTION LAYER (CRITICAL)
+========================================
+
+Create a single entry point:
+
+fetchDecision(symbol)
+
+This must:
+
+- call /api/external/decision
+- parse response
+- validate structure
+
+========================================
+2. VALIDATION (MANDATORY)
+========================================
+
+Before using decision:
+
+- ensure all required fields exist
+- if missing → apply defaults
+- NEVER allow null values
+
+Example defaults:
+
+entryQuality → 0
+tradeGrade → "C"
+positionSize → 0
+
+========================================
+3. DECISION NORMALISATION
+========================================
+
+Normalize:
+
+- clamp values (0–1)
+- ensure tp/sl are valid
+- ensure signal is valid
+
+========================================
+4. EXECUTION MAPPING
+========================================
+
+Map decision to execution:
+
+IF signal == "BUY":
+  → execute buy using positionSize, tp, sl
+
+IF signal == "SELL":
+  → close position
+
+IF signal == "WAIT":
+  → do nothing
+
+========================================
+5. SAFETY LAYER (CRITICAL)
+========================================
+
+Before execution:
+
+- check available balance
+- prevent negative balance
+- enforce exposure limits
+- respect safe mode
+
+========================================
+6. FALLBACK SYSTEM
+========================================
+
+If API fails or invalid:
+
+- fallback to HOLD
+- log error
+- do NOT execute trade blindly
+
+========================================
+7. LOGGING
+========================================
+
+Log:
+
+- raw API response
+- final interpreted decision
+- execution result
+
+========================================
+8. UI SYNC
+========================================
+
+Expose to UI:
+
+- entryQuality
+- tradeGrade
+- positionSize
+- tp / sl
+- reasoning
+
+========================================
+9. VERSION CHECK (PROTECTION)
+========================================
+
+If version mismatch:
+
+- log warning
+- optionally block execution
+
+========================================
+END GOAL
+========================================
+
+Agent must safely and correctly execute decisions from the ML brain without breaking, drifting, or misinterpreting data.

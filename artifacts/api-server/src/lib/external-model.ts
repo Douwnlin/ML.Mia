@@ -1,4 +1,5 @@
 import { getLatestIndicators } from "./trading-engine.js";
+import { logger } from "./logger.js";
 
 export type TradeGrade = "A+" | "A" | "B" | "C";
 
@@ -12,7 +13,20 @@ export interface ExternalModelResult {
   tradeGrade: TradeGrade | null;
   /** 0-1 fraction of the per-symbol budget MIA recommends deploying. */
   positionSize: number | null;
+  /** Brain-recommended take-profit % (e.g. 2.5 = +2.5%). null = use local adaptive. */
+  takeProfitPct: number | null;
+  /** Brain-recommended stop-loss % (positive number, e.g. 1.0 = -1.0%). null = use local adaptive. */
+  stopLossPct: number | null;
+  /** Brain version string for compat tracking. null if brain didn't send one. */
+  version: string | null;
 }
+
+/**
+ * Expected brain version. Set via env var EXTERNAL_MODEL_VERSION (e.g. "v2").
+ * When set, mismatches are logged as warnings on every decision. Leave unset
+ * to disable the check.
+ */
+const EXPECTED_MODEL_VERSION = process.env.EXTERNAL_MODEL_VERSION ?? null;
 
 export type ModelMeta = Pick<ExternalModelResult, "entryQuality" | "tradeGrade" | "positionSize">;
 
@@ -90,7 +104,10 @@ export async function callExternalModel(
       body: JSON.stringify({ symbol, price, indicators }),
       signal: AbortSignal.timeout(10000),
     });
-    if (!response.ok) return null;
+    if (!response.ok) {
+      logger.warn({ symbol, status: response.status }, "external-model: non-2xx response, falling back");
+      return null;
+    }
     const data = await response.json() as {
       signal?: string;
       confidence?: number;
@@ -98,7 +115,20 @@ export async function callExternalModel(
       entryQuality?: number;
       tradeGrade?: string;
       positionSize?: number;
+      takeProfitPct?: number;
+      stopLossPct?: number;
+      version?: string;
     };
+    // Spec §7: log raw API response for traceability.
+    logger.debug({ symbol, raw: data }, "external-model: raw decision");
+    // Spec §9: version check — warn on mismatch (non-blocking).
+    const version = typeof data.version === "string" ? data.version : null;
+    if (EXPECTED_MODEL_VERSION && version !== EXPECTED_MODEL_VERSION) {
+      logger.warn(
+        { symbol, expected: EXPECTED_MODEL_VERSION, received: version },
+        "external-model: version mismatch — proceeding but verify brain compatibility",
+      );
+    }
     const signal = normalizeSignal(data.signal);
     const confidence = typeof data.confidence === "number" ? clamp01(data.confidence) : 0.5;
     const reasoning = Array.isArray(data.reasoning)
@@ -109,6 +139,13 @@ export async function callExternalModel(
     const entryQuality = typeof data.entryQuality === "number" ? clamp01(data.entryQuality) : null;
     const tradeGrade = normalizeGrade(data.tradeGrade);
     const positionSize = typeof data.positionSize === "number" ? clamp01(data.positionSize) : null;
+    // tp/sl: must be finite, positive, and within sane bounds (0-50%).
+    const takeProfitPct = typeof data.takeProfitPct === "number" && Number.isFinite(data.takeProfitPct)
+      ? Math.min(Math.max(data.takeProfitPct, 0), 50)
+      : null;
+    const stopLossPct = typeof data.stopLossPct === "number" && Number.isFinite(data.stopLossPct)
+      ? Math.min(Math.max(data.stopLossPct, 0), 50)
+      : null;
     // Detect MIA's "broken default" response: HOLD with degenerate metadata
     // (grade C, EQ 0, size 0). The upstream model is currently returning this
     // constant payload — its scoring pipeline isn't producing a real opinion.
@@ -122,8 +159,9 @@ export async function callExternalModel(
       (entryQuality === 0 || entryQuality === null) &&
       (positionSize === 0 || positionSize === null);
     if (isBrokenDefault) return null;
-    return { signal, confidence, reasoning, entryQuality, tradeGrade, positionSize };
-  } catch {
+    return { signal, confidence, reasoning, entryQuality, tradeGrade, positionSize, takeProfitPct, stopLossPct, version };
+  } catch (err) {
+    logger.warn({ symbol, err: err instanceof Error ? err.message : String(err) }, "external-model: fetch failed, falling back");
     return null;
   }
 }
