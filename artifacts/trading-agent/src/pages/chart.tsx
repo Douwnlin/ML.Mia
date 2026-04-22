@@ -1,12 +1,19 @@
 import { useRoute } from "wouter";
-import { useGetPriceHistory, useGetTradingSignal, useGetTechnicalIndicators } from "@workspace/api-client-react";
+import {
+  useGetPriceHistory,
+  useGetTradingSignal,
+  useGetTechnicalIndicators,
+  getGetPriceHistoryQueryKey,
+  getGetTradingSignalQueryKey,
+  getGetTechnicalIndicatorsQueryKey,
+} from "@workspace/api-client-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useState } from "react";
-import { ComposedChart, Line, Bar, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer, Area, ReferenceLine } from "recharts";
+import { ComposedChart, Line, Bar, Cell, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer, Area, ReferenceLine } from "recharts";
 import { Activity, BrainCircuit, Target, AlertTriangle } from "lucide-react";
 import { useCurrency } from "@/contexts/currency-context";
 import { DecisionInspector } from "@/components/decision-inspector";
@@ -18,18 +25,18 @@ export default function ChartView() {
   const [period, setPeriod] = useState<"1d" | "5d" | "1mo" | "3mo">("1mo");
 
   const { data: priceData, isLoading: priceLoading } = useGetPriceHistory(
-    { symbol, period }, 
-    { query: { enabled: !!symbol } }
+    { symbol, period },
+    { query: { queryKey: getGetPriceHistoryQueryKey({ symbol, period }), enabled: !!symbol } }
   );
-  
+
   const { data: signal, isLoading: signalLoading } = useGetTradingSignal(
     { symbol },
-    { query: { enabled: !!symbol, refetchInterval: 2000 } }
+    { query: { queryKey: getGetTradingSignalQueryKey({ symbol }), enabled: !!symbol, refetchInterval: 2000 } }
   );
-  
+
   const { data: indicators, isLoading: indicatorsLoading } = useGetTechnicalIndicators(
     { symbol },
-    { query: { enabled: !!symbol } }
+    { query: { queryKey: getGetTechnicalIndicatorsQueryKey({ symbol }), enabled: !!symbol } }
   );
 
   const formatCurrency = (val: number) => formatCurrencyGlobal(val);
@@ -131,7 +138,11 @@ export default function ChartView() {
                         <XAxis dataKey="date" hide />
                         <YAxis stroke="#888" />
                         <RechartsTooltip contentStyle={{ backgroundColor: '#111', border: '1px solid #333' }} />
-                        <Bar dataKey={(d) => (d.macd || 0) - (d.macdSignal || 0)} fill={(d) => ((d.macd || 0) - (d.macdSignal || 0)) >= 0 ? '#10b981' : '#ef4444'} />
+                        <Bar dataKey={(d: { macd?: number; macdSignal?: number }) => (d.macd || 0) - (d.macdSignal || 0)}>
+                          {(priceData ?? []).map((d, i) => (
+                            <Cell key={i} fill={((d.macd || 0) - (d.macdSignal || 0)) >= 0 ? '#10b981' : '#ef4444'} />
+                          ))}
+                        </Bar>
                         <Line type="monotone" dataKey="macd" stroke="#3b82f6" strokeWidth={1} dot={false} />
                         <Line type="monotone" dataKey="macdSignal" stroke="#f59e0b" strokeWidth={1} dot={false} />
                       </ComposedChart>
@@ -173,7 +184,7 @@ export default function ChartView() {
                       Reasoning
                     </h4>
                     <ul className="space-y-3">
-                      {signal.reasoning.map((reason, i) => (
+                      {signal.reasoning.map((reason: string, i: number) => (
                         <li key={i} className="text-sm text-muted-foreground bg-secondary/50 p-3 rounded-md border border-border/50">
                           {reason}
                         </li>

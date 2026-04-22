@@ -4,6 +4,7 @@ import {
   useUpdateSelectedSymbols,
   useAutoSelectSymbols,
   getGetWatchlistQueryKey,
+  getGetAllSymbolsCatalogQueryKey,
 } from "@workspace/api-client-react";
 import { Input } from "@/components/ui/input";
 import { Search } from "lucide-react";
@@ -32,13 +33,13 @@ export function SymbolPicker({ open, onOpenChange, initialSelected, accent = "sk
   const { toast } = useToast();
   const { format: formatCurrency } = useCurrency();
   const queryClient = useQueryClient();
-  const { data: all, isLoading } = useGetAllSymbolsCatalog({ query: { enabled: open } });
+  const { data: all, isLoading } = useGetAllSymbolsCatalog({ query: { queryKey: getGetAllSymbolsCatalogQueryKey(), enabled: open } });
   const updateSelected = useUpdateSelectedSymbols();
   const autoSelect = useAutoSelectSymbols();
 
   const [picks, setPicks] = useState<string[]>(initialSelected);
   const [query, setQuery] = useState("");
-  const [pickingMode, setPickingMode] = useState<null | "auto" | "explorer" | "performance">(null);
+  const [pickingMode, setPickingMode] = useState<null | "auto" | "explorer" | "performance" | "rotation">(null);
   const API_BASE = `${import.meta.env.BASE_URL}api`;
   // Reset local picks only when the dialog transitions to open — avoid wiping
   // unsaved edits when the parent's watchlist refetches every 30s.
@@ -54,7 +55,7 @@ export function SymbolPicker({ open, onOpenChange, initialSelected, accent = "sk
     if (!all) return [];
     const q = query.trim().toUpperCase();
     if (!q) return all;
-    return all.filter(s =>
+    return all.filter((s: { symbol: string; name: string }) =>
       s.symbol.toUpperCase().includes(q) ||
       s.name.toUpperCase().includes(q)
     );
