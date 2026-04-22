@@ -273,6 +273,41 @@ export async function maybeRefresh(mode: Mode, universe: string[]): Promise<Rota
   return refreshSnapshot(mode, universe);
 }
 
+/**
+ * Triggered after every closed trade. If the symbol's recent pnl pattern looks
+ * bad (loss streak ≥ 2, or last N closes net-negative), force an immediate
+ * rotation refresh — bypassing the normal interval throttle — so MIA can drop
+ * a bleeding asset without waiting for the 15-minute cycle.
+ */
+const earlyRefreshCooldownMs = 30_000; // never trigger more than 1 early refresh per 30s per mode
+const lastEarlyRefresh: Record<Mode, number> = { live: 0, paper: 0 };
+export async function maybeTriggerEarlyRotation(
+  mode: Mode,
+  symbol: string,
+  pnl: number,
+  universe: string[],
+): Promise<boolean> {
+  const config = await loadConfig();
+  if (!config?.assetRotationEnabled) return false;
+  // Only react to losses — wins should never kick a symbol out.
+  if (pnl >= -0.005) return false;
+  // Throttle so a flurry of closes doesn't hammer the DB.
+  const now = Date.now();
+  if (now - (lastEarlyRefresh[mode] ?? 0) < earlyRefreshCooldownMs) return false;
+  // Quick check: is there a losing pattern on this symbol?
+  const lookback = Math.max(5, config.assetRotationLookbackTrades ?? 50);
+  const { pnls } = await fetchSymbolStats(mode, symbol, Math.min(lookback, 10));
+  if (pnls.length < 2) return false;
+  const lossStreak = computeLossStreak(pnls);
+  const recentSum = pnls.slice(0, 5).reduce((a, b) => a + b, 0);
+  const losingPattern = lossStreak >= 2 || recentSum < 0;
+  if (!losingPattern) return false;
+  lastEarlyRefresh[mode] = now;
+  logger.info({ mode, symbol, pnl, lossStreak, recentSum }, "asset-rotation early refresh triggered by losing pattern");
+  await refreshSnapshot(mode, universe);
+  return true;
+}
+
 export async function rotationAllowsEntry(mode: Mode, symbol: string): Promise<boolean> {
   const config = await loadConfig();
   if (!config?.assetRotationEnabled) return true;

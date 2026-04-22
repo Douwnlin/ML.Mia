@@ -190,6 +190,16 @@ async function sweepMode(mode: "live" | "paper", takeProfitPct: number | null, s
         tradeGrade: pos.tradeGrade ?? null,
         exitReason: sourceTagFor(triggerReason),
       });
+      // Early-rotation: if this close shows a losing pattern on the symbol,
+      // immediately re-evaluate rotation instead of waiting for the 15-min cycle.
+      try {
+        const { maybeTriggerEarlyRotation } = await import("./asset-rotation.js");
+        const { getSelectedSymbolsFor } = await import("../routes/market.js");
+        const universe = await getSelectedSymbolsFor(mode);
+        await maybeTriggerEarlyRotation(mode, pos.symbol, pnl, universe);
+      } catch (err) {
+        logger.warn({ err, symbol: pos.symbol }, "early rotation trigger failed");
+      }
     } catch (e) {
       logger.warn({ err: e }, "recordOutcome failed in risk monitor");
     }
