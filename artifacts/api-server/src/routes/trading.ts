@@ -286,7 +286,13 @@ router.post("/run", async (req, res) => {
       } else {
         let tpOv: number | null = null;
         let slOv: number | null = null;
-        if (config?.adaptiveTpSl) {
+        // Brain-provided tp/sl take priority. Only fall back to adaptive learn or
+        // agent-config defaults if the brain didn't supply them (legacy/v1 brains).
+        if (modelMeta?.takeProfitPct !== null && modelMeta?.takeProfitPct !== undefined) tpOv = modelMeta.takeProfitPct;
+        if (modelMeta?.stopLossPct !== null && modelMeta?.stopLossPct !== undefined) slOv = modelMeta.stopLossPct;
+        if (tpOv !== null || slOv !== null) {
+          reasoning = [`[Brain TP/SL: TP ${tpOv?.toFixed(2) ?? "—"}% / SL ${slOv?.toFixed(2) ?? "—"}%]`, ...reasoning];
+        } else if (config?.adaptiveTpSl) {
           const learned = await getOptimalTpSl(modelMeta?.tradeGrade ?? null, regime);
           tpOv = learned.tp; slOv = learned.sl;
           reasoning = [`[Adaptive TP/SL ${learned.source}: TP ${learned.tp}% / SL ${learned.sl}% (${learned.samples} samples, ${regime})]`, ...reasoning];
@@ -503,7 +509,7 @@ router.post("/run-all", async (req, res) => {
       const result = await callExternalModel(externalModelUrl, symbol, price, indicators);
       if (result) {
         ({ signal, confidence, reasoning } = result);
-        modelMeta = { entryQuality: result.entryQuality, tradeGrade: result.tradeGrade, positionSize: result.positionSize };
+        modelMeta = { entryQuality: result.entryQuality, tradeGrade: result.tradeGrade, positionSize: result.positionSize, takeProfitPct: result.takeProfitPct, stopLossPct: result.stopLossPct };
         reasoning = [`[External Model] ${reasoning[0]}`, ...reasoning.slice(1)];
       } else {
         const fb = generateTradingSignal(symbol, strategy, indicators, price);

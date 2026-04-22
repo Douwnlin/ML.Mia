@@ -28,7 +28,40 @@ export interface ExternalModelResult {
  */
 const EXPECTED_MODEL_VERSION = process.env.EXTERNAL_MODEL_VERSION ?? null;
 
-export type ModelMeta = Pick<ExternalModelResult, "entryQuality" | "tradeGrade" | "positionSize">;
+/**
+ * What to do when the brain is unreachable, returns malformed data, or returns
+ * a degenerate "broken default" payload:
+ *   - "hold"  (default): synthesize a HOLD decision so the agent does NOTHING.
+ *                        This is the spec-mandated fail-safe — no trades execute
+ *                        until the brain is healthy again.
+ *   - "local"           : fall back to the agent's built-in technical strategy
+ *                        (RSI/MACD/Bollinger). Trades continue but without
+ *                        brain guidance. Use this only if you trust the local
+ *                        strategy more than no-trade in an outage.
+ * Override via env var EXTERNAL_MODEL_FAIL_MODE.
+ */
+const FAIL_MODE: "hold" | "local" =
+  process.env.EXTERNAL_MODEL_FAIL_MODE === "local" ? "local" : "hold";
+
+function failureResult(reason: string): ExternalModelResult | null {
+  if (FAIL_MODE === "local") return null; // legacy: caller uses local strategy
+  return {
+    signal: "HOLD",
+    confidence: 0,
+    reasoning: [`[brain unavailable: ${reason}] — defaulting to HOLD per fail-safe policy`],
+    entryQuality: null,
+    tradeGrade: null,
+    positionSize: null,
+    takeProfitPct: null,
+    stopLossPct: null,
+    version: null,
+  };
+}
+
+export type ModelMeta = Pick<
+  ExternalModelResult,
+  "entryQuality" | "tradeGrade" | "positionSize" | "takeProfitPct" | "stopLossPct"
+>;
 
 export function clamp01(n: number): number {
   return Math.min(Math.max(n, 0), 1);
@@ -105,9 +138,12 @@ export async function callExternalModel(
       signal: AbortSignal.timeout(10000),
     });
     if (!response.ok) {
-      logger.warn({ symbol, status: response.status }, "external-model: non-2xx response, falling back");
-      return null;
+      logger.warn({ symbol, status: response.status }, "external-model: non-2xx response");
+      return failureResult(`HTTP ${response.status}`);
     }
+    // Brain v2 contract (per shared/openapi.json on the brain repo):
+    //   tp / sl are FRACTIONS of price (0.02 = 2%, range tp 0..0.5, sl 0.001..0.35).
+    //   We convert to percent here to match the agent's internal "Percent" units.
     const data = await response.json() as {
       signal?: string;
       confidence?: number;
@@ -115,8 +151,8 @@ export async function callExternalModel(
       entryQuality?: number;
       tradeGrade?: string;
       positionSize?: number;
-      takeProfitPct?: number;
-      stopLossPct?: number;
+      tp?: number;
+      sl?: number;
       version?: string;
     };
     // Spec §7: log raw API response for traceability.
@@ -139,12 +175,13 @@ export async function callExternalModel(
     const entryQuality = typeof data.entryQuality === "number" ? clamp01(data.entryQuality) : null;
     const tradeGrade = normalizeGrade(data.tradeGrade);
     const positionSize = typeof data.positionSize === "number" ? clamp01(data.positionSize) : null;
-    // tp/sl: must be finite, positive, and within sane bounds (0-50%).
-    const takeProfitPct = typeof data.takeProfitPct === "number" && Number.isFinite(data.takeProfitPct)
-      ? Math.min(Math.max(data.takeProfitPct, 0), 50)
+    // tp/sl arrive as fractions (0.02 = 2%); convert to percent and clamp to
+    // brain-spec ranges: tp 0..50%, sl 0.1..35%.
+    const takeProfitPct = typeof data.tp === "number" && Number.isFinite(data.tp)
+      ? Math.min(Math.max(data.tp * 100, 0), 50)
       : null;
-    const stopLossPct = typeof data.stopLossPct === "number" && Number.isFinite(data.stopLossPct)
-      ? Math.min(Math.max(data.stopLossPct, 0), 50)
+    const stopLossPct = typeof data.sl === "number" && Number.isFinite(data.sl)
+      ? Math.min(Math.max(data.sl * 100, 0.1), 35)
       : null;
     // Detect MIA's "broken default" response: HOLD with degenerate metadata
     // (grade C, EQ 0, size 0). The upstream model is currently returning this
@@ -158,10 +195,11 @@ export async function callExternalModel(
       tradeGrade === "C" &&
       (entryQuality === 0 || entryQuality === null) &&
       (positionSize === 0 || positionSize === null);
-    if (isBrokenDefault) return null;
+    if (isBrokenDefault) return failureResult("brain returned degenerate default payload");
     return { signal, confidence, reasoning, entryQuality, tradeGrade, positionSize, takeProfitPct, stopLossPct, version };
   } catch (err) {
-    logger.warn({ symbol, err: err instanceof Error ? err.message : String(err) }, "external-model: fetch failed, falling back");
-    return null;
+    const msg = err instanceof Error ? err.message : String(err);
+    logger.warn({ symbol, err: msg }, "external-model: fetch failed");
+    return failureResult(msg);
   }
 }
