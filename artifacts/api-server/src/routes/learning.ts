@@ -19,8 +19,55 @@ import {
   detectRegime,
 } from "../lib/self-learning.js";
 import { getLatestIndicators, getCurrentPrice } from "../lib/trading-engine.js";
+import { getPwinModelSummary, trainPwinModel, getMinPwinThreshold, setMinPwinThreshold } from "../lib/pwin-model.js";
+import { predictNextRegime, rebuildRegimePredictor } from "../lib/regime-predictor.js";
 
 const router = Router();
+
+function parseMode(m: unknown): "live" | "paper" {
+  return m === "live" ? "live" : "paper";
+}
+
+// GET /api/learning/pwin-model?mode=paper
+router.get("/pwin-model", async (req, res) => {
+  const mode = parseMode(req.query.mode);
+  const summary = await getPwinModelSummary(mode);
+  const minPwin = await getMinPwinThreshold(mode);
+  res.json({ mode, minPwinThreshold: minPwin, model: summary });
+});
+
+// POST /api/learning/pwin-model/retrain { mode }
+router.post("/pwin-model/retrain", async (req, res) => {
+  const mode = parseMode(req.body?.mode ?? req.query.mode);
+  const result = await trainPwinModel(mode);
+  res.json({ mode, result });
+});
+
+// POST /api/learning/pwin-model/threshold { mode, value }
+router.post("/pwin-model/threshold", async (req, res) => {
+  const mode = parseMode(req.body?.mode);
+  const value = Number(req.body?.value);
+  if (!Number.isFinite(value) || value < 0 || value > 1) {
+    return res.status(400).json({ error: "value must be 0..1" });
+  }
+  await setMinPwinThreshold(mode, value, "manual");
+  res.json({ ok: true, mode, value });
+});
+
+// GET /api/learning/regime-prediction?mode=paper&current=volatile
+router.get("/regime-prediction", async (req, res) => {
+  const mode = parseMode(req.query.mode);
+  const current = String(req.query.current ?? "unknown");
+  const result = await predictNextRegime(mode, current);
+  res.json(result);
+});
+
+// POST /api/learning/regime-prediction/rebuild { mode }
+router.post("/regime-prediction/rebuild", async (req, res) => {
+  const mode = parseMode(req.body?.mode ?? req.query.mode);
+  const result = await rebuildRegimePredictor(mode);
+  res.json({ mode, ...result });
+});
 
 // GET /api/learning/stats?mode=paper|live|all
 router.get("/stats", async (req, res) => {

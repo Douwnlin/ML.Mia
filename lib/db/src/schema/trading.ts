@@ -82,6 +82,10 @@ export const positionsTable = pgTable("positions", {
   mfePrice: real("mfe_price"),
   maePrice: real("mae_price"),
   regimeAtEntry: text("regime_at_entry"),
+  // Snapshot of indicators captured at BUY time so the p(win) trainer can
+  // learn from true entry-time features (no leakage from close-time data).
+  entrySnapshot: jsonb("entry_snapshot").$type<Record<string, number | null>>(),
+  entryStrategy: text("entry_strategy"),
 });
 
 // One row per CLOSED trade. Captures the full outcome with MFE/MAE so the
@@ -172,6 +176,22 @@ export const parameterChangesTable = pgTable("parameter_changes", {
   createdAt: timestamp("created_at").defaultNow().notNull(),
   revertedAt: timestamp("reverted_at"),
 });
+
+export const pwinModelsTable = pgTable("pwin_models", {
+  id: serial("id").primaryKey(),
+  mode: text("mode").notNull(),
+  weights: jsonb("weights").$type<Record<string, number>>().notNull().default({}),
+  bias: real("bias").notNull().default(0),
+  featureNames: jsonb("feature_names").$type<string[]>().notNull().default([]),
+  sampleCount: integer("sample_count").notNull().default(0),
+  accuracy: real("accuracy").notNull().default(0),
+  brierScore: real("brier_score").notNull().default(0),
+  trainedAt: timestamp("trained_at").defaultNow().notNull(),
+}, (t) => ({
+  modeIdx: uniqueIndex("pwin_models_mode_uniq").on(t.mode),
+}));
+
+export type PwinModel = typeof pwinModelsTable.$inferSelect;
 
 export const insertTradeSchema = createInsertSchema(tradesTable).omit({ id: true, timestamp: true });
 export type InsertTrade = z.infer<typeof insertTradeSchema>;

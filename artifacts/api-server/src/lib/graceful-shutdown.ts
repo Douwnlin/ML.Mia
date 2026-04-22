@@ -3,6 +3,7 @@ import { and, eq } from "drizzle-orm";
 import { getCurrentPrice, getLatestIndicators } from "./trading-engine.js";
 import { detectRegime, recordOutcome } from "./self-learning.js";
 import { logger } from "./logger.js";
+import { snapshotToIndicators } from "./pwin-model.js";
 
 const TP_WAIT_MS = 2 * 60 * 1000;
 const EXIT_WINDOW_MS = 60 * 1000;
@@ -98,14 +99,14 @@ async function closePosition(
     const holdSeconds = Math.max(0, Math.floor((Date.now() - new Date(pos.openedAt).getTime()) / 1000));
     await recordOutcome({
       symbol: pos.symbol,
-      strategy,
+      strategy: pos.entryStrategy ?? strategy,
       mode,
       entryPrice: pos.avgCost,
       exitPrice: price,
       quantity: pos.quantity,
       pnl,
       regime,
-      indicators: ind,
+      indicators: snapshotToIndicators(pos.entrySnapshot ?? null, ind),
       holdSeconds,
     });
   } catch (e) {

@@ -4,6 +4,7 @@ import { getCurrentPrice, getLatestIndicators, getRecentCloses } from "./trading
 import { detectRegime, recordOutcome } from "./self-learning.js";
 import { logger } from "./logger.js";
 import { recordTradeOutcome } from "./exit-outcomes.js";
+import { snapshotToIndicators } from "./pwin-model.js";
 
 const TICK_MS = 250;
 
@@ -176,9 +177,9 @@ async function sweepMode(mode: "live" | "paper", takeProfitPct: number | null, s
       const regime = detectRegime(ind, price);
       const holdSeconds = Math.max(0, Math.floor((Date.now() - new Date(pos.openedAt).getTime()) / 1000));
       await recordOutcome({
-        symbol: pos.symbol, strategy, mode,
+        symbol: pos.symbol, strategy: pos.entryStrategy ?? strategy, mode,
         entryPrice: pos.avgCost, exitPrice: price, quantity: pos.quantity,
-        pnl, regime, indicators: ind, holdSeconds,
+        pnl, regime, indicators: snapshotToIndicators(pos.entrySnapshot ?? null, ind), holdSeconds,
       });
       await recordTradeOutcome({
         symbol: pos.symbol, mode,

@@ -17,6 +17,7 @@ import { getOptimalTpSl } from "../lib/exit-optimizer.js";
 import { getCurrentThreshold, scheduleThresholdRecompute } from "../lib/threshold-optimizer.js";
 import { recordTradeOutcome } from "../lib/exit-outcomes.js";
 import { rotationAllowsEntry, maybeRefresh as refreshRotation } from "../lib/asset-rotation.js";
+import { getMinPwinThreshold, predictPwin, schedulePwinRetrain, getRecentSymbolStats, makeEntrySnapshot, snapshotToIndicators } from "../lib/pwin-model.js";
 import { calcSharpeRatio } from "../lib/sharpe.js";
 import { getUsdToGbpRate, gbpToUsd, gbpToUsdSync, warmFxCache } from "../lib/fx.js";
 
@@ -262,13 +263,13 @@ router.post("/run", async (req, res) => {
 
   let pnl: number | null = null;
   let effectiveSignal: "BUY" | "SELL" | "HOLD" = signal;
-  let closedPos: { avgCost: number; quantity: number; openedAt: Date } | null = null;
+  let closedPos: { avgCost: number; quantity: number; openedAt: Date; entrySnapshot: Record<string, number | null> | null; entryStrategy: string | null } | null = null;
   if (signal === "SELL") {
     const positions = await db.select().from(positionsTable)
       .where(and(eq(positionsTable.symbol, symbol), eq(positionsTable.mode, "paper")));
     if (positions[0]) {
       pnl = Math.round((price - positions[0].avgCost) * positions[0].quantity * 100) / 100;
-      closedPos = { avgCost: positions[0].avgCost, quantity: positions[0].quantity, openedAt: positions[0].openedAt };
+      closedPos = { avgCost: positions[0].avgCost, quantity: positions[0].quantity, openedAt: positions[0].openedAt, entrySnapshot: positions[0].entrySnapshot ?? null, entryStrategy: positions[0].entryStrategy ?? null };
       const _p = positions[0];
       await db.delete(positionsTable)
         .where(and(eq(positionsTable.symbol, symbol), eq(positionsTable.mode, "paper")));
@@ -297,9 +298,26 @@ router.post("/run", async (req, res) => {
       if (!allowed) {
         effectiveSignal = "HOLD";
         reasoning = [`[Asset rotation: ${symbol} not in active rotation set — entry blocked]`, ...reasoning];
+      } else {
+        const minPwin = await getMinPwinThreshold("paper");
+        if (minPwin > 0) {
+          const stats = await getRecentSymbolStats("paper", symbol);
+          const { pwin, modelExists } = await predictPwin("paper", {
+            regime, strategy, rsi: indicators.rsi, macd: indicators.macd, macdSignal: indicators.macdSignal,
+            bollingerUpper: indicators.bollingerUpper, bollingerLower: indicators.bollingerLower, atr: indicators.atr,
+            price, recentWinRate: stats.winRate, recentExpectancy: stats.expectancy, lossStreak: stats.lossStreak,
+          });
+          if (modelExists && pwin < minPwin) {
+            effectiveSignal = "HOLD";
+            reasoning = [`[p(win) gate: ${pwin.toFixed(2)} < ${minPwin.toFixed(2)} — entry blocked]`, ...reasoning];
+          } else if (modelExists) {
+            reasoning = [`[p(win) ${pwin.toFixed(2)} ≥ ${minPwin.toFixed(2)}]`, ...reasoning];
+          }
+        }
       }
     }
     scheduleThresholdRecompute("paper");
+    schedulePwinRetrain("paper");
   }
   if (effectiveSignal === "BUY") {
     const cash = await getAvailablePaperCash();
@@ -341,6 +359,8 @@ router.post("/run", async (req, res) => {
             slPercentOverride: slOv,
             tradeGrade: modelMeta?.tradeGrade ?? null,
             mfePrice: price, maePrice: price, regimeAtEntry: regime,
+            entrySnapshot: makeEntrySnapshot(indicators),
+            entryStrategy: strategy,
           });
         }
         quantity = finalQty;
@@ -364,9 +384,9 @@ router.post("/run", async (req, res) => {
     const holdSeconds = Math.max(0, Math.floor((Date.now() - new Date(closedPos.openedAt).getTime()) / 1000));
     try {
       await recordOutcome({
-        symbol, strategy, mode: "paper",
+        symbol, strategy: closedPos.entryStrategy ?? strategy, mode: "paper",
         entryPrice: closedPos.avgCost, exitPrice: price, quantity: closedPos.quantity,
-        pnl, regime, indicators, holdSeconds,
+        pnl, regime, indicators: snapshotToIndicators(closedPos.entrySnapshot, indicators), holdSeconds,
       });
     } catch {}
   }
@@ -474,9 +494,9 @@ router.post("/run-all", async (req, res) => {
     try {
       const holdSecondsTpSl = Math.max(0, Math.floor((Date.now() - new Date(pos.openedAt).getTime()) / 1000));
       await recordOutcome({
-        symbol: pos.symbol, strategy: trade.strategy, mode: "paper",
+        symbol: pos.symbol, strategy: pos.entryStrategy ?? trade.strategy, mode: "paper",
         entryPrice: pos.avgCost, exitPrice: price, quantity: pos.quantity,
-        pnl, regime: sweepRegime, indicators: sweepInd, holdSeconds: holdSecondsTpSl,
+        pnl, regime: sweepRegime, indicators: snapshotToIndicators(pos.entrySnapshot ?? null, sweepInd), holdSeconds: holdSecondsTpSl,
       });
     } catch {}
     try {
@@ -570,13 +590,13 @@ router.post("/run-all", async (req, res) => {
 
     let pnl: number | null = null;
     let effectiveSignal: "BUY" | "SELL" | "HOLD" = signal;
-    let closedPos: { avgCost: number; quantity: number; openedAt: Date } | null = null;
+    let closedPos: { avgCost: number; quantity: number; openedAt: Date; entrySnapshot: Record<string, number | null> | null; entryStrategy: string | null } | null = null;
     if (signal === "SELL") {
       const positions = await db.select().from(positionsTable)
         .where(and(eq(positionsTable.symbol, symbol), eq(positionsTable.mode, "paper")));
       if (positions[0]) {
         pnl = Math.round((price - positions[0].avgCost) * positions[0].quantity * 100) / 100;
-        closedPos = { avgCost: positions[0].avgCost, quantity: positions[0].quantity, openedAt: positions[0].openedAt };
+        closedPos = { avgCost: positions[0].avgCost, quantity: positions[0].quantity, openedAt: positions[0].openedAt, entrySnapshot: positions[0].entrySnapshot ?? null, entryStrategy: positions[0].entryStrategy ?? null };
         const _p = positions[0];
         await db.delete(positionsTable)
           .where(and(eq(positionsTable.symbol, symbol), eq(positionsTable.mode, "paper")));
@@ -605,9 +625,26 @@ router.post("/run-all", async (req, res) => {
         if (!allowed) {
           effectiveSignal = "HOLD";
           reasoning = [`[Asset rotation: ${symbol} not in active rotation set — entry blocked]`, ...reasoning];
+        } else {
+          const minPwin = await getMinPwinThreshold("paper");
+          if (minPwin > 0) {
+            const stats = await getRecentSymbolStats("paper", symbol);
+            const { pwin, modelExists } = await predictPwin("paper", {
+              regime, strategy, rsi: indicators.rsi, macd: indicators.macd, macdSignal: indicators.macdSignal,
+              bollingerUpper: indicators.bollingerUpper, bollingerLower: indicators.bollingerLower, atr: indicators.atr,
+              price, recentWinRate: stats.winRate, recentExpectancy: stats.expectancy, lossStreak: stats.lossStreak,
+            });
+            if (modelExists && pwin < minPwin) {
+              effectiveSignal = "HOLD";
+              reasoning = [`[p(win) gate: ${pwin.toFixed(2)} < ${minPwin.toFixed(2)} — entry blocked]`, ...reasoning];
+            } else if (modelExists) {
+              reasoning = [`[p(win) ${pwin.toFixed(2)} ≥ ${minPwin.toFixed(2)}]`, ...reasoning];
+            }
+          }
         }
       }
       scheduleThresholdRecompute("paper");
+      schedulePwinRetrain("paper");
     }
     if (effectiveSignal === "BUY") {
       const HOLD_LOCK_MS = 5 * 60 * 1000;
@@ -656,6 +693,8 @@ router.post("/run-all", async (req, res) => {
                 slPercentOverride: slOv,
                 tradeGrade: modelMeta?.tradeGrade ?? null,
                 mfePrice: price, maePrice: price, regimeAtEntry: regime,
+                entrySnapshot: makeEntrySnapshot(indicators),
+                entryStrategy: strategy,
               });
             }
           }
@@ -680,9 +719,9 @@ router.post("/run-all", async (req, res) => {
       const holdSeconds = Math.max(0, Math.floor((Date.now() - new Date(closedPos.openedAt).getTime()) / 1000));
       try {
         await recordOutcome({
-          symbol, strategy, mode: "paper",
+          symbol, strategy: closedPos.entryStrategy ?? strategy, mode: "paper",
           entryPrice: closedPos.avgCost, exitPrice: price, quantity: closedPos.quantity,
-          pnl, regime, indicators, holdSeconds,
+          pnl, regime, indicators: snapshotToIndicators(closedPos.entrySnapshot, indicators), holdSeconds,
         });
       } catch {}
     }
@@ -769,9 +808,9 @@ router.post("/sell", async (req, res) => {
     const regime = detectRegime(indicators, price);
     const holdSeconds = Math.max(0, Math.floor((Date.now() - new Date(position.openedAt).getTime()) / 1000));
     await recordOutcome({
-      symbol, strategy: "manual", mode: "paper",
+      symbol, strategy: position.entryStrategy ?? "manual", mode: "paper",
       entryPrice: position.avgCost, exitPrice: price, quantity: sellQty,
-      pnl, regime, indicators, holdSeconds,
+      pnl, regime, indicators: snapshotToIndicators(position.entrySnapshot ?? null, indicators), holdSeconds,
     });
   } catch {}
 
