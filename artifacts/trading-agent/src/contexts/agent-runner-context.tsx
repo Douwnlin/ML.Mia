@@ -322,6 +322,73 @@ export function AgentRunnerProvider({ children }: { children: ReactNode }) {
     return () => { cancelled = true; clearInterval(id); };
   }, [pushActivity]);
 
+  // ── Auto-swap activity poller ────────────────────────────────────────────
+  // Watches the parameter-changes audit log for asset-rotation auto-swap
+  // events and surfaces clean activity entries like "Swapped AAPL → VOO".
+  // Mirrors the SELL poller pattern: tracks last seen change id per mode and
+  // skips backfill on first poll so old swaps don't flood the feed.
+  const lastSwapLiveId = useRef<number | null>(null);
+  const lastSwapPaperId = useRef<number | null>(null);
+  const swapPollInit = useRef(false);
+  useEffect(() => {
+    let cancelled = false;
+    const url = `${import.meta.env.BASE_URL}api/learning/changes?limit=50`;
+    async function checkSwaps() {
+      try {
+        const r = await fetch(url);
+        if (!r.ok) return;
+        const data: { changes?: Array<{ id: number; paramKey: string; metadata?: { mode?: string; dropped?: string[]; added?: string[] } }> } = await r.json();
+        if (cancelled) return;
+        const swaps = (data.changes ?? []).filter((c) => c.paramKey?.startsWith("auto-swap:"));
+        if (swaps.length === 0) return;
+        // changes endpoint returns newest-first
+        const newestLive = swaps.find((s) => s.metadata?.mode === "live")?.id ?? null;
+        const newestPaper = swaps.find((s) => s.metadata?.mode === "paper")?.id ?? null;
+        if (!swapPollInit.current) {
+          lastSwapLiveId.current = newestLive;
+          lastSwapPaperId.current = newestPaper;
+          swapPollInit.current = true;
+          return;
+        }
+        const newSwaps = swaps.filter((s) => {
+          const cap = s.metadata?.mode === "live" ? lastSwapLiveId.current : lastSwapPaperId.current;
+          return cap === null || s.id > (cap ?? 0);
+        });
+        if (newestLive !== null) lastSwapLiveId.current = Math.max(lastSwapLiveId.current ?? 0, newestLive);
+        if (newestPaper !== null) lastSwapPaperId.current = Math.max(lastSwapPaperId.current ?? 0, newestPaper);
+        // Push oldest-first so the newest ends up at the top of the feed.
+        for (const s of [...newSwaps].reverse()) {
+          const mode = (s.metadata?.mode === "live" ? "live" : "paper") as Mode;
+          const dropped = s.metadata?.dropped ?? [];
+          const added = s.metadata?.added ?? [];
+          if (dropped.length === 0 && added.length === 0) continue;
+          // Build clean "X → Y" pairs when counts match; otherwise list both sides.
+          let title: string;
+          if (dropped.length === added.length && dropped.length > 0) {
+            const pairs = dropped.map((d, i) => `${d} → ${added[i]}`).join(", ");
+            title = `Swapped ${pairs}`;
+          } else if (added.length > 0 && dropped.length === 0) {
+            title = `Added ${added.join(", ")}`;
+          } else if (dropped.length > 0 && added.length === 0) {
+            title = `Dropped ${dropped.join(", ")}`;
+          } else {
+            title = `Swapped ${dropped.join(",")} → ${added.join(",")}`;
+          }
+          pushActivity({
+            mode,
+            title,
+            description: "Asset rotation auto-swap",
+          });
+        }
+      } catch {
+        // ignore polling failures silently
+      }
+    }
+    checkSwaps();
+    const id = setInterval(checkSwaps, 5000);
+    return () => { cancelled = true; clearInterval(id); };
+  }, [pushActivity]);
+
   const value: CtxShape = {
     live: { isRunning: liveRunning, intervalMs, lastRunAt: liveLastRun, toggle: toggleLive },
     paper: { isRunning: paperRunning, intervalMs, lastRunAt: paperLastRun, toggle: togglePaper },
