@@ -106,7 +106,12 @@ function computeDrawdownPct(pnls: number[]): number {
   return (maxDd / denom) * 100;
 }
 
-export async function refreshSnapshot(mode: Mode, universe: string[]): Promise<RotationSnapshot> {
+export async function refreshSnapshot(
+  mode: Mode,
+  universe: string[],
+  opts: { updateCache?: boolean } = {},
+): Promise<RotationSnapshot> {
+  const updateCache = opts.updateCache !== false;
   const config = await loadConfig();
   const enabled = !!config?.assetRotationEnabled;
   const maxActive = clamp(config?.assetRotationMaxActive ?? 4, 1, 10);
@@ -214,12 +219,14 @@ export async function refreshSnapshot(mode: Mode, universe: string[]): Promise<R
     },
   };
 
-  cache[mode] = {
-    snapshot, refreshedAt: now,
-    disabled,
-    activeSet: new Set(activeSyms),
-  };
-  logger.info({ mode, active: activeSyms, exploration: snapshot.exploration }, "asset-rotation snapshot refreshed");
+  if (updateCache) {
+    cache[mode] = {
+      snapshot, refreshedAt: now,
+      disabled,
+      activeSet: new Set(activeSyms),
+    };
+    logger.info({ mode, active: activeSyms, exploration: snapshot.exploration }, "asset-rotation snapshot refreshed");
+  }
   return snapshot;
 }
 

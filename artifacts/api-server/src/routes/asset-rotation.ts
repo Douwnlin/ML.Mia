@@ -11,7 +11,8 @@ function parseMode(raw: unknown): Mode {
 router.get("/snapshot", async (req, res) => {
   const mode = parseMode(req.query.mode);
   const universe = await getSelectedSymbolsFor(mode);
-  const snap = await maybeRefresh(mode, universe);
+  // Always recompute on a panel read — TTL caching is for the BUY-gate hot path, not the UI.
+  const snap = await refreshSnapshot(mode, universe);
   res.json({ snapshot: snap, cached: getSnapshot(mode) !== null });
 });
 

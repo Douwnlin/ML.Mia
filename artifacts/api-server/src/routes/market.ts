@@ -213,7 +213,9 @@ router.post("/auto-select", async (req, res) => {
   const rotationMode: "live" | "paper" = rawTargetEarly === "live" ? "live" : "paper";
   let rotationSnap: Awaited<ReturnType<typeof refreshRotationSnapshot>> | null = null;
   try {
-    rotationSnap = await refreshRotationSnapshot(rotationMode, all.map(s => s.symbol));
+    // updateCache=false: scoring the entire universe here must NOT poison the
+    // BUY-gate cache (which is scoped to the user's selected watchlist).
+    rotationSnap = await refreshRotationSnapshot(rotationMode, all.map(s => s.symbol), { updateCache: false });
   } catch {
     rotationSnap = null;
   }
