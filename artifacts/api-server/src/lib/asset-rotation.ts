@@ -1,4 +1,4 @@
-import { db, tradesTable, agentConfigTable } from "@workspace/db";
+import { db, tradesTable, tradeLessonsTable, agentConfigTable } from "@workspace/db";
 import { eq, and, desc, sql } from "drizzle-orm";
 import { logger } from "./logger.js";
 import { recordParamChange } from "./learning-control.js";
@@ -63,13 +63,26 @@ async function fetchSymbolStats(
   symbol: string,
   lookback: number,
 ): Promise<{ wins: number; trades: number; sumPnl: number; pnls: number[] }> {
+  // Primary source: SELL rows in trades table.
   const rows = await db
     .select({ pnl: tradesTable.pnl })
     .from(tradesTable)
     .where(and(eq(tradesTable.symbol, symbol), eq(tradesTable.mode, mode), eq(tradesTable.action, "SELL")))
     .orderBy(desc(tradesTable.timestamp))
     .limit(lookback);
-  const pnls = rows.map((r) => r.pnl ?? 0);
+  let pnls = rows.map((r) => r.pnl ?? 0);
+  // Fallback / supplement: trade_lessons captures every closed outcome and is
+  // populated even when the trades table was reset (e.g. paper account wipe).
+  if (pnls.length < lookback) {
+    const need = lookback - pnls.length;
+    const lessons = await db
+      .select({ pnl: tradeLessonsTable.pnl })
+      .from(tradeLessonsTable)
+      .where(and(eq(tradeLessonsTable.symbol, symbol), eq(tradeLessonsTable.mode, mode)))
+      .orderBy(desc(tradeLessonsTable.createdAt))
+      .limit(need);
+    pnls = pnls.concat(lessons.map((l) => l.pnl ?? 0));
+  }
   let wins = 0;
   let sum = 0;
   for (const p of pnls) {
