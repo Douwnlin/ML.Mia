@@ -44,6 +44,52 @@ def initial_take_profit_long(entry: float, take_profit_pct: float | None) -> flo
     return round2(float(entry) * (1.0 + float(take_profit_pct)))
 
 
+def update_price_excursion(pos: dict[str, Any], mark_price: float) -> dict[str, Any]:
+    """Track running max/min price after entry for MFE/MAE logging (long and short)."""
+    out = dict(pos)
+    entry = float(out.get("entry", 0.0) or 0.0)
+    mp = float(mark_price)
+    if entry <= 0:
+        return out
+    side = str(out.get("side", "long")).lower()
+    if side == "long":
+        hi = float(out.get("excursion_high", entry) or entry)
+        lo = float(out.get("excursion_low", entry) or entry)
+        out["excursion_high"] = round2(max(hi, mp))
+        out["excursion_low"] = round2(min(lo, mp))
+    else:
+        hi = float(out.get("excursion_high", entry) or entry)
+        lo = float(out.get("excursion_low", entry) or entry)
+        out["excursion_high"] = round2(max(hi, mp))
+        out["excursion_low"] = round2(min(lo, mp))
+    return out
+
+
+def excursion_metrics_at_close(*, pos: dict[str, Any], exit_price: float, side: str) -> dict[str, float]:
+    """MFE/MAE as positive fractions of entry; includes exit tick in min/max."""
+    entry = float(pos.get("entry", 0.0) or 0.0)
+    ex = float(exit_price)
+    hi = float(pos.get("excursion_high", entry) or entry)
+    lo = float(pos.get("excursion_low", entry) or entry)
+    sd = str(side).lower()
+    if sd == "long":
+        hi = max(hi, ex)
+        lo = min(lo, ex)
+        mfe_pct = (hi - entry) / max(entry, 1e-12)
+        mae_pct = (entry - lo) / max(entry, 1e-12)
+    else:
+        hi = max(hi, ex)
+        lo = min(lo, ex)
+        mfe_pct = (entry - lo) / max(entry, 1e-12)
+        mae_pct = (hi - entry) / max(entry, 1e-12)
+    return {
+        "max_price_after_entry": hi,
+        "min_price_after_entry": lo,
+        "mfe_pct": max(0.0, float(mfe_pct)),
+        "mae_pct": max(0.0, float(mae_pct)),
+    }
+
+
 def update_trailing_stop_long(pos: dict[str, Any], mark_price: float, trail_pct: float) -> dict[str, Any]:
     """Raise `highest_price` and set `trailing_stop` below the swing high (long)."""
     out = dict(pos)

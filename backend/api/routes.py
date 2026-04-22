@@ -292,12 +292,28 @@ def system_scan() -> dict[str, str]:
 
 
 @router.get("/markets/scan")
-def scan_markets(limit: int = Query(5, ge=1, le=5, description="Top N by 24h quote volume (max 5 for dashboard)")) -> dict[str, object]:
+def scan_markets(
+    limit: int = Query(5, ge=1, le=5, description="Top N by 24h quote volume (max 5 for dashboard)"),
+    include_rotation: bool = Query(False, description="Include asset_rotation snapshot from sim state (UI)"),
+) -> dict[str, object]:
     """Auto-select most liquid spot pairs (Coinbase 24h quote volume)."""
     try:
-        return run_scan_markets_core(limit=limit)
+        return run_scan_markets_core(limit=limit, include_rotation=include_rotation)
     except Exception as exc:
         raise HTTPException(status_code=503, detail=f"Scan failed: {exc}") from exc
+
+
+@router.get("/markets/rotation")
+def asset_rotation_status() -> dict[str, object]:
+    """Active rotation set, scores, disabled assets (from persisted runtime_config)."""
+    st = load_sim_state()
+    rc = clamp_runtime_config(st.get("runtime_config") or {})
+    return {
+        "asset_rotation": rc.get("asset_rotation"),
+        "asset_rotation_enabled": bool(rc.get("asset_rotation_enabled")),
+        "symbols": st.get("symbols") or [],
+        "symbol": st.get("symbol"),
+    }
 
 
 @router.get("/price")

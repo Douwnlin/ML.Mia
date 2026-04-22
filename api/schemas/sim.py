@@ -1,4 +1,4 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class SimStateResponse(BaseModel):
@@ -43,6 +43,8 @@ class ActionResult(BaseModel):
 
 
 class SimTradeResponse(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
     timestamp: str
     symbol: str
     scenario: str | None = None
@@ -53,3 +55,11 @@ class SimTradeResponse(BaseModel):
     gross_pnl: float
     fees: float
     pnl: float
+    max_price_after_entry: float | None = None
+    min_price_after_entry: float | None = None
+    mfe_pct: float | None = None
+    mae_pct: float | None = None
+    duration_sec: float | None = None
+    trade_grade: str | None = None
+    market_regime: str | None = None
+    execution_mode: str | None = None

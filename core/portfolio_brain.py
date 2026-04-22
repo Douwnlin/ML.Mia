@@ -77,7 +77,16 @@ class PortfolioBrain:
         return float(equity * base_size * weight)
 
     # ---------- FINAL DECISION ----------
-    def approve_trade(self, symbol, confidence, positions, mode, max_positions):
+    def approve_trade(
+        self,
+        symbol,
+        confidence,
+        positions,
+        mode,
+        max_positions,
+        *,
+        rotation_active: set[str] | None = None,
+    ):
         if mode == "OFF":
             return False
 
@@ -86,5 +95,10 @@ class PortfolioBrain:
 
         if confidence < self.min_confidence:
             return False
+
+        if rotation_active is not None:
+            sym = str(symbol or "").strip().replace("/", "-")
+            if sym and sym not in rotation_active:
+                return False
 
         return True

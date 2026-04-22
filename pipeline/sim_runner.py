@@ -143,20 +143,28 @@ from core.ml.agent_stack import (
     rl_exit_may_execute,
 )
 from core.ml.rl_exit_agent import build_rl_state_key_from_position, choose_rl_action, update_q_terminal
+from core.asset_rotation import maybe_refresh_asset_rotation
+from core.exit_optimization import (
+    on_trade_closed_update_adaptive_tpsl,
+    resolve_adaptive_tpsl_for_entry,
+)
 from core.position_management import (
     cap_size_usd_by_risk_long,
     compute_long_exit_pnls,
+    excursion_metrics_at_close,
     exit_reason_long,
     initial_stop_loss_long,
     initial_take_profit_long,
     new_position_id,
     partial_close_fraction,
     remaining_size_usd,
+    update_price_excursion,
     update_trailing_stop_long,
 )
 from core.utils.rounding import round2
 from monitoring.health_http import start_health_server_if_configured
 from data.candles import load_ohlcv
+from data.coinbase_markets import scan_top_liquid_pairs
 from execution.exchange import get_exchange
 from state.market_state import MarketStateEngine
 from state.scenario_labels import apply_scenario_labels
@@ -523,6 +531,19 @@ def run_sim_loop(poll_seconds=20):
                 mtf_decisions[sym] = None
         runtime_config["multi_tf_scanner"] = mtf_scanner_rows
 
+        _rot_look = int(runtime_config.get("asset_rotation_trade_lookback", 400))
+        trades_for_meta = load_sim_trades(limit=max(100, _rot_look))
+        _scan_n = int(runtime_config.get("asset_rotation_scan_universe", 0) or 0)
+        runtime_config, rotation_entry_set = maybe_refresh_asset_rotation(
+            runtime_config,
+            universe_symbols=[str(x) for x in symbols],
+            volatility_snapshot=volatility_snapshot,
+            trend_by_symbol=dict(mtf_trend15_by_symbol),
+            trades=trades_for_meta,
+            now_ts=time.time(),
+            scan_assets_fn=(scan_top_liquid_pairs if _scan_n > 0 else None),
+        )
+
         ohlcv_first = None
         for sym in symbols:
             pd_sym = price_data.get(sym)
@@ -680,7 +701,6 @@ def run_sim_loop(poll_seconds=20):
         else:
             brain.min_confidence = 0.7
 
-        trades_for_meta = load_sim_trades(limit=100)
         wr_global = win_rate_last_n(trades_for_meta)
         reentry_states = load_reentry_states(runtime_config)
 
@@ -1063,6 +1083,21 @@ def run_sim_loop(poll_seconds=20):
                     )
 
             if pos is None and sig_side in ("long", "short") and entry_ok:
+                if rotation_entry_set is not None:
+                    _rsym = str(symbol).replace("/", "-")
+                    if _rsym not in rotation_entry_set:
+                        if is_new_candle:
+                            log_step(
+                                {
+                                    "time": _now(),
+                                    "symbol": symbol,
+                                    "price": price,
+                                    "scenario": scenario,
+                                    "action": "BLOCK",
+                                    "reason": "asset_rotation: symbol not in active rotation set",
+                                }
+                            )
+                        continue
                 if not bool(runtime_config.get("trading_enabled", True)):
                     log_step(
                         {
@@ -1098,7 +1133,9 @@ def run_sim_loop(poll_seconds=20):
                 if dd_mode == "STOP" and execution_mode != "SIM":
                     log_step({"time": _now(), "symbol": symbol, "price": price, "scenario": scenario, "action": "BLOCK", "reason": "Drawdown STOP"})
                     continue
-                if not brain.approve_trade(symbol, conf, positions, mode, max_positions):
+                if not brain.approve_trade(
+                    symbol, conf, positions, mode, max_positions, rotation_active=rotation_entry_set
+                ):
                     log_step({"time": _now(), "symbol": symbol, "price": price, "scenario": scenario, "action": "BLOCK", "reason": "Brain approval failed"})
                     continue
 
@@ -1639,10 +1676,26 @@ def run_sim_loop(poll_seconds=20):
                     )
                 _fp_open = float(fill_price)
                 _mgmt_on = bool(runtime_config.get("position_mgmt_enabled", True))
+                _grade_for_tpsl = (
+                    str(entry_quality_snap.get("trade_grade") or "").strip()
+                    if sig_side == "long" and bool(runtime_config.get("entry_quality_enabled", True))
+                    else ""
+                )
+                _tp_ad, _sl_ad = resolve_adaptive_tpsl_for_entry(
+                    runtime_config,
+                    trade_grade=_grade_for_tpsl or None,
+                    market_regime=str(mia_regime),
+                )
                 _sl_pct = float(runtime_config.get("stop_loss_pct", 0.02))
                 if strategy_mode == "SCALP":
                     _sl_pct = min(_sl_pct, 0.015)
                 _tp_pct = float(runtime_config.get("take_profit_pct", 0.0) or 0.0)
+                if _sl_ad is not None:
+                    _sl_pct = float(_sl_ad)
+                if strategy_mode == "SCALP":
+                    _sl_pct = min(_sl_pct, 0.015)
+                if _tp_ad is not None:
+                    _tp_pct = float(_tp_ad)
                 _is_long = str(sig_side) == "long"
                 if execution_mode == "SIM":
                     _fq = float(routed_sim.get("size")) if routed_sim.get("size") is not None else float(amt_oms)
@@ -1677,6 +1730,8 @@ def run_sim_loop(poll_seconds=20):
                     "take_profit": initial_take_profit_long(_fp_open, _tp_pct) if _mgmt_on and _is_long and _tp_pct > 0 else None,
                     "trailing_stop": None,
                     "highest_price": round2(_fp_open) if _mgmt_on and _is_long else None,
+                    "excursion_high": round2(_fp_open),
+                    "excursion_low": round2(_fp_open),
                     "opened_at_unix": time.time(),
                     "min_unrealized_pnl_usd": 0.0,
                     "registry_strategy": (str(dyn_meta.get("strategy")) if dyn_meta.get("dynamic") else None),
@@ -1775,6 +1830,7 @@ def run_sim_loop(poll_seconds=20):
                 else:
                     ur_usd = (entry - float(price)) * units
                 pos["min_unrealized_pnl_usd"] = min(float(pos.get("min_unrealized_pnl_usd", ur_usd)), ur_usd)
+                pos = update_price_excursion(pos, float(price))
                 positions[symbol] = pos
 
                 risk_reason = None
@@ -2027,6 +2083,34 @@ def run_sim_loop(poll_seconds=20):
                     "INFO",
                 )
 
+                _full_position_close = (rem - closed_usd) <= 1e-6
+                if _full_position_close:
+                    _exc = excursion_metrics_at_close(pos=pos, exit_price=float(fill_price), side=side)
+                    _opened_u = float(pos.get("opened_at_unix") or time.time())
+                    _dur_sec = max(0.0, time.time() - _opened_u)
+                else:
+                    _exc = {
+                        "max_price_after_entry": None,
+                        "min_price_after_entry": None,
+                        "mfe_pct": None,
+                        "mae_pct": None,
+                    }
+                    _dur_sec = None
+                _tg_close = str(pos.get("trade_grade") or "").strip() or None
+                _mr_close = str(pos.get("entry_mia_regime") or pos.get("scenario") or "")
+
+                _feat_base = {
+                    **(dict(pos.get("entry_features")) if isinstance(pos.get("entry_features"), dict) else {}),
+                    "exit_reason": exit_reason_tag,
+                    "closed_notional_usd": closed_usd,
+                    "min_unrealized_pnl_usd": float(pos.get("min_unrealized_pnl_usd", 0.0)),
+                    "full_position_close": _full_position_close,
+                }
+                if _full_position_close and _exc.get("mfe_pct") is not None:
+                    _feat_base["mfe_pct"] = _exc["mfe_pct"]
+                    _feat_base["mae_pct"] = _exc["mae_pct"]
+                    _feat_base["duration_sec"] = _dur_sec
+
                 trade = {
                     "timestamp": pos["timestamp"],
                     "symbol": symbol,
@@ -2038,12 +2122,17 @@ def run_sim_loop(poll_seconds=20):
                     "gross_pnl": gross_pnl,
                     "fees": entry_fee_slice + exit_fee,
                     "pnl": pnl,
+                    "max_price_after_entry": _exc["max_price_after_entry"],
+                    "min_price_after_entry": _exc["min_price_after_entry"],
+                    "mfe_pct": _exc["mfe_pct"],
+                    "mae_pct": _exc["mae_pct"],
+                    "duration_sec": _dur_sec,
+                    "trade_grade": _tg_close,
+                    "market_regime": _mr_close or None,
+                    "execution_mode": str(execution_mode).upper(),
                     "features_json": json.dumps(
                         {
-                            **(dict(pos.get("entry_features")) if isinstance(pos.get("entry_features"), dict) else {}),
-                            "exit_reason": exit_reason_tag,
-                            "closed_notional_usd": closed_usd,
-                            "min_unrealized_pnl_usd": float(pos.get("min_unrealized_pnl_usd", 0.0)),
+                            **_feat_base,
                             **(
                                 {
                                     "entry_quality_score": float(pos.get("entry_quality_score", 0.0) or 0.0),
@@ -2214,6 +2303,11 @@ def run_sim_loop(poll_seconds=20):
                     max_len=int(runtime_config.get("rl_recent_returns_max", 50)),
                 )
                 runtime_config = merge_meta_into_runtime(runtime_config, load_sim_trades(limit=100))
+                if _full_position_close:
+                    runtime_config = on_trade_closed_update_adaptive_tpsl(
+                        runtime_config,
+                        load_sim_trades(limit=max(80, int(runtime_config.get("tpsl_adaptive_lookback", 250)))),
+                    )
                 update_performance(
                     strategy=str(pos.get("strategy", "TREND")),
                     scenario=str(pos.get("scenario", scenario)),

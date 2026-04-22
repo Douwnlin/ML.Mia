@@ -23,6 +23,24 @@ def default_runtime_config() -> dict:
         "stop_loss_pct": 0.02,
         "trailing_stop_pct": 0.02,
         "take_profit_pct": 0.0,
+        # Adaptive TP/SL from MFE/MAE + expectancy grid (opt-in; see core/exit_optimization.py)
+        "tpsl_adaptive_enabled": False,
+        "tpsl_adaptive_apply_on_entry": True,
+        "tpsl_adaptive_write_config": False,
+        "tpsl_adaptive_every_n_trades": 50,
+        "tpsl_adaptive_lookback": 250,
+        "tpsl_adaptive_min_trades": 20,
+        "tpsl_adaptive_min_per_bucket": 8,
+        "tpsl_mfe_quantile": 0.75,
+        "tpsl_mae_quantile": 0.85,
+        "tpsl_tp_of_mfe_scale": 0.78,
+        "tpsl_sl_of_mae_scale": 0.88,
+        "tpsl_expectancy_grid_enabled": True,
+        "tpsl_grid_tp_min": 0.01,
+        "tpsl_grid_tp_max": 0.03,
+        "tpsl_grid_sl_min": 0.005,
+        "tpsl_grid_sl_max": 0.02,
+        "tpsl_grid_step": 0.0025,
         "partial_exit_fraction": 1.0,
         # ML exit timing (runs after hard stops / trailing; never overrides them)
         "ml_exit_enabled": True,
@@ -133,6 +151,34 @@ def default_runtime_config() -> dict:
         "drawdown_defensive_size_mult": 0.65,
         "drawdown_protection_block_entries": True,
         "drawdown_protection_allow_sim": False,
+        # Dynamic asset rotation (sim / live): rank symbols, gate new entries, exploration slot
+        "asset_rotation_enabled": False,
+        "asset_rotation_interval_sec": 900,
+        "asset_rotation_max_active": 5,
+        "asset_rotation_min_active": 3,
+        "asset_rotation_core_slots": 4,
+        "asset_rotation_trade_lookback": 400,
+        "asset_rotation_scan_universe": 0,
+        "asset_rotation_exploration_enabled": True,
+        "asset_rotation_exploration_vol_weight": 1.0,
+        "asset_rotation_sticky_bonus": 0.04,
+        "asset_rotation_w_performance": 0.42,
+        "asset_rotation_w_trend": 0.28,
+        "asset_rotation_w_vol": 0.15,
+        "asset_rotation_w_drawdown_pen": 0.20,
+        "asset_rotation_w_loss_streak": 0.12,
+        "asset_rotation_vol_target": 0.018,
+        "asset_rotation_vol_span": 0.025,
+        "asset_rotation_pnl_scale": 15.0,
+        "asset_rotation_min_trades_for_perf": 3,
+        "asset_rotation_disable_cooldown_sec": 3600,
+        "asset_rotation_disable_loss_streak": 4,
+        "asset_rotation_disable_min_wr": 0.28,
+        "asset_rotation_disable_min_trades": 8,
+        "asset_rotation_disable_recent_pnl": -80.0,
+        "asset_rotation_disable_score_below": 0.12,
+        "asset_rotation_dd_scale": 2.5,
+        "asset_rotation_loss_streak_scale": 0.14,
     }
 
 
@@ -156,6 +202,24 @@ def clamp_runtime_config(config: dict) -> dict:
     out["stop_loss_pct"] = float(min(max(float(out.get("stop_loss_pct", 0.02)), 0.001), 0.5))
     out["trailing_stop_pct"] = float(min(max(float(out.get("trailing_stop_pct", 0.02)), 0.001), 0.5))
     out["take_profit_pct"] = float(max(float(out.get("take_profit_pct", 0.0)), 0.0))
+    out["tpsl_adaptive_enabled"] = bool(out.get("tpsl_adaptive_enabled", False))
+    out["tpsl_adaptive_apply_on_entry"] = bool(out.get("tpsl_adaptive_apply_on_entry", True))
+    out["tpsl_adaptive_write_config"] = bool(out.get("tpsl_adaptive_write_config", False))
+    out["tpsl_adaptive_every_n_trades"] = int(min(max(int(out.get("tpsl_adaptive_every_n_trades", 50)), 1), 500))
+    out["tpsl_adaptive_lookback"] = int(min(max(int(out.get("tpsl_adaptive_lookback", 250)), 50), 5000))
+    out["tpsl_adaptive_min_trades"] = int(min(max(int(out.get("tpsl_adaptive_min_trades", 20)), 5), 500))
+    out["tpsl_adaptive_min_per_bucket"] = int(min(max(int(out.get("tpsl_adaptive_min_per_bucket", 8)), 3), 200))
+    out["tpsl_mfe_quantile"] = float(min(max(float(out.get("tpsl_mfe_quantile", 0.75)), 0.5), 0.95))
+    out["tpsl_mae_quantile"] = float(min(max(float(out.get("tpsl_mae_quantile", 0.85)), 0.5), 0.95))
+    out["tpsl_tp_of_mfe_scale"] = float(min(max(float(out.get("tpsl_tp_of_mfe_scale", 0.78)), 0.4), 0.95))
+    out["tpsl_sl_of_mae_scale"] = float(min(max(float(out.get("tpsl_sl_of_mae_scale", 0.88)), 0.5), 0.98))
+    out["tpsl_expectancy_grid_enabled"] = bool(out.get("tpsl_expectancy_grid_enabled", True))
+    out["tpsl_grid_tp_min"] = float(min(max(float(out.get("tpsl_grid_tp_min", 0.01)), 0.003), 0.15))
+    out["tpsl_grid_tp_max"] = float(min(max(float(out.get("tpsl_grid_tp_max", 0.03)), out["tpsl_grid_tp_min"] + 0.001), 0.25))
+    out["tpsl_grid_sl_min"] = float(min(max(float(out.get("tpsl_grid_sl_min", 0.005)), 0.001), 0.12))
+    out["tpsl_grid_sl_max"] = float(min(max(float(out.get("tpsl_grid_sl_max", 0.02)), out["tpsl_grid_sl_min"] + 0.001), 0.2))
+    _gstep = float(out.get("tpsl_grid_step", 0.0025))
+    out["tpsl_grid_step"] = float(min(max(_gstep, 0.0005), 0.02))
     pe = float(out.get("partial_exit_fraction", 1.0))
     out["partial_exit_fraction"] = min(max(pe, 0.01), 1.0)
     out["ml_exit_enabled"] = bool(out.get("ml_exit_enabled", True))
@@ -338,4 +402,67 @@ def clamp_runtime_config(config: dict) -> dict:
     )
     out["drawdown_protection_block_entries"] = bool(out.get("drawdown_protection_block_entries", True))
     out["drawdown_protection_allow_sim"] = bool(out.get("drawdown_protection_allow_sim", False))
+    out["asset_rotation_enabled"] = bool(out.get("asset_rotation_enabled", False))
+    out["asset_rotation_interval_sec"] = float(
+        max(60.0, min(float(out.get("asset_rotation_interval_sec", 900)), 86400.0))
+    )
+    out["asset_rotation_max_active"] = int(min(max(int(out.get("asset_rotation_max_active", 5)), 3), 5))
+    out["asset_rotation_min_active"] = int(
+        min(max(int(out.get("asset_rotation_min_active", 3)), 1), out["asset_rotation_max_active"])
+    )
+    _cs = int(out.get("asset_rotation_core_slots", out["asset_rotation_max_active"] - 1))
+    out["asset_rotation_core_slots"] = min(max(_cs, 1), out["asset_rotation_max_active"])
+    out["asset_rotation_trade_lookback"] = int(
+        min(max(int(out.get("asset_rotation_trade_lookback", 400)), 50), 5000)
+    )
+    out["asset_rotation_scan_universe"] = int(
+        min(max(int(out.get("asset_rotation_scan_universe", 0)), 0), 50)
+    )
+    out["asset_rotation_exploration_enabled"] = bool(out.get("asset_rotation_exploration_enabled", True))
+    out["asset_rotation_exploration_vol_weight"] = float(
+        max(0.0, min(float(out.get("asset_rotation_exploration_vol_weight", 1.0)), 5.0))
+    )
+    out["asset_rotation_sticky_bonus"] = float(
+        max(0.0, min(float(out.get("asset_rotation_sticky_bonus", 0.04)), 0.2))
+    )
+    for _k, _lo, _hi in (
+        ("asset_rotation_w_performance", 0.0, 1.0),
+        ("asset_rotation_w_trend", 0.0, 1.0),
+        ("asset_rotation_w_vol", 0.0, 1.0),
+        ("asset_rotation_w_drawdown_pen", 0.0, 1.0),
+        ("asset_rotation_w_loss_streak", 0.0, 1.0),
+    ):
+        out[_k] = float(max(_lo, min(float(out.get(_k, 0.1)), _hi)))
+    out["asset_rotation_vol_target"] = float(
+        max(0.001, min(float(out.get("asset_rotation_vol_target", 0.018)), 0.15))
+    )
+    out["asset_rotation_vol_span"] = float(
+        max(0.001, min(float(out.get("asset_rotation_vol_span", 0.025)), 0.2))
+    )
+    out["asset_rotation_pnl_scale"] = float(
+        max(1.0, min(float(out.get("asset_rotation_pnl_scale", 15.0)), 500.0))
+    )
+    out["asset_rotation_min_trades_for_perf"] = int(
+        min(max(int(out.get("asset_rotation_min_trades_for_perf", 3)), 1), 50)
+    )
+    out["asset_rotation_disable_cooldown_sec"] = float(
+        max(60.0, min(float(out.get("asset_rotation_disable_cooldown_sec", 3600)), 604800.0))
+    )
+    out["asset_rotation_disable_loss_streak"] = int(
+        min(max(int(out.get("asset_rotation_disable_loss_streak", 4)), 2), 20)
+    )
+    out["asset_rotation_disable_min_wr"] = float(
+        max(0.05, min(float(out.get("asset_rotation_disable_min_wr", 0.28)), 0.55))
+    )
+    out["asset_rotation_disable_min_trades"] = int(
+        min(max(int(out.get("asset_rotation_disable_min_trades", 8)), 3), 200)
+    )
+    out["asset_rotation_disable_recent_pnl"] = float(out.get("asset_rotation_disable_recent_pnl", -80.0))
+    out["asset_rotation_disable_score_below"] = float(
+        max(0.0, min(float(out.get("asset_rotation_disable_score_below", 0.12)), 0.45))
+    )
+    out["asset_rotation_dd_scale"] = float(max(0.5, min(float(out.get("asset_rotation_dd_scale", 2.5)), 10.0)))
+    out["asset_rotation_loss_streak_scale"] = float(
+        max(0.01, min(float(out.get("asset_rotation_loss_streak_scale", 0.14)), 0.5))
+    )
     return out

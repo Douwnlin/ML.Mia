@@ -297,6 +297,20 @@ def init_db():
         c.execute("ALTER TABLE sim_trades ADD COLUMN features_json TEXT")
     except sqlite3.OperationalError:
         pass
+    for _col, _typ in (
+        ("max_price_after_entry", "REAL"),
+        ("min_price_after_entry", "REAL"),
+        ("mfe_pct", "REAL"),
+        ("mae_pct", "REAL"),
+        ("duration_sec", "REAL"),
+        ("trade_grade", "TEXT"),
+        ("market_regime", "TEXT"),
+        ("execution_mode", "TEXT"),
+    ):
+        try:
+            c.execute(f"ALTER TABLE sim_trades ADD COLUMN {_col} {_typ}")
+        except sqlite3.OperationalError:
+            pass
 
     c.execute("""
     CREATE TABLE IF NOT EXISTS sim_audit_trades (
@@ -852,39 +866,80 @@ def insert_sim_trade(trade: dict):
     fj = trade.get("features_json")
     if fj is not None and not isinstance(fj, str):
         fj = json.dumps(fj)
+    _mpx = trade.get("max_price_after_entry")
+    _mnx = trade.get("min_price_after_entry")
+    _mfe = trade.get("mfe_pct")
+    _mae = trade.get("mae_pct")
+    _dur = trade.get("duration_sec")
+    _tg = trade.get("trade_grade")
+    _mr = trade.get("market_regime")
+    _em = trade.get("execution_mode")
     try:
-        c.execute("""
+        c.execute(
+            """
+        INSERT INTO sim_trades (
+            timestamp, symbol, scenario, strategy, side, entry, exit, gross_pnl, fees, pnl, features_json,
+            max_price_after_entry, min_price_after_entry, mfe_pct, mae_pct, duration_sec,
+            trade_grade, market_regime, execution_mode
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+            (
+                trade.get("timestamp"),
+                trade.get("symbol"),
+                trade.get("scenario"),
+                trade.get("strategy"),
+                trade.get("side"),
+                round2(trade.get("entry", 0.0)),
+                round2(trade.get("exit", 0.0)),
+                round2(trade.get("gross_pnl", trade.get("pnl", 0.0))),
+                round2(trade.get("fees", 0.0)),
+                round2(trade.get("pnl", 0.0)),
+                fj,
+                None if _mpx is None else round2(float(_mpx)),
+                None if _mnx is None else round2(float(_mnx)),
+                None if _mfe is None else float(_mfe),
+                None if _mae is None else float(_mae),
+                None if _dur is None else float(_dur),
+                _tg,
+                _mr,
+                _em,
+            ),
+        )
+    except sqlite3.OperationalError:
+        try:
+            c.execute("""
         INSERT INTO sim_trades (timestamp, symbol, scenario, strategy, side, entry, exit, gross_pnl, fees, pnl, features_json)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """, (
-            trade.get("timestamp"),
-            trade.get("symbol"),
-            trade.get("scenario"),
-            trade.get("strategy"),
-            trade.get("side"),
-            round2(trade.get("entry", 0.0)),
-            round2(trade.get("exit", 0.0)),
-            round2(trade.get("gross_pnl", trade.get("pnl", 0.0))),
-            round2(trade.get("fees", 0.0)),
-            round2(trade.get("pnl", 0.0)),
-            fj,
-        ))
-    except sqlite3.OperationalError:
-        c.execute("""
+                trade.get("timestamp"),
+                trade.get("symbol"),
+                trade.get("scenario"),
+                trade.get("strategy"),
+                trade.get("side"),
+                round2(trade.get("entry", 0.0)),
+                round2(trade.get("exit", 0.0)),
+                round2(trade.get("gross_pnl", trade.get("pnl", 0.0))),
+                round2(trade.get("fees", 0.0)),
+                round2(trade.get("pnl", 0.0)),
+                fj,
+            ))
+        except sqlite3.OperationalError:
+            c.execute("""
         INSERT INTO sim_trades (timestamp, symbol, scenario, strategy, side, entry, exit, gross_pnl, fees, pnl)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """, (
-            trade.get("timestamp"),
-            trade.get("symbol"),
-            trade.get("scenario"),
-            trade.get("strategy"),
-            trade.get("side"),
-            round2(trade.get("entry", 0.0)),
-            round2(trade.get("exit", 0.0)),
-            round2(trade.get("gross_pnl", trade.get("pnl", 0.0))),
-            round2(trade.get("fees", 0.0)),
-            round2(trade.get("pnl", 0.0)),
-        ))
+                trade.get("timestamp"),
+                trade.get("symbol"),
+                trade.get("scenario"),
+                trade.get("strategy"),
+                trade.get("side"),
+                round2(trade.get("entry", 0.0)),
+                round2(trade.get("exit", 0.0)),
+                round2(trade.get("gross_pnl", trade.get("pnl", 0.0))),
+                round2(trade.get("fees", 0.0)),
+                round2(trade.get("pnl", 0.0)),
+            ))
     conn.commit()
     conn.close()
 
@@ -915,13 +970,23 @@ def load_sim_trades(limit=2000):
     c = conn.cursor()
     try:
         rows = c.execute("""
-        SELECT timestamp, symbol, scenario, strategy, side, entry, exit, gross_pnl, fees, pnl, features_json
+        SELECT timestamp, symbol, scenario, strategy, side, entry, exit, gross_pnl, fees, pnl, features_json,
+               max_price_after_entry, min_price_after_entry, mfe_pct, mae_pct, duration_sec,
+               trade_grade, market_regime, execution_mode
         FROM sim_trades
         ORDER BY id DESC
         LIMIT ?
     """, (limit,)).fetchall()
     except sqlite3.OperationalError:
-        rows = c.execute("""
+        try:
+            rows = c.execute("""
+        SELECT timestamp, symbol, scenario, strategy, side, entry, exit, gross_pnl, fees, pnl, features_json
+        FROM sim_trades
+        ORDER BY id DESC
+        LIMIT ?
+    """, (limit,)).fetchall()
+        except sqlite3.OperationalError:
+            rows = c.execute("""
         SELECT timestamp, symbol, scenario, strategy, side, entry, exit, gross_pnl, fees, pnl
         FROM sim_trades
         ORDER BY id DESC
@@ -944,6 +1009,23 @@ def load_sim_trades(limit=2000):
         }
         if len(r) > 10 and r[10] is not None:
             item["features_json"] = r[10]
+        if len(r) > 18:
+            if r[11] is not None:
+                item["max_price_after_entry"] = r[11]
+            if r[12] is not None:
+                item["min_price_after_entry"] = r[12]
+            if r[13] is not None:
+                item["mfe_pct"] = r[13]
+            if r[14] is not None:
+                item["mae_pct"] = r[14]
+            if r[15] is not None:
+                item["duration_sec"] = r[15]
+            if r[16] is not None:
+                item["trade_grade"] = r[16]
+            if r[17] is not None:
+                item["market_regime"] = r[17]
+            if r[18] is not None:
+                item["execution_mode"] = r[18]
         out.append(item)
     return out
 
