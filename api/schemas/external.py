@@ -15,7 +15,11 @@ class ExternalDecisionResponse(BaseModel):
     entryQuality: float = Field(ge=0.0, le=1.0)
     tradeGrade: Literal["A+", "A", "B", "C"]
     positionSize: float = Field(ge=0.0, le=1.0)
-    tp: float = Field(ge=0.0, le=0.5, description="Take-profit size as fraction of price (e.g. 0.02 = 2%)")
+    tp: float = Field(
+        ge=0.0,
+        le=0.5,
+        description="Take-profit fraction of price (0.02 = 2%). Use 0 when brain defers TP to the agent.",
+    )
     sl: float = Field(ge=0.001, le=0.35, description="Stop-loss size as fraction of price")
     reasoning: list[str]
     version: str = Field(min_length=1, description="API contract version for agent compatibility checks")

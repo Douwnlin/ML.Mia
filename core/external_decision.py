@@ -1,7 +1,12 @@
 """
 Stateless decision from external market snapshot (no DB, no OHLCV fetch).
 
-Maps HTTP payload → Brain + indicator heuristics → BUY | SELL | HOLD + confidence + reasoning.
+Agent-aligned pipeline (paper/live identical — no env branching, deterministic path):
+  market_data → feature extraction (closes/indicators) → regime (when history sufficient)
+  → strategy / risk-weighted evaluation → entry quality + sizing (from sim state API fields)
+  → TP/SL (confident BUY|SELL: config + adaptive; else tp=0 + baseline sl) → validate → JSON.
+
+Wire API maps internal HOLD → WAIT; never returns HOLD.
 """
 
 from __future__ import annotations
@@ -26,7 +31,8 @@ from core.risk_scoring import risk_weighted_decision
 from core.decision_api_fields import default_api_quality_fields, merge_api_quality_fields
 from core.external_decision_contract import (
     MIA_EXTERNAL_DECISION_API_VERSION,
-    resolve_external_tp_sl,
+    format_safe_fallback_reason,
+    resolve_external_tp_sl_for_api,
     validate_external_decision,
 )
 from core.persistence import load_sim_state
@@ -37,7 +43,7 @@ _FALLBACK = {
     "signal": "HOLD",
     "confidence": 0.0,
     **default_api_quality_fields(),
-    "reasoning": ["Fallback: error in decision engine"],
+    "reasoning": [format_safe_fallback_reason("error in decision engine")],
 }
 
 
@@ -78,7 +84,11 @@ def compute_external_decision(payload: dict[str, Any]) -> dict[str, Any]:
             return {
                 "signal": "HOLD",
                 "confidence": 0.0,
-                "reasoning": ["Missing or invalid price; provide positive numeric price."],
+                "reasoning": [
+                    format_safe_fallback_reason(
+                        "missing or invalid price; provide positive numeric price"
+                    )
+                ],
             }
 
         raw_ind = payload.get("indicators")
@@ -349,11 +359,27 @@ def _finalize_external_dict(
     iq: dict[str, Any],
     state: dict[str, Any] | None,
 ) -> dict[str, Any]:
-    tp, sl = resolve_external_tp_sl(sym, state, trade_grade=str(iq.get("tradeGrade") or "C"))
+    """
+    market_data → … → TP/SL decision: full adaptive TP/SL only for confident BUY/SELL;
+    otherwise tp=0 and baseline sl so the agent can apply its own adaptive stack.
+    """
+    reasons = list(reasoning)
+    tp, sl, full_tpsl = resolve_external_tp_sl_for_api(
+        sym,
+        state,
+        trade_grade=str(iq.get("tradeGrade") or "C"),
+        signal=signal,
+        confidence=float(confidence),
+    )
+    if not full_tpsl:
+        reasons.append(
+            "TP/SL: brain defers take-profit (tp=0); stop-loss from config baseline only; "
+            "agent may apply adaptive TP/SL or defaults."
+        )
     merged: dict[str, Any] = {
         "signal": signal,
         "confidence": confidence,
-        "reasoning": reasoning,
+        "reasoning": reasons,
         **iq,
         "tp": tp,
         "sl": sl,
@@ -406,7 +432,7 @@ def safe_external_decision(payload: dict[str, Any]) -> dict[str, Any]:
             sym=sym_e,
             signal="HOLD",
             confidence=0.0,
-            reasoning=["Fallback: error in decision engine"],
+            reasoning=[format_safe_fallback_reason("error in decision engine")],
             iq=iq,
             state=st,
         )

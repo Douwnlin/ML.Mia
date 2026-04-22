@@ -1,7 +1,15 @@
 """
 Strict wire contract for POST /api/external/decision (Replit / execution agent).
 
-All fields always present; no nulls. Internal pipeline may use HOLD; API exposes WAIT.
+All fields always present; no nulls. Internal pipeline may use HOLD; API exposes WAIT (never HOLD).
+
+TP/SL (fractions of price, not percent):
+- Confident directional signal (BUY/SELL + confidence >= MIA_EXTERNAL_TPSL_CONFIDENCE_MIN):
+  full resolve (runtime config + optional adaptive overlay).
+- Otherwise (WAIT, low confidence, errors): tp=0 defers take-profit to the agent; sl is
+  config baseline only (no adaptive) so the agent can still apply its own adaptive stack.
+
+Agent compatibility: Replit runtime treats tp=0 as “no brain TP override” per precedence rules.
 """
 
 from __future__ import annotations
@@ -16,6 +24,21 @@ logger = logging.getLogger(__name__)
 
 # Bump when breaking or adding required fields (agent compatibility).
 MIA_EXTERNAL_DECISION_API_VERSION = "1.0"
+
+# BUY/SELL must meet this calibrated confidence before brain emits adaptive TP/SL overrides.
+MIA_EXTERNAL_TPSL_CONFIDENCE_MIN = 0.12
+
+# Agent spec §3: failure / guard paths should expose this prefix for health + log symmetry.
+MIA_EXTERNAL_SAFE_FALLBACK_PREFIX = "safe fallback: "
+
+
+def format_safe_fallback_reason(detail: str) -> str:
+    """One reasoning line: 'safe fallback: <reason>'. Idempotent if already prefixed."""
+    t = str(detail or "").strip()
+    pre = MIA_EXTERNAL_SAFE_FALLBACK_PREFIX.lower()
+    if t.lower().startswith(pre):
+        return t
+    return f"{MIA_EXTERNAL_SAFE_FALLBACK_PREFIX}{t}"
 
 
 def summarize_external_payload(raw: Mapping[str, Any] | None) -> dict[str, Any]:
@@ -67,10 +90,13 @@ def resolve_external_tp_sl(
     state: dict[str, Any] | None,
     *,
     trade_grade: str,
+    apply_adaptive: bool = True,
 ) -> tuple[float, float]:
     """
     TP/SL as decimal fractions of price move (e.g. 0.02 = 2%), aligned with runtime_config
     take_profit_pct / stop_loss_pct and optional adaptive suggestion.
+
+    When apply_adaptive is False, skips learned/adaptive overlay (config baselines only).
     """
     rc = dict(default_runtime_config())
     if state and isinstance(state.get("runtime_config"), dict):
@@ -80,7 +106,7 @@ def resolve_external_tp_sl(
     if sl <= 0.0:
         sl = 0.02
 
-    if bool(rc.get("tpsl_adaptive_enabled", False)):
+    if apply_adaptive and bool(rc.get("tpsl_adaptive_enabled", False)):
         try:
             from core.exit_optimization import resolve_adaptive_tpsl_for_entry
 
@@ -97,6 +123,38 @@ def resolve_external_tp_sl(
     tp = float(max(0.0, min(tp, _TP_MAX)))
     sl = float(max(_SL_MIN, min(sl, _SL_MAX)))
     return tp, sl
+
+
+def external_directional_confident(signal: str, confidence: float) -> bool:
+    """True when brain should emit full TP/SL (adaptive allowed); else agent may own TP stack."""
+    s = str(signal or "").strip().upper()
+    if s == "HOLD":
+        s = "WAIT"
+    if s not in ("BUY", "SELL"):
+        return False
+    return _clamp01(_finite(confidence, 0.0)) >= MIA_EXTERNAL_TPSL_CONFIDENCE_MIN
+
+
+def resolve_external_tp_sl_for_api(
+    symbol: str | None,
+    state: dict[str, Any] | None,
+    *,
+    trade_grade: str,
+    signal: str,
+    confidence: float,
+) -> tuple[float, float, bool]:
+    """
+    Returns (tp, sl, used_full_adaptive_overlay).
+
+    WAIT / low-confidence BUY|SELL → tp=0, baseline sl (no adaptive).
+    Confident BUY|SELL → full resolve including adaptive when enabled.
+    """
+    grade = str(trade_grade or "C").strip() or "C"
+    if external_directional_confident(signal, confidence):
+        tp, sl = resolve_external_tp_sl(symbol, state, trade_grade=grade, apply_adaptive=True)
+        return tp, sl, True
+    _, sl = resolve_external_tp_sl(symbol, state, trade_grade=grade, apply_adaptive=False)
+    return 0.0, sl, False
 
 
 def validate_external_decision(d: Mapping[str, Any]) -> dict[str, Any]:

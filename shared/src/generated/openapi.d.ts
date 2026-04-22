@@ -1159,7 +1159,7 @@ export interface components {
             positionSize: number;
             /**
              * Tp
-             * @description Take-profit size as fraction of price (e.g. 0.02 = 2%)
+             * @description Take-profit fraction of price (0.02 = 2%). Use 0 when brain defers TP to the agent.
              */
             tp: number;
             /**

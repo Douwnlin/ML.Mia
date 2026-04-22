@@ -16,7 +16,8 @@ from core.decision_api_fields import merge_api_quality_fields
 from core.external_decision import safe_external_decision
 from core.external_decision_contract import (
     MIA_EXTERNAL_DECISION_API_VERSION,
-    resolve_external_tp_sl,
+    format_safe_fallback_reason,
+    resolve_external_tp_sl_for_api,
     summarize_external_payload,
     validate_external_decision,
 )
@@ -48,10 +49,12 @@ async def post_external_decision(request: Request) -> ExternalDecisionResponse:
                 str(raw.get("symbol") or "").strip() or None,
                 st,
             )
-            tp, sl = resolve_external_tp_sl(
+            tp, sl, _ = resolve_external_tp_sl_for_api(
                 str(raw.get("symbol") or "").strip() or None,
                 st,
                 trade_grade=str(iq.get("tradeGrade") or "C"),
+                signal="WAIT",
+                confidence=0.0,
             )
             out = validate_external_decision(
                 {
@@ -61,7 +64,9 @@ async def post_external_decision(request: Request) -> ExternalDecisionResponse:
                     "tp": tp,
                     "sl": sl,
                     "reasoning": [
-                        "Unauthorized: set header X-Mia-Token to match MIA_EXTERNAL_DECISION_TOKEN."
+                        format_safe_fallback_reason(
+                            "unauthorized — set header X-Mia-Token to match MIA_EXTERNAL_DECISION_TOKEN"
+                        )
                     ],
                     "version": MIA_EXTERNAL_DECISION_API_VERSION,
                 }
@@ -78,7 +83,13 @@ async def post_external_decision(request: Request) -> ExternalDecisionResponse:
         st = load_sim_state()
         sym = str(raw.get("symbol") or "").strip() or None
         iq = merge_api_quality_fields(sym, st)
-        tp, sl = resolve_external_tp_sl(sym, st, trade_grade=str(iq.get("tradeGrade") or "C"))
+        tp, sl, _ = resolve_external_tp_sl_for_api(
+            sym,
+            st,
+            trade_grade=str(iq.get("tradeGrade") or "C"),
+            signal="WAIT",
+            confidence=0.0,
+        )
         out = validate_external_decision(
             {
                 "signal": "WAIT",
@@ -86,7 +97,7 @@ async def post_external_decision(request: Request) -> ExternalDecisionResponse:
                 **iq,
                 "tp": tp,
                 "sl": sl,
-                "reasoning": ["Fallback: error in decision engine"],
+                "reasoning": [format_safe_fallback_reason("error in decision engine")],
                 "version": MIA_EXTERNAL_DECISION_API_VERSION,
             }
         )
