@@ -57,6 +57,7 @@ const STRATEGIES = ["trend_following", "mean_reversion", "momentum", "breakout",
 
 export const FEATURE_NAMES: string[] = [
   ...REGIMES.map((r) => `r_${r}`),
+  ...REGIMES.map((r) => `pr_${r}`), // predicted-next regime (Markov)
   ...STRATEGIES.map((s) => `s_${s}`),
   "rsi",
   "macdHist",
@@ -83,6 +84,8 @@ export interface PwinFeatureCtx {
   recentExpectancy: number; // pnlPct avg, will clip
   lossStreak: number;
   timestamp?: Date | null;
+  /** Markov-predicted next regime; if absent, encoded as all-zeros (no info). */
+  predictedNextRegime?: string | null;
 }
 
 function oneHot(value: string, options: readonly string[]): number[] {
@@ -96,6 +99,10 @@ function clip(x: number, lo: number, hi: number): number {
 
 export function buildFeatureVector(ctx: PwinFeatureCtx): number[] {
   const regimeOH = oneHot(ctx.regime, REGIMES);
+  // If predictedNextRegime not supplied, encode as all-zeros (no information).
+  const nextRegimeOH = ctx.predictedNextRegime
+    ? oneHot(ctx.predictedNextRegime, REGIMES)
+    : REGIMES.map(() => 0);
   const strategyOH = oneHot(ctx.strategy, STRATEGIES);
   const rsi = ctx.rsi != null ? clip(ctx.rsi / 100, 0, 1) : 0.5;
   const macdHistRaw = ctx.macd != null && ctx.macdSignal != null ? ctx.macd - ctx.macdSignal : 0;
@@ -113,6 +120,7 @@ export function buildFeatureVector(ctx: PwinFeatureCtx): number[] {
   const hourCos = Math.cos((2 * Math.PI * hour) / 24);
   return [
     ...regimeOH,
+    ...nextRegimeOH,
     ...strategyOH,
     rsi,
     macdHist,
@@ -150,6 +158,25 @@ async function buildTrainingSet(mode: Mode): Promise<TrainingRow[]> {
 
   // Per-symbol rolling state for recentWinRate / lossStreak / expectancy.
   const histPerSymbol = new Map<string, { wins: number[]; pnls: number[]; lossStreak: number }>();
+  // Causal Markov state: incrementally accumulate per-symbol regime transition
+  // counts as we replay lessons in chronological order. At each row we compute
+  // the Markov-predicted next regime using ONLY transitions observed BEFORE
+  // this lesson — no future-label leakage. This mirrors inference behavior of
+  // `predictNextRegime`, which queries the current global transition matrix.
+  const transitionCounts: Record<string, Record<string, number>> = {};
+  const transitionTotals: Record<string, number> = {};
+  const lastRegimeForSymbol = new Map<string, string>();
+  function predictedNextFor(currentRegime: string): string | null {
+    const row = transitionCounts[currentRegime];
+    const total = transitionTotals[currentRegime] ?? 0;
+    if (!row || total === 0) return null;
+    let best: string | null = null;
+    let bestCount = -1;
+    for (const k of Object.keys(row)) {
+      if (row[k] > bestCount) { bestCount = row[k]; best = k; }
+    }
+    return best;
+  }
   const out: TrainingRow[] = [];
   for (const l of lessons) {
     if (l.outcome === "BREAKEVEN") continue;
@@ -173,6 +200,8 @@ async function buildTrainingSet(mode: Mode): Promise<TrainingRow[]> {
       recentExpectancy,
       lossStreak: state.lossStreak,
       timestamp: l.createdAt,
+      // Causal: prediction uses transitions observed strictly before this row.
+      predictedNextRegime: predictedNextFor(l.regime),
     };
     out.push({ features: buildFeatureVector(ctx), label: l.outcome === "WIN" ? 1 : 0 });
     // update rolling state AFTER using it (no leakage)
@@ -180,6 +209,16 @@ async function buildTrainingSet(mode: Mode): Promise<TrainingRow[]> {
     state.pnls.push(l.pnlPct);
     state.lossStreak = l.outcome === "WIN" ? 0 : state.lossStreak + 1;
     histPerSymbol.set(l.symbol, state);
+    // Update Markov transition counts AFTER using prediction — this row's
+    // (prevRegime → currentRegime) transition becomes part of the history
+    // used for SUBSEQUENT rows, never the current one.
+    const prevR = lastRegimeForSymbol.get(l.symbol);
+    if (prevR) {
+      transitionCounts[prevR] ??= {};
+      transitionCounts[prevR][l.regime] = (transitionCounts[prevR][l.regime] ?? 0) + 1;
+      transitionTotals[prevR] = (transitionTotals[prevR] ?? 0) + 1;
+    }
+    lastRegimeForSymbol.set(l.symbol, l.regime);
   }
   return out;
 }

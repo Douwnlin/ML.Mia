@@ -20,6 +20,7 @@ import { getCurrentThreshold, scheduleThresholdRecompute } from "../lib/threshol
 import { recordTradeOutcome } from "../lib/exit-outcomes.js";
 import { rotationAllowsEntry, maybeRefresh as refreshRotation, autoSwapWatchlist } from "../lib/asset-rotation.js";
 import { getMinPwinThreshold, predictPwin, schedulePwinRetrain, getRecentSymbolStats, makeEntrySnapshot, snapshotToIndicators } from "../lib/pwin-model.js";
+import { predictNextRegime } from "../lib/regime-predictor.js";
 import {
   callExternalModel,
   applyMiaGrade,
@@ -240,10 +241,12 @@ router.post("/run", async (req, res) => {
         const minPwin = await getMinPwinThreshold("live");
         if (minPwin > 0) {
           const stats = await getRecentSymbolStats("live", symbol);
+          const nextR = await predictNextRegime("live", regime);
           const { pwin, modelExists } = await predictPwin("live", {
             regime, strategy, rsi: indicators.rsi, macd: indicators.macd, macdSignal: indicators.macdSignal,
             bollingerUpper: indicators.bollingerUpper, bollingerLower: indicators.bollingerLower, atr: indicators.atr,
             price, recentWinRate: stats.winRate, recentExpectancy: stats.expectancy, lossStreak: stats.lossStreak,
+            predictedNextRegime: nextR.predicted,
           });
           if (modelExists && pwin < minPwin) {
             effectiveSignal = "HOLD";
@@ -572,10 +575,12 @@ router.post("/run-all", async (req, res) => {
           const minPwin = await getMinPwinThreshold("live");
           if (minPwin > 0) {
             const stats = await getRecentSymbolStats("live", symbol);
+            const nextR = await predictNextRegime("live", regime);
             const { pwin, modelExists } = await predictPwin("live", {
               regime, strategy, rsi: indicators.rsi, macd: indicators.macd, macdSignal: indicators.macdSignal,
               bollingerUpper: indicators.bollingerUpper, bollingerLower: indicators.bollingerLower, atr: indicators.atr,
               price, recentWinRate: stats.winRate, recentExpectancy: stats.expectancy, lossStreak: stats.lossStreak,
+              predictedNextRegime: nextR.predicted,
             });
             if (modelExists && pwin < minPwin) {
               effectiveSignal = "HOLD";
