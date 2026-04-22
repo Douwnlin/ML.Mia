@@ -1,6 +1,6 @@
 import { Link, useLocation } from "wouter";
 import { useEffect, useState } from "react";
-import { Activity, LayoutDashboard, LineChart, Settings, FlaskConical, Brain } from "lucide-react";
+import { Activity, LayoutDashboard, LineChart, Settings, FlaskConical, Brain, Shuffle } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { CurrencyPicker } from "@/components/currency-picker";
 import { AgentActivityPanel } from "@/components/layout/agent-activity-panel";
@@ -52,6 +52,7 @@ const NAV_ITEMS = [
   { href: "/simulator", label: "Simulator", icon: FlaskConical },
   { href: "/portfolio", label: "Portfolio", icon: Activity },
   { href: "/learning", label: "Self-Learning", icon: Brain },
+  { href: "/rotation", label: "Asset Rotation", icon: Shuffle },
   { href: "/config", label: "Configuration", icon: Settings },
 ];
 

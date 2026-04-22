@@ -13,6 +13,7 @@ import ChartView from "@/pages/chart";
 import Portfolio from "@/pages/portfolio";
 import Config from "@/pages/config";
 import Learning from "@/pages/learning";
+import Rotation from "@/pages/rotation";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -34,6 +35,7 @@ function Router() {
         <Route path="/portfolio" component={Portfolio} />
         <Route path="/config" component={Config} />
         <Route path="/learning" component={Learning} />
+        <Route path="/rotation" component={Rotation} />
         <Route component={NotFound} />
       </Switch>
     </MainLayout>
