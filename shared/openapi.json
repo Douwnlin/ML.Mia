@@ -1698,6 +1698,53 @@
         }
       }
     },
+    "/api/brain/feedback": {
+      "post": {
+        "tags": [
+          "brain"
+        ],
+        "summary": "Post Brain Feedback",
+        "description": "Closed-trade feedback → P(win) + RL datasets (entry-causal features).",
+        "operationId": "post_brain_feedback_api_brain_feedback_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrainFeedbackResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/brain/health": {
+      "get": {
+        "tags": [
+          "brain"
+        ],
+        "summary": "Brain Api Health",
+        "operationId": "brain_health_api_brain_health_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object",
+                  "title": "Response Brain Health"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/sim/state": {
       "get": {
         "tags": [
@@ -2244,6 +2291,9 @@
             "type": "array",
             "title": "Reasoning"
           },
+          "metadata": {
+            "$ref": "#/components/schemas/BrainDecisionMetadata"
+          },
           "version": {
             "type": "string",
             "minLength": 1,
@@ -2261,10 +2311,68 @@
           "tp",
           "sl",
           "reasoning",
+          "metadata",
           "version"
         ],
         "title": "ExternalDecisionResponse",
         "description": "Stable agent contract: WAIT = no trade / hold flat (never null fields)."
+      },
+      "BrainDecisionMetadata": {
+        "properties": {
+          "pwin": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Pwin",
+            "default": 0.5
+          },
+          "regime": {
+            "type": "string",
+            "title": "Regime",
+            "default": ""
+          },
+          "config_used": {
+            "type": "object",
+            "additionalProperties": true,
+            "title": "Config Used"
+          }
+        },
+        "type": "object",
+        "title": "BrainDecisionMetadata",
+        "description": "P(win), regime label, and clamped config snapshot for UI sync."
+      },
+      "BrainFeedbackResponse": {
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "title": "Ok"
+          },
+          "ingested_pwin": {
+            "type": "boolean",
+            "title": "Ingested Pwin",
+            "default": false
+          },
+          "ingested_rl": {
+            "type": "boolean",
+            "title": "Ingested Rl",
+            "default": false
+          },
+          "feature_dim": {
+            "type": "integer",
+            "title": "Feature Dim",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "ok"
+        ],
+        "title": "BrainFeedbackResponse"
       },
       "HTTPValidationError": {
         "properties": {

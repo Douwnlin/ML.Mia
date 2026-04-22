@@ -18,9 +18,11 @@ from core.external_decision_config import (
     apply_external_config_overlay,
     apply_external_position_cap,
     clamp_external_request_config,
+    config_used_for_api,
 )
 from core.external_decision_contract import (
     MIA_EXTERNAL_DECISION_API_VERSION,
+    default_decision_metadata,
     format_safe_fallback_reason,
     resolve_external_tp_sl_for_api,
     summarize_external_payload,
@@ -64,6 +66,7 @@ async def post_external_decision(request: Request) -> ExternalDecisionResponse:
                 signal="WAIT",
                 confidence=0.0,
             )
+            md = default_decision_metadata(config_used=config_used_for_api(ext))
             out = validate_external_decision(
                 {
                     "signal": "WAIT",
@@ -71,6 +74,7 @@ async def post_external_decision(request: Request) -> ExternalDecisionResponse:
                     **iq,
                     "tp": tp,
                     "sl": sl,
+                    "metadata": md,
                     "reasoning": [
                         format_safe_fallback_reason(
                             "unauthorized — set header X-Mia-Token to match MIA_EXTERNAL_DECISION_TOKEN"
@@ -101,6 +105,7 @@ async def post_external_decision(request: Request) -> ExternalDecisionResponse:
             signal="WAIT",
             confidence=0.0,
         )
+        md = default_decision_metadata(config_used=config_used_for_api(ext))
         out = validate_external_decision(
             {
                 "signal": "WAIT",
@@ -108,6 +113,7 @@ async def post_external_decision(request: Request) -> ExternalDecisionResponse:
                 **iq,
                 "tp": tp,
                 "sl": sl,
+                "metadata": md,
                 "reasoning": [format_safe_fallback_reason("error in decision engine")],
                 "version": MIA_EXTERNAL_DECISION_API_VERSION,
             }

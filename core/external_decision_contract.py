@@ -23,7 +23,7 @@ from core.config_runtime import clamp_runtime_config, default_runtime_config
 logger = logging.getLogger(__name__)
 
 # Bump when breaking or adding required fields (agent compatibility).
-MIA_EXTERNAL_DECISION_API_VERSION = "1.0"
+MIA_EXTERNAL_DECISION_API_VERSION = "1.1"
 
 # BUY/SELL must meet this calibrated confidence before brain emits adaptive TP/SL overrides.
 MIA_EXTERNAL_TPSL_CONFIDENCE_MIN = 0.12
@@ -161,6 +161,42 @@ def resolve_external_tp_sl_for_api(
     return 0.0, sl, False
 
 
+def _sanitize_metadata_config(obj: Any) -> dict[str, Any]:
+    """Shallow JSON-safe dict for metadata.config_used (no nested mutation of live config)."""
+    if not isinstance(obj, dict):
+        return {}
+    out: dict[str, Any] = {}
+    for k, v in list(obj.items())[:64]:
+        key = str(k)[:80]
+        if isinstance(v, bool):
+            out[key] = v
+        elif isinstance(v, (int, float)) and math.isfinite(float(v)):
+            out[key] = float(v) if isinstance(v, float) else int(v)
+        elif v is None:
+            out[key] = None
+        elif isinstance(v, str):
+            out[key] = v[:512]
+        else:
+            out[key] = str(v)[:256]
+    return out
+
+
+def default_decision_metadata(
+    *,
+    pwin: float = 0.5,
+    regime: str = "",
+    config_used: Mapping[str, Any] | None = None,
+    strategy_agent: str = "",
+) -> dict[str, Any]:
+    """Always-complete metadata block for UI ↔ brain sync."""
+    return {
+        "pwin": round(_clamp01(_finite(pwin, 0.5)), 6),
+        "regime": str(regime or "")[:128],
+        "config_used": _sanitize_metadata_config(dict(config_used or {})),
+        "strategy_agent": str(strategy_agent or "")[:64],
+    }
+
+
 def validate_external_decision(d: Mapping[str, Any]) -> dict[str, Any]:
     """
     Enforce external API schema: fix missing/invalid fields, clamp ranges, normalize signal (HOLD→WAIT).
@@ -194,6 +230,21 @@ def validate_external_decision(d: Mapping[str, Any]) -> dict[str, Any]:
 
     ver = str(d.get("version") or MIA_EXTERNAL_DECISION_API_VERSION).strip() or MIA_EXTERNAL_DECISION_API_VERSION
 
+    meta_in = d.get("metadata")
+    if isinstance(meta_in, dict):
+        pwin_m = _clamp01(_finite(meta_in.get("pwin"), 0.5))
+        regime_m = str(meta_in.get("regime") or "")[:128]
+        cfg_m = _sanitize_metadata_config(meta_in.get("config_used"))
+        sa_m = str(meta_in.get("strategy_agent") or "")[:64]
+        metadata = {
+            "pwin": round(pwin_m, 6),
+            "regime": regime_m,
+            "config_used": cfg_m,
+            "strategy_agent": sa_m,
+        }
+    else:
+        metadata = default_decision_metadata()
+
     out = {
         "signal": raw_sig,
         "confidence": round(conf, 6),
@@ -203,6 +254,7 @@ def validate_external_decision(d: Mapping[str, Any]) -> dict[str, Any]:
         "tp": round(tp, 6),
         "sl": round(sl, 6),
         "reasoning": reasons,
+        "metadata": metadata,
         "version": ver,
     }
     return out

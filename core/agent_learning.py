@@ -413,6 +413,12 @@ def run_agent_learning_closed_trade(
     try:
         if full_close:
             _upsert_memory_bucket(use_mode, trade)
+        from core.confidence_calibrator import record_calibration_observation_from_trade
+
+        record_calibration_observation_from_trade(trade, use_mode)
+        from core.strategy_agent_performance import record_agent_outcome_from_closed_trade
+
+        record_agent_outcome_from_closed_trade(trade, use_mode)
         _append_pwin_row(use_mode, trade)
         n_rows = _pwin_row_count(use_mode)
         retrain_every = max(50, int(rc.get("pwin_retrain_every_n", PWIN_RETRAIN_EVERY_N_DEFAULT)))

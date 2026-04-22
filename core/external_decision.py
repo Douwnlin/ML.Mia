@@ -27,7 +27,7 @@ from quant.signal_engine import (
     momentum_signal,
     volatility_regime_signal,
 )
-from core.confidence_calibrator import calibrate as calibrate_confidence
+from core.confidence_calibrator import calibrate as mia_calibrate_confidence
 from core.regime_engine import classify_regime_from_features
 from core.risk_scoring import risk_weighted_decision
 from core.decision_api_fields import default_api_quality_fields, merge_api_quality_fields
@@ -36,10 +36,12 @@ from core.external_decision_config import (
     apply_external_position_cap,
     apply_learning_aware_quality_adjustments,
     clamp_external_request_config,
+    config_used_for_api,
     effective_min_confidence_to_buy,
 )
 from core.external_decision_contract import (
     MIA_EXTERNAL_DECISION_API_VERSION,
+    default_decision_metadata,
     format_safe_fallback_reason,
     resolve_external_tp_sl_for_api,
     validate_external_decision,
@@ -48,6 +50,7 @@ from core.persistence import load_sim_state
 from core.agent_learning import normalize_learning_mode, predict_pwin_probability
 from core.learning_features import build_feature_vector_from_external_payload
 from core.rl_policy import policy_score_for_signal
+from core.strategy_agents import StrategyAgentContext, run_multi_agent_stack
 
 logger = logging.getLogger(__name__)
 
@@ -212,211 +215,300 @@ def compute_external_decision(payload: dict[str, Any]) -> dict[str, Any]:
                 "RSI/MACD down-weighted vs quant path (PDF spec)."
             )
 
+        scenario_pre = "UNKNOWN"
+        if sma20 is not None and sma50 is not None and abs(sma20 - sma50) > 1e-9:
+            scenario_pre = "TREND"
+        elif bu is not None and bl is not None:
+            scenario_pre = "RANGE"
+
+        regime_pack_early = None
+        if has_returns_core and fv is not None:
+            try:
+                regime_pack_early = classify_regime_from_features(
+                    float(fv.get("volatility", 0.0) or 0.0),
+                    float(fv.get("trend_strength", 0.0) or 0.0),
+                    float(fv.get("z_score", 0.0) or 0.0),
+                )
+            except (TypeError, ValueError, ArithmeticError):
+                regime_pack_early = None
+        regime_label_for_ma = (
+            str(regime_pack_early.get("regime", scenario_pre)) if regime_pack_early else str(scenario_pre)
+        )
+
+        vol_proxy_ma = 0.0
+        if has_returns_core and fv is not None:
+            vol_proxy_ma = float(
+                max(0.0, min(1.0, abs(float(fv.get("volatility", 0.0) or 0.0)) * 6.0))
+            )
+
+        skip_classic_path = False
+        signal = "HOLD"
+        confidence = 0.0
+        score = 0.0
+        scenario = scenario_pre
+        ma_tags: dict[str, Any] = {}
+
+        if ext.get("multi_agent_enabled", True):
+            ctx_ma = StrategyAgentContext(
+                price=float(price),
+                rsi=float(rsi),
+                macd=float(macd),
+                macd_sig=float(macd_sig),
+                sma20=float(sma20) if sma20 is not None else None,
+                sma50=float(sma50) if sma50 is not None else None,
+                bu=float(bu) if bu is not None else None,
+                bl=float(bl) if bl is not None else None,
+                fv=fv if isinstance(fv, dict) else None,
+                hist=list(hist),
+                regime_label=regime_label_for_ma,
+            )
+            mar = run_multi_agent_stack(
+                payload=payload,
+                ext=ext,
+                ctx=ctx_ma,
+                exe_mode=exe_mode,
+                pred_regime_agent=pred_regime_agent,
+                regime_uncertain=regime_uncertain,
+                p_win_override=_p_win_override_from_payload(payload),
+                entry_q_est_base=0.45,
+                vol_proxy=vol_proxy_ma,
+            )
+            sig_ma = str(mar.signal).upper()
+            signal = sig_ma if sig_ma in ("BUY", "SELL", "HOLD") else "HOLD"
+            confidence = float(mar.selection_score)
+            score = float(mar.score_proxy)
+            reasoning.extend(mar.reasoning)
+            if regime_pack_early:
+                reasoning.append(
+                    f"MIA regime: {regime_pack_early['regime']} (conf={float(regime_pack_early['confidence']):.2f})."
+                )
+            skip_classic_path = True
+            ma_tags["_selected_strategy_agent"] = str(mar.primary_agent_id or "")
+            ma_tags["_secondary_strategy_agent"] = str(mar.secondary_agent_id or "")
+            ma_tags["_multi_agent_position_factor"] = float(mar.position_size_factor)
+            ma_tags["_multi_agent_grade"] = str(mar.agent_grade)
+
         macd_hist = macd - macd_sig
         reasoning.append(f"Symbol {symbol} @ {price:.4f}")
         reasoning.append(f"MACD histogram {macd_hist:.5f} (line {macd:.5f} vs signal {macd_sig:.5f})")
 
-        # Trend: SMAs first; else momentum from log-returns; else RSI (indicators optional)
-        trend = "hold"
-        if sma20 is not None and sma50 is not None:
-            if sma20 > sma50 and price >= sma20:
-                trend = "up"
-                reasoning.append("SMA20 > SMA50 and price >= SMA20 -> uptrend bias.")
-            elif sma20 < sma50 and price <= sma20:
-                trend = "down"
-                reasoning.append("SMA20 < SMA50 and price <= SMA20 -> downtrend bias.")
+        if not skip_classic_path:
+            # Trend: SMAs first; else momentum from log-returns; else RSI (indicators optional)
+            trend = "hold"
+            if sma20 is not None and sma50 is not None:
+                if sma20 > sma50 and price >= sma20:
+                    trend = "up"
+                    reasoning.append("SMA20 > SMA50 and price >= SMA20 -> uptrend bias.")
+                elif sma20 < sma50 and price <= sma20:
+                    trend = "down"
+                    reasoning.append("SMA20 < SMA50 and price <= SMA20 -> downtrend bias.")
+                else:
+                    reasoning.append("SMA stack ambiguous vs price -> neutral trend.")
+            elif has_returns_core and fv is not None:
+                ts = float(fv.get("trend_strength", 0.0) or 0.0)
+                if ts > 0.12:
+                    trend = "up"
+                    reasoning.append(f"No SMA: log-return momentum -> up (trend_strength={ts:.3f}).")
+                elif ts < -0.12:
+                    trend = "down"
+                    reasoning.append(f"No SMA: log-return momentum -> down (trend_strength={ts:.3f}).")
+                else:
+                    reasoning.append("No SMA: return momentum neutral -> RSI trend hint.")
             else:
-                reasoning.append("SMA stack ambiguous vs price -> neutral trend.")
-        elif has_returns_core and fv is not None:
-            ts = float(fv.get("trend_strength", 0.0) or 0.0)
-            if ts > 0.12:
-                trend = "up"
-                reasoning.append(f"No SMA: log-return momentum -> up (trend_strength={ts:.3f}).")
-            elif ts < -0.12:
-                trend = "down"
-                reasoning.append(f"No SMA: log-return momentum -> down (trend_strength={ts:.3f}).")
+                reasoning.append("SMA20/SMA50 missing (no 15+ closes) -> RSI-based trend hint.")
+
+            if trend == "hold":
+                if rsi > 58:
+                    trend = "up"
+                    reasoning.append("RSI elevated -> mild bullish trend hint.")
+                elif rsi < 42:
+                    trend = "down"
+                    reasoning.append("RSI depressed -> mild bearish trend hint.")
+                else:
+                    reasoning.append("RSI near mid-range -> no directional trend from RSI.")
+
+            brain_sig = Brain().decide({"trend": trend})
+            reasoning.append(f"Brain.decide(trend={trend!r}) -> {brain_sig}")
+
+            # Scenario for explainer
+            if sma20 is not None and sma50 is not None and abs(sma20 - sma50) > 1e-9:
+                scenario = "TREND"
+            elif bu is not None and bl is not None:
+                scenario = "RANGE"
             else:
-                reasoning.append("No SMA: return momentum neutral -> RSI trend hint.")
-        else:
-            reasoning.append("SMA20/SMA50 missing (no 15+ closes) -> RSI-based trend hint.")
+                scenario = "UNKNOWN"
 
-        if trend == "hold":
-            if rsi > 58:
-                trend = "up"
-                reasoning.append("RSI elevated -> mild bullish trend hint.")
-            elif rsi < 42:
-                trend = "down"
-                reasoning.append("RSI depressed -> mild bearish trend hint.")
-            else:
-                reasoning.append("RSI near mid-range -> no directional trend from RSI.")
+            ema_feat = "up" if trend == "up" else "down"
+            if trend == "hold":
+                ema_feat = "up" if rsi >= 50 else "down"
 
-        brain_sig = Brain().decide({"trend": trend})
-        reasoning.append(f"Brain.decide(trend={trend!r}) -> {brain_sig}")
+            # Score [-1, 1]
+            score = 0.0
+            if brain_sig == "buy":
+                score += 0.45
+            elif brain_sig == "sell":
+                score -= 0.45
 
-        # Scenario for explainer
-        if sma20 is not None and sma50 is not None and abs(sma20 - sma50) > 1e-9:
-            scenario = "TREND"
-        elif bu is not None and bl is not None:
-            scenario = "RANGE"
-        else:
-            scenario = "UNKNOWN"
+            # Indicators optional vs returns-first path (Bloch / strategies papers)
+            ind_weight = 0.34 if has_returns_core else 1.0
 
-        ema_feat = "up" if trend == "up" else "down"
-        if trend == "hold":
-            ema_feat = "up" if rsi >= 50 else "down"
+            # MACD alignment (scaled — typical hist small)
+            score += max(-0.25, min(0.25, macd_hist * 0.08)) * ind_weight
 
-        # Score [-1, 1]
-        score = 0.0
-        if brain_sig == "buy":
-            score += 0.45
-        elif brain_sig == "sell":
-            score -= 0.45
+            # RSI momentum (centered)
+            score += max(-0.2, min(0.2, (rsi - 50.0) / 100.0)) * ind_weight
 
-        # Indicators optional vs returns-first path (Bloch / strategies papers)
-        ind_weight = 0.34 if has_returns_core else 1.0
+            # Quant layer: MR z=±2 (strategies paper); return z + momentum + vol regime when history exists
+            q_signals: list[dict] = []
+            if bu is not None and bl is not None and bu > bl:
+                mid_bb = 0.5 * (bu + bl)
+                sigma_bb = max((bu - bl) / 4.0, 1e-9)
+                z_bb = q_z(float(price), mid_bb, sigma_bb)
+                q_signals.append(mean_reversion_signal(z_bb, entry=ext["mean_reversion_z"]))
 
-        # MACD alignment (scaled — typical hist small)
-        score += max(-0.25, min(0.25, macd_hist * 0.08)) * ind_weight
+            if has_returns_core and fv is not None:
+                try:
+                    q_signals.append(
+                        mean_reversion_signal(
+                            float(fv.get("z_score", 0.0) or 0.0),
+                            entry=ext["mean_reversion_z"],
+                        )
+                    )
+                    q_signals.append(
+                        momentum_signal(
+                            float(fv.get("return_1m", 0.0) or 0.0),
+                            float(fv.get("return_5m", 0.0) or 0.0) / 5.0,
+                            threshold=ext["momentum_threshold"],
+                        )
+                    )
+                    rets = returns_from_closes(hist, log_returns=True)
+                    if len(rets) >= 10:
+                        half = max(2, len(rets) // 2)
+                        v_base = rolling_volatility(rets[:half], window=max(2, len(rets[:half]) - 1))
+                        v_now = rolling_volatility(rets[half:], window=max(2, len(rets[half:]) - 1))
+                        tail = hist[-min(10, len(hist)) :]
+                        breakout_up = hist[-1] > sum(tail) / len(tail)
+                        q_signals.append(volatility_regime_signal(v_now, max(v_base, 1e-8), breakout_up))
+                except (TypeError, ValueError, ArithmeticError):
+                    pass
 
-        # RSI momentum (centered)
-        score += max(-0.2, min(0.2, (rsi - 50.0) / 100.0)) * ind_weight
+            if q_signals:
+                n = len(q_signals)
+                if n >= 4:
+                    wts = [0.18, 0.34, 0.28, 0.20]
+                elif n == 3:
+                    wts = [0.35, 0.38, 0.27]
+                elif n == 2:
+                    wts = [0.52, 0.48]
+                else:
+                    wts = [1.0]
+                q_out = combine_quant_signals(q_signals, weights=wts[:n])
+                qmag = (0.52 if has_returns_core else 0.38) * float(q_out.get("confidence", 0.0) or 0.0)
+                qa = str(q_out.get("action", "HOLD")).upper()
+                if qa == "BUY":
+                    score += qmag
+                elif qa == "SELL":
+                    score -= qmag
+                reasoning.append(
+                    f"Quant fusion -> {qa} (conf={float(q_out.get('confidence', 0.0) or 0.0):.3f})."
+                )
+                for qr in (q_out.get("reasoning") or [])[:5]:
+                    if qr not in reasoning:
+                        reasoning.append(str(qr))
 
-        # Quant layer: MR z=±2 (strategies paper); return z + momentum + vol regime when history exists
-        q_signals: list[dict] = []
-        if bu is not None and bl is not None and bu > bl:
-            mid_bb = 0.5 * (bu + bl)
-            sigma_bb = max((bu - bl) / 4.0, 1e-9)
-            z_bb = q_z(float(price), mid_bb, sigma_bb)
-            q_signals.append(mean_reversion_signal(z_bb, entry=ext["mean_reversion_z"]))
+            if bu is not None and bl is not None and bu > bl:
+                band_pos = (price - bl) / (bu - bl)
+                reasoning.append(f"Bollinger position in band: {band_pos*100:.1f}% from lower to upper.")
+                if band_pos > 0.92:
+                    score -= 0.12
+                    reasoning.append("Price near upper Bollinger -> fade-long / caution on buys.")
+                elif band_pos < 0.08:
+                    score += 0.08
+                    reasoning.append("Price near lower Bollinger -> bounce risk / caution on shorts.")
 
-        if has_returns_core and fv is not None:
-            try:
-                q_signals.append(
-                    mean_reversion_signal(
+            # Conflict: strong RSI overbought + buy brain (levels from external config when set)
+            rob = float(ext["rsi_overbought"])
+            ros = float(ext["rsi_oversold"])
+            if rsi > rob and brain_sig == "buy":
+                score -= 0.1
+                reasoning.append("RSI overbought vs buy signal -> dampen conviction.")
+            if rsi < ros and brain_sig == "sell":
+                score += 0.1
+                reasoning.append("RSI oversold vs sell signal -> dampen conviction.")
+
+            if has_returns_core and fv is not None:
+                regime_pack = regime_pack_early
+                if regime_pack is None:
+                    regime_pack = classify_regime_from_features(
+                        float(fv.get("volatility", 0.0) or 0.0),
+                        float(fv.get("trend_strength", 0.0) or 0.0),
                         float(fv.get("z_score", 0.0) or 0.0),
-                        entry=ext["mean_reversion_z"],
                     )
+                reasoning.append(
+                    f"MIA regime: {regime_pack['regime']} (conf={float(regime_pack['confidence']):.2f})."
                 )
-                q_signals.append(
-                    momentum_signal(
-                        float(fv.get("return_1m", 0.0) or 0.0),
-                        float(fv.get("return_5m", 0.0) or 0.0) / 5.0,
-                        threshold=ext["momentum_threshold"],
-                    )
+                conf_pre = _clamp01(abs(score) * 1.15 + 0.12)
+                vol_r = max(abs(float(fv.get("volatility", 0.0) or 0.0)), 1e-6)
+                dd_r = max(abs(float(fv.get("drawdown", 0.0) or 0.0)), 1e-4)
+                thr = float(ext["score_threshold"])
+                pseudo = {
+                    "final_signal": float(score),
+                    "confidence": conf_pre,
+                    "action": "WAIT",
+                    "disagreement": False,
+                    "dominant_strategy": "TREND",
+                    "thresholds": {},
+                }
+                r_en = risk_weighted_decision(
+                    pseudo,
+                    expected_return=float(score),
+                    confidence=conf_pre,
+                    volatility=vol_r,
+                    drawdown_risk=dd_r,
+                    sharpe=float(fv.get("sharpe", 0.0) or 0.0),
+                    regime=str(regime_pack.get("regime", "TREND")),
+                    drawdown_delta=0.0,
+                    buy_threshold=thr,
+                    sell_threshold=-thr,
                 )
-                rets = returns_from_closes(hist, log_returns=True)
-                if len(rets) >= 10:
-                    half = max(2, len(rets) // 2)
-                    v_base = rolling_volatility(rets[:half], window=max(2, len(rets[:half]) - 1))
-                    v_now = rolling_volatility(rets[half:], window=max(2, len(rets[half:]) - 1))
-                    tail = hist[-min(10, len(hist)) :]
-                    breakout_up = hist[-1] > sum(tail) / len(tail)
-                    q_signals.append(volatility_regime_signal(v_now, max(v_base, 1e-8), breakout_up))
-            except (TypeError, ValueError, ArithmeticError):
-                pass
-
-        if q_signals:
-            n = len(q_signals)
-            if n >= 4:
-                wts = [0.18, 0.34, 0.28, 0.20]
-            elif n == 3:
-                wts = [0.35, 0.38, 0.27]
-            elif n == 2:
-                wts = [0.52, 0.48]
+                act = str(r_en.get("action", "WAIT")).upper()
+                if act == "BUY":
+                    signal = "BUY"
+                elif act == "SELL":
+                    signal = "SELL"
+                else:
+                    signal = "HOLD"
+                cal = mia_calibrate_confidence(float(r_en.get("confidence", conf_pre) or conf_pre), mode=exe_mode)
+                confidence = _clamp01(float(cal.get("calibrated", conf_pre)))
+                reasoning.append(
+                    f"Risk-weighted score {float(r_en.get('risk_adjusted_score', 0.0)):.3f}; "
+                    f"calibrated conf {confidence:.2f} (raw {float(cal.get('raw', confidence)):.2f})."
+                )
             else:
-                wts = [1.0]
-            q_out = combine_quant_signals(q_signals, weights=wts[:n])
-            qmag = (0.52 if has_returns_core else 0.38) * float(q_out.get("confidence", 0.0) or 0.0)
-            qa = str(q_out.get("action", "HOLD")).upper()
-            if qa == "BUY":
-                score += qmag
-            elif qa == "SELL":
-                score -= qmag
-            reasoning.append(
-                f"Quant fusion -> {qa} (conf={float(q_out.get('confidence', 0.0) or 0.0):.3f})."
-            )
-            for qr in (q_out.get("reasoning") or [])[:5]:
-                if qr not in reasoning:
-                    reasoning.append(str(qr))
+                thr = float(ext["score_threshold"])
+                if score > thr:
+                    signal = "BUY"
+                elif score < -thr:
+                    signal = "SELL"
+                else:
+                    signal = "HOLD"
 
-        if bu is not None and bl is not None and bu > bl:
-            band_pos = (price - bl) / (bu - bl)
-            reasoning.append(f"Bollinger position in band: {band_pos*100:.1f}% from lower to upper.")
-            if band_pos > 0.92:
-                score -= 0.12
-                reasoning.append("Price near upper Bollinger -> fade-long / caution on buys.")
-            elif band_pos < 0.08:
-                score += 0.08
-                reasoning.append("Price near lower Bollinger -> bounce risk / caution on shorts.")
+                confidence = _clamp01(abs(score) * 1.15 + 0.12)
+                if signal == "HOLD":
+                    confidence = _clamp01(max(0.15, confidence * 0.65))
 
-        # Conflict: strong RSI overbought + buy brain (levels from external config when set)
-        rob = float(ext["rsi_overbought"])
-        ros = float(ext["rsi_oversold"])
-        if rsi > rob and brain_sig == "buy":
-            score -= 0.1
-            reasoning.append("RSI overbought vs buy signal -> dampen conviction.")
-        if rsi < ros and brain_sig == "sell":
-            score += 0.1
-            reasoning.append("RSI oversold vs sell signal -> dampen conviction.")
-
-        if has_returns_core and fv is not None:
-            regime_pack = classify_regime_from_features(
-                float(fv.get("volatility", 0.0) or 0.0),
-                float(fv.get("trend_strength", 0.0) or 0.0),
-                float(fv.get("z_score", 0.0) or 0.0),
-            )
-            reasoning.append(
-                f"MIA regime: {regime_pack['regime']} (conf={float(regime_pack['confidence']):.2f})."
-            )
-            conf_pre = _clamp01(abs(score) * 1.15 + 0.12)
-            vol_r = max(abs(float(fv.get("volatility", 0.0) or 0.0)), 1e-6)
-            dd_r = max(abs(float(fv.get("drawdown", 0.0) or 0.0)), 1e-4)
-            thr = float(ext["score_threshold"])
-            pseudo = {
-                "final_signal": float(score),
-                "confidence": conf_pre,
-                "action": "WAIT",
-                "disagreement": False,
-                "dominant_strategy": "TREND",
-                "thresholds": {},
-            }
-            r_en = risk_weighted_decision(
-                pseudo,
-                expected_return=float(score),
-                confidence=conf_pre,
-                volatility=vol_r,
-                drawdown_risk=dd_r,
-                sharpe=float(fv.get("sharpe", 0.0) or 0.0),
-                regime=str(regime_pack.get("regime", "TREND")),
-                drawdown_delta=0.0,
-                buy_threshold=thr,
-                sell_threshold=-thr,
-            )
-            act = str(r_en.get("action", "WAIT")).upper()
-            if act == "BUY":
-                signal = "BUY"
-            elif act == "SELL":
-                signal = "SELL"
-            else:
-                signal = "HOLD"
-            cal = calibrate_confidence(float(r_en.get("confidence", conf_pre) or conf_pre))
-            confidence = _clamp01(float(cal.get("calibrated", conf_pre)))
-            reasoning.append(
-                f"Risk-weighted score {float(r_en.get('risk_adjusted_score', 0.0)):.3f}; "
-                f"calibrated conf {confidence:.2f} (raw {float(cal.get('raw', confidence)):.2f})."
-            )
         else:
-            thr = float(ext["score_threshold"])
-            if score > thr:
-                signal = "BUY"
-            elif score < -thr:
-                signal = "SELL"
-            else:
-                signal = "HOLD"
-
-            confidence = _clamp01(abs(score) * 1.15 + 0.12)
-            if signal == "HOLD":
-                confidence = _clamp01(max(0.15, confidence * 0.65))
+            trend = "hold"
+            if signal == "BUY":
+                trend = "up"
+            elif signal == "SELL":
+                trend = "down"
+            ema_feat = "up" if (trend == "up" or (trend == "hold" and rsi >= 50)) else "down"
+            scenario = (
+                str(regime_pack_early.get("regime", scenario_pre))
+                if regime_pack_early
+                else str(scenario_pre)
+            )
 
         vol_proxy = 0.0
         if has_returns_core and fv is not None:
@@ -474,14 +566,20 @@ def compute_external_decision(payload: dict[str, Any]) -> dict[str, Any]:
             f"(base {base_conf:.3f})."
         )
 
+        confidence = final_score
+        cal_out = mia_calibrate_confidence(confidence, mode=exe_mode)
+        confidence = _clamp01(float(cal_out.get("calibrated", confidence)))
+        reasoning.append(
+            f"Confidence calibration ({cal_out.get('method', '?')}): "
+            f"{float(cal_out.get('raw', final_score)):.3f} → {confidence:.3f}."
+        )
+
         min_c = effective_min_confidence_to_buy(ext, exe_mode)
-        if min_c > 0.0 and signal in ("BUY", "SELL") and final_score < min_c:
+        if min_c > 0.0 and signal in ("BUY", "SELL") and confidence < min_c:
             signal = "HOLD"
             reasoning.append(
-                f"minConfidenceToBuy gate: combined {final_score:.3f} < {min_c:.3f} ({exe_mode}) → WAIT."
+                f"minConfidenceToBuy gate: calibrated {confidence:.3f} < {min_c:.3f} ({exe_mode}) → WAIT."
             )
-
-        confidence = final_score
 
         if ext.get("block_buys") and signal == "BUY":
             signal = "HOLD"
@@ -511,6 +609,7 @@ def compute_external_decision(payload: dict[str, Any]) -> dict[str, Any]:
             "_p_win": p_win,
             "_regime_uncertain": regime_uncertain,
         }
+        out.update(ma_tags)
         logger.info(
             "external_decision symbol=%s signal=%s confidence=%s",
             symbol,
@@ -531,6 +630,7 @@ def _finalize_external_dict(
     reasoning: list[str],
     iq: dict[str, Any],
     state: dict[str, Any] | None,
+    metadata: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """
     market_data → … → TP/SL decision: full adaptive TP/SL only for confident BUY/SELL;
@@ -558,6 +658,8 @@ def _finalize_external_dict(
         "sl": sl,
         "version": MIA_EXTERNAL_DECISION_API_VERSION,
     }
+    if metadata is not None:
+        merged["metadata"] = metadata
     return validate_external_decision(merged)
 
 
@@ -575,9 +677,12 @@ def safe_external_decision(payload: dict[str, Any]) -> dict[str, Any]:
         out = compute_external_decision(payload)
         p_win = 0.5
         regime_uncertain = False
+        ma_pos_f = 1.0
+        strategy_agent_meta = ""
         if not isinstance(out, dict):
             iq = merge_api_quality_fields(sym, effective_state)
             iq = apply_external_position_cap(iq, ext)
+            md = default_decision_metadata(config_used=config_used_for_api(ext))
             return _finalize_external_dict(
                 sym=sym,
                 signal="HOLD",
@@ -585,6 +690,7 @@ def safe_external_decision(payload: dict[str, Any]) -> dict[str, Any]:
                 reasoning=list(_FALLBACK["reasoning"]),
                 iq=iq,
                 state=effective_state,
+                metadata=md,
             )
         if isinstance(out, dict):
             try:
@@ -622,6 +728,13 @@ def safe_external_decision(payload: dict[str, Any]) -> dict[str, Any]:
                 final_score=conf,
                 regime_uncertain=regime_uncertain,
             )
+        if sig in ("BUY", "SELL") and ma_pos_f < 0.999:
+            iq = dict(iq)
+            try:
+                pos = float(iq.get("positionSize", 0.0) or 0.0)
+            except (TypeError, ValueError):
+                pos = 0.0
+            iq["positionSize"] = round(max(0.0, min(1.0, pos * ma_pos_f)), 6)
         iq = apply_external_position_cap(iq, ext)
         if float(ext.get("min_entry_quality") or 0) > 0 and sig in ("BUY", "SELL"):
             try:
@@ -637,6 +750,13 @@ def safe_external_decision(payload: dict[str, Any]) -> dict[str, Any]:
             iq = dict(iq)
             iq["positionSize"] = 0.0
 
+        pred_reg_md = _predicted_regime_from_payload(payload) if isinstance(payload, dict) else None
+        md = default_decision_metadata(
+            pwin=p_win,
+            regime=str(pred_reg_md or ""),
+            config_used=config_used_for_api(ext),
+            strategy_agent=strategy_agent_meta,
+        )
         return _finalize_external_dict(
             sym=sym,
             signal=sig,
@@ -644,6 +764,7 @@ def safe_external_decision(payload: dict[str, Any]) -> dict[str, Any]:
             reasoning=reasons,
             iq=iq,
             state=effective_state,
+            metadata=md,
         )
     except Exception as exc:
         logger.exception("safe_external_decision: %s", exc)
@@ -654,6 +775,7 @@ def safe_external_decision(payload: dict[str, Any]) -> dict[str, Any]:
         effective = apply_external_config_overlay(st, ext)
         iq = merge_api_quality_fields(sym_e, effective)
         iq = apply_external_position_cap(iq, ext)
+        md = default_decision_metadata(config_used=config_used_for_api(ext))
         return _finalize_external_dict(
             sym=sym_e,
             signal="HOLD",
@@ -661,4 +783,5 @@ def safe_external_decision(payload: dict[str, Any]) -> dict[str, Any]:
             reasoning=[format_safe_fallback_reason("error in decision engine")],
             iq=iq,
             state=effective,
+            metadata=md,
         )

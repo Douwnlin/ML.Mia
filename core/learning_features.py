@@ -364,3 +364,7 @@ def build_feature_vector_from_external_payload(
         d["volatility_proxy"] = _clamp01(abs(_num(fv_dict.get("volatility"), 0.0)) * 6.0)
         d["regime"] = predicted_regime
     return build_feature_vector(d)
+
+
+# Agent / UI naming (TypeScript interop)
+buildFeatureVector = build_feature_vector

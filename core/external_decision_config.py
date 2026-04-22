@@ -23,6 +23,10 @@ Recognized keys (camelCase or snake_case):
 - minConfidenceToBuyLive / min_confidence_to_buy_live — hard min for LIVE (0–1)
 - autoConfigEnabled / auto_config_enabled — when false, brain forces WAIT (no directional trades)
 - autoConfigAggressiveness / auto_config_aggressiveness — scales risk-aware position sizing (0.25–2.0, default 1)
+- multiAgentEnabled / multi_agent_enabled — run strategy agent stack (default true)
+- multiAgentMode / multi_agent_mode — best | top2 (default best)
+- multiAgentMinAgentConfidence / multi_agent_min_agent_confidence — drop agents below this raw conf (default 0.18)
+- multiAgentMinSelectionScore / multi_agent_min_selection_score — HOLD if best score below (default 0.28)
 """
 
 from __future__ import annotations
@@ -55,6 +59,26 @@ def _boolish(x: Any, default: bool = False) -> bool:
     if s in ("0", "false", "no", "off", ""):
         return False
     return default
+
+
+def config_used_for_api(ext: Mapping[str, Any] | None) -> dict[str, Any]:
+    """
+    Stable, JSON-serializable view of clamped request config for decision metadata (UI sync).
+    """
+    if not ext:
+        return {}
+    out: dict[str, Any] = {}
+    for k in sorted(ext.keys()):
+        v = ext[k]
+        if isinstance(v, bool):
+            out[str(k)] = v
+        elif isinstance(v, (int, float)) and math.isfinite(float(v)):
+            out[str(k)] = float(v) if isinstance(v, float) else int(v)
+        elif v is None:
+            out[str(k)] = None
+        else:
+            out[str(k)] = str(v)[:256]
+    return out
 
 
 def clamp_external_request_config(raw: Any) -> dict[str, Any]:
@@ -133,6 +157,15 @@ def clamp_external_request_config(raw: Any) -> dict[str, Any]:
     auto_agg = _finite(pick("autoConfigAggressiveness", "auto_config_aggressiveness"), 1.0)
     auto_agg = float(max(0.25, min(auto_agg, 2.0)))
 
+    multi_agent_enabled = _boolish(pick("multiAgentEnabled", "multi_agent_enabled"), True)
+    mam = str(pick("multiAgentMode", "multi_agent_mode") or "best").strip().lower()
+    if mam not in ("best", "top2"):
+        mam = "best"
+    ma_mac = _finite(pick("multiAgentMinAgentConfidence", "multi_agent_min_agent_confidence"), 0.18)
+    ma_mac = float(max(0.05, min(ma_mac, 0.55)))
+    ma_mss = _finite(pick("multiAgentMinSelectionScore", "multi_agent_min_selection_score"), 0.28)
+    ma_mss = float(max(0.12, min(ma_mss, 0.55)))
+
     return {
         "max_position_size": max_position_size,
         "position_size_multiplier": position_size_multiplier,
@@ -155,6 +188,10 @@ def clamp_external_request_config(raw: Any) -> dict[str, Any]:
         "confidence_threshold": confidence_threshold,
         "block_buys": block_buys,
         "block_sells": block_sells,
+        "multi_agent_enabled": multi_agent_enabled,
+        "multi_agent_mode": mam,
+        "multi_agent_min_agent_confidence": ma_mac,
+        "multi_agent_min_selection_score": ma_mss,
     }
 
 

@@ -24,9 +24,17 @@ def test_safe_external_decision_includes_quality_fields():
         "positionSize",
         "tp",
         "sl",
+        "metadata",
         "version",
     ):
         assert k in out
+    assert isinstance(out["metadata"], dict)
+    assert (
+        "pwin" in out["metadata"]
+        and "regime" in out["metadata"]
+        and "config_used" in out["metadata"]
+        and "strategy_agent" in out["metadata"]
+    )
     assert out["signal"] in ("BUY", "SELL", "WAIT")
     assert isinstance(out["entryQuality"], (int, float))
     assert 0.0 <= float(out["entryQuality"]) <= 1.0

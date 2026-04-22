@@ -7,6 +7,18 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 
+class BrainDecisionMetadata(BaseModel):
+    """Learning/UI sync: P(win) used or supplied, regime label, effective config snapshot."""
+
+    pwin: float = Field(ge=0.0, le=1.0, default=0.5)
+    regime: str = Field(default="", description="Agent/inferred regime; UNKNOWN when missing.")
+    config_used: dict[str, Any] = Field(default_factory=dict)
+    strategy_agent: str = Field(
+        default="",
+        description="Selected strategy agent when multi-agent stack ran (e.g. trend_agent).",
+    )
+
+
 class ExternalDecisionResponse(BaseModel):
     """Stable agent contract: WAIT = no trade / hold flat (never null fields)."""
 
@@ -22,7 +34,18 @@ class ExternalDecisionResponse(BaseModel):
     )
     sl: float = Field(ge=0.001, le=0.35, description="Stop-loss size as fraction of price")
     reasoning: list[str]
+    metadata: BrainDecisionMetadata
     version: str = Field(min_length=1, description="API contract version for agent compatibility checks")
+
+
+class BrainFeedbackResponse(BaseModel):
+    """POST /api/brain/feedback — always returns 200 with explicit ok flag."""
+
+    ok: bool
+    ingested_pwin: bool = False
+    ingested_rl: bool = False
+    feature_dim: int = 0
+    message: str = ""
 
 
 class ExternalDecisionRequest(BaseModel):

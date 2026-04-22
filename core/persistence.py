@@ -485,6 +485,30 @@ def init_db():
     )
     """)
 
+    c.execute("""
+    CREATE TABLE IF NOT EXISTS confidence_calibration_bucket (
+        mode TEXT NOT NULL,
+        bucket_idx INTEGER NOT NULL,
+        n INTEGER NOT NULL DEFAULT 0,
+        wins INTEGER NOT NULL DEFAULT 0,
+        sum_raw REAL NOT NULL DEFAULT 0.0,
+        PRIMARY KEY (mode, bucket_idx)
+    )
+    """)
+
+    c.execute("""
+    CREATE TABLE IF NOT EXISTS strategy_agent_stats (
+        mode TEXT NOT NULL,
+        agent_id TEXT NOT NULL,
+        trades INTEGER NOT NULL DEFAULT 0,
+        wins INTEGER NOT NULL DEFAULT 0,
+        pnl_sum REAL NOT NULL DEFAULT 0.0,
+        max_dd_proxy REAL NOT NULL DEFAULT 0.0,
+        last_updated TEXT,
+        PRIMARY KEY (mode, agent_id)
+    )
+    """)
+
     conn.commit()
     conn.close()
 

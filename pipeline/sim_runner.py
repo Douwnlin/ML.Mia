@@ -2139,6 +2139,7 @@ def run_sim_loop(poll_seconds=20):
                     "features_json": json.dumps(
                         {
                             **_feat_base,
+                            "predicted_confidence": float(pos.get("confidence", 0.0) or 0.0),
                             **(
                                 {
                                     "entry_quality_score": float(pos.get("entry_quality_score", 0.0) or 0.0),

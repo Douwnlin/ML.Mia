@@ -24,6 +24,7 @@ def test_validate_maps_hold_to_wait():
         }
     )
     assert d["signal"] == "WAIT"
+    assert "metadata" in d and "pwin" in d["metadata"]
 
 
 def test_validate_fills_missing_and_clamps_grade():
@@ -34,6 +35,7 @@ def test_validate_fills_missing_and_clamps_grade():
     assert d["entryQuality"] == 0.0
     assert len(d["reasoning"]) >= 1
     assert d["version"] == MIA_EXTERNAL_DECISION_API_VERSION
+    assert "metadata" in d
 
 
 def test_format_safe_fallback_reason_idempotent():

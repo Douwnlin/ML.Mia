@@ -1169,11 +1169,37 @@ export interface components {
             sl: number;
             /** Reasoning */
             reasoning: string[];
+            /** Brain ↔ UI sync metadata */
+            metadata: components["schemas"]["BrainDecisionMetadata"];
             /**
              * Version
              * @description API contract version for agent compatibility checks
              */
             version: string;
+        };
+        /** BrainDecisionMetadata */
+        BrainDecisionMetadata: {
+            /** Pwin */
+            pwin?: number;
+            /** Regime */
+            regime?: string;
+            /** Config Used */
+            config_used?: {
+                [key: string]: unknown;
+            };
+        };
+        /** BrainFeedbackResponse */
+        BrainFeedbackResponse: {
+            /** Ok */
+            ok: boolean;
+            /** Ingested Pwin */
+            ingested_pwin?: boolean;
+            /** Ingested Rl */
+            ingested_rl?: boolean;
+            /** Feature Dim */
+            feature_dim?: number;
+            /** Message */
+            message?: string;
         };
         /** HTTPValidationError */
         HTTPValidationError: {

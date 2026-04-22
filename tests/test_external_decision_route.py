@@ -16,6 +16,7 @@ _CONTRACT_KEYS = (
     "tp",
     "sl",
     "reasoning",
+    "metadata",
     "version",
 )
 
@@ -36,3 +37,5 @@ def test_external_decision_minimal_body_all_keys_non_null(external_client: TestC
         assert data[key] is not None, f"null value for key: {key}"
     assert isinstance(data["reasoning"], list)
     assert all(item is not None for item in data["reasoning"])
+    assert isinstance(data["metadata"], dict)
+    assert "pwin" in data["metadata"]

@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 from core.confidence_calibrator import (
     calibrate,
-    clear_memory as cal_clear,
+    clear_calibration_storage,
     observe,
     should_reject_for_calibration_error,
 )
@@ -54,7 +54,7 @@ def test_classify_regime_from_features_high_vol():
 
 
 def test_confidence_calibrator_buckets():
-    cal_clear()
+    clear_calibration_storage()
     for _ in range(12):
         observe(0.85, True)
     for _ in range(12):
@@ -65,7 +65,7 @@ def test_confidence_calibrator_buckets():
 
 
 def test_calibration_error_rejects_overconfident_bucket():
-    cal_clear()
+    clear_calibration_storage()
     # Bucket ~0.85: model claims high confidence but almost always loses
     for _ in range(20):
         observe(0.85, False)
@@ -75,7 +75,7 @@ def test_calibration_error_rejects_overconfident_bucket():
 
 
 def test_calibration_error_skips_when_bucket_cold():
-    cal_clear()
+    clear_calibration_storage()
     observe(0.5, True)
     reject, info = should_reject_for_calibration_error(0.5, max_error=0.1, min_samples=12)
     assert reject is False

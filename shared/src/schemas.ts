@@ -6,6 +6,12 @@ import type { ExternalDecisionResponse, PortfolioResponse, SimTradeResponse } fr
  * Runtime parsers for fetch() — failures surface as ZodError (fail fast in dev / tests).
  * Field shapes must match `components.schemas.*` in shared/openapi.json.
  */
+export const brainDecisionMetadataSchema = z.object({
+  pwin: z.number(),
+  regime: z.string(),
+  config_used: z.record(z.string(), z.unknown()),
+});
+
 export const externalDecisionResponseSchema: z.ZodType<ExternalDecisionResponse> = z.object({
   signal: z.enum(["BUY", "SELL", "WAIT"]),
   confidence: z.number(),
@@ -15,6 +21,7 @@ export const externalDecisionResponseSchema: z.ZodType<ExternalDecisionResponse>
   tp: z.number(),
   sl: z.number(),
   reasoning: z.array(z.string()),
+  metadata: brainDecisionMetadataSchema,
   version: z.string().min(1),
 }) as z.ZodType<ExternalDecisionResponse>;
 
