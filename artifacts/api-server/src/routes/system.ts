@@ -439,8 +439,8 @@ async function checkSelfLearning(mode: "live" | "paper"): Promise<HealthComponen
   try {
     const memory = await getMemoryByMode(mode);
     const total = memory.length;
-    const withSamples = memory.filter(m => (m.totalTrades ?? 0) > 0).length;
-    const totalTrades = memory.reduce((s, m) => s + (m.totalTrades ?? 0), 0);
+    const withSamples = memory.filter(m => (m.sampleCount ?? 0) > 0).length;
+    const totalTrades = memory.reduce((s, m) => s + (m.sampleCount ?? 0), 0);
     return {
       name: `Self-Learning Memory (${mode})`,
       status: total === 0 ? "unknown" : withSamples > 0 ? "online" : "degraded",
