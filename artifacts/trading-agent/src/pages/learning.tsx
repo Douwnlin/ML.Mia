@@ -202,9 +202,9 @@ export default function Learning() {
           ) : changesData.changes.length === 0 ? (
             <div className="text-sm text-muted-foreground py-6 text-center">No automatic changes yet — they'll appear here as MIA re-tunes parameters from new trade outcomes.</div>
           ) : (
-            <div className="overflow-x-auto">
+            <div className="overflow-auto max-h-[420px] rounded-md border border-border/50">
               <Table>
-                <TableHeader>
+                <TableHeader className="sticky top-0 bg-card z-10">
                   <TableRow>
                     <TableHead>When</TableHead>
                     <TableHead>Scope</TableHead>
