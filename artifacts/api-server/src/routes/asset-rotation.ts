@@ -1,5 +1,5 @@
 import { Router, type IRouter } from "express";
-import { maybeRefresh, getSnapshot, refreshSnapshot, type Mode } from "../lib/asset-rotation.js";
+import { maybeRefresh, getSnapshot, refreshSnapshot, clearDisabled, type Mode } from "../lib/asset-rotation.js";
 import { getSelectedSymbolsFor } from "./market.js";
 
 const router: IRouter = Router();
@@ -21,6 +21,18 @@ router.post("/refresh", async (req, res) => {
   const universe = await getSelectedSymbolsFor(mode);
   const snap = await refreshSnapshot(mode, universe);
   res.json({ snapshot: snap });
+});
+
+// POST /api/asset-rotation/reset-disabled?mode=paper
+// Manually clears all cooldown-disabled symbols. Symbols that STILL trip the
+// loss-streak / drawdown rules will be re-disabled on the very next refresh
+// (this is by design — it's a reset, not a rule change).
+router.post("/reset-disabled", async (req, res) => {
+  const mode = parseMode(req.body?.mode ?? req.query.mode);
+  const { cleared } = await clearDisabled(mode);
+  const universe = await getSelectedSymbolsFor(mode);
+  const snap = await refreshSnapshot(mode, universe);
+  res.json({ cleared, snapshot: snap });
 });
 
 export default router;

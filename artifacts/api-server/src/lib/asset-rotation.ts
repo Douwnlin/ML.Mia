@@ -347,6 +347,32 @@ export async function rotationAllowsEntry(mode: Mode, symbol: string): Promise<b
   return entry.activeSet.has(symbol);
 }
 
+/**
+ * Manually clear all cooldown-disabled symbols for a mode (operator override).
+ * Logs the bulk-clear in param history for audit. Returns the count cleared.
+ */
+export async function clearDisabled(mode: Mode): Promise<{ cleared: string[] }> {
+  const entry = cache[mode];
+  const cleared = entry ? Array.from(entry.disabled.keys()) : [];
+  if (entry) entry.disabled.clear();
+  // Force a fresh snapshot so the UI / BUY-gate sees the cleared state
+  // immediately (next refresh will re-evaluate from raw stats — symbols that
+  // STILL trip the loss-streak / drawdown rules will get re-disabled, which is
+  // correct: this is a manual reset, not a rule change).
+  if (cleared.length > 0) {
+    void recordParamChange({
+      scope: "asset-rotation",
+      paramKey: `disabled-clear:${mode}`,
+      oldValue: { disabled: cleared },
+      newValue: { disabled: [] },
+      reason: `Operator manual reset: cleared ${cleared.length} cooldown(s)`,
+      metadata: { mode, cleared },
+    });
+    logger.info({ mode, cleared }, "asset-rotation cooldowns manually cleared");
+  }
+  return { cleared };
+}
+
 export function getSnapshot(mode: Mode): RotationSnapshot | null {
   return cache[mode]?.snapshot ?? null;
 }

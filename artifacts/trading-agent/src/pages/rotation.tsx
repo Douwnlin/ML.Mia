@@ -9,7 +9,7 @@ import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Shuffle, RefreshCw, CheckCircle2, XCircle, Sparkles } from "lucide-react";
+import { Shuffle, RefreshCw, CheckCircle2, XCircle, Sparkles, RotateCcw } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 
 const API_BASE = `${import.meta.env.BASE_URL}api`;
@@ -112,6 +112,24 @@ export default function Rotation() {
     },
   });
 
+  const resetMut = useMutation({
+    mutationFn: () => fetchJson<{ cleared: string[] }>(`/asset-rotation/reset-disabled`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mode }),
+    }),
+    onSuccess: (data) => {
+      const n = data?.cleared?.length ?? 0;
+      toast({
+        title: n > 0 ? `Cleared ${n} cooldown${n === 1 ? "" : "s"}` : "Nothing to clear",
+        description: n > 0
+          ? `Re-enabled: ${data.cleared.join(", ")}. Symbols still tripping the rules will re-disable on next sweep.`
+          : `No symbols were on cooldown in ${mode} mode.`,
+      });
+      queryClient.invalidateQueries({ queryKey: ["rotation-snapshot", mode] });
+    },
+  });
+
   const saveMut = useMutation({
     mutationFn: (body: Partial<RotationConfig>) => fetchJson(`/trading/config`, {
       method: "PUT",
@@ -152,6 +170,22 @@ export default function Rotation() {
           <Button size="sm" variant="outline" onClick={() => refreshMut.mutate()} disabled={refreshMut.isPending}>
             <RefreshCw className="w-4 h-4 mr-2" />
             Refresh now
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              const n = snapshot?.disabled?.length ?? 0;
+              if (n === 0) { resetMut.mutate(); return; }
+              if (confirm(`Re-enable all ${n} symbol(s) currently on cooldown in ${mode} mode?\n\nNote: Any that still trip the loss-streak / drawdown rules will be re-disabled on the next sweep.`)) {
+                resetMut.mutate();
+              }
+            }}
+            disabled={resetMut.isPending}
+            data-testid="button-reset-cooldowns"
+          >
+            <RotateCcw className="w-4 h-4 mr-2" />
+            Reset cooldowns
           </Button>
         </div>
       </div>
