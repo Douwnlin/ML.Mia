@@ -245,6 +245,9 @@ router.post("/run", async (req, res) => {
     reasoning = ["[SELL suppressed — agent only exits via stop-loss]", ...reasoning];
     signal = "HOLD";
   }
+  // Re-widen `signal` so SELL handling below (kept for completeness in case
+  // suppression is ever lifted) still typechecks.
+  signal = signal as "BUY" | "SELL" | "HOLD";
 
   const { getSelectedSymbolsFor } = await import("./market.js");
   const selectedAll = await getSelectedSymbolsFor("paper");
@@ -391,7 +394,7 @@ router.post("/run", async (req, res) => {
     confidence,
     pnl,
     strategy,
-    reasoning: ["[PAPER] " + reasoning.join(" | ")],
+    reasoning: "[PAPER] " + reasoning.join(" | "),
     mode: "paper",
   }).returning();
 
@@ -600,6 +603,9 @@ router.post("/run-all", async (req, res) => {
       reasoning = ["[SELL suppressed — agent only exits via stop-loss]", ...reasoning];
       signal = "HOLD";
     }
+    // Re-widen `signal` so SELL handling below (kept for completeness in case
+    // suppression is ever lifted) still typechecks.
+    signal = signal as "BUY" | "SELL" | "HOLD";
 
     const baseBudget = await computeTradeBudget("paper", config);
     // Even-split divisor uses *eligible* (rotation-allowed) count so cooldowns

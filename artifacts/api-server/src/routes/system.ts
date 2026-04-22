@@ -178,7 +178,7 @@ async function checkSignalApi(): Promise<HealthComponent> {
   try {
     const indicators = getLatestIndicators("AAPL");
     const price = getCurrentPrice("AAPL");
-    const result = generateTradingSignal("AAPL", price, indicators, "momentum");
+    const result = generateTradingSignal("AAPL", "momentum", indicators, price);
     const valid = ["BUY", "SELL", "HOLD"].includes(result.signal) && typeof result.confidence === "number";
     return {
       name: "ML Signal API",
@@ -254,7 +254,7 @@ async function checkAgentExecutorApi(config: { enabled: boolean } | null): Promi
   try {
     const indicators = getLatestIndicators("AAPL");
     const price = getCurrentPrice("AAPL");
-    const result = generateTradingSignal("AAPL", price, indicators, "momentum");
+    const result = generateTradingSignal("AAPL", "momentum", indicators, price);
     const ready = ["BUY", "SELL", "HOLD"].includes(result.signal);
     const enabled = config?.enabled ?? false;
     const status: ComponentStatus = !ready ? "offline" : enabled ? "online" : "degraded";
@@ -344,7 +344,7 @@ async function checkPwinModel(mode: "live" | "paper"): Promise<HealthComponent> 
   const start = Date.now();
   try {
     const summary = await getPwinModelSummary(mode);
-    if (!summary) {
+    if (!summary || !summary.trainedAt) {
       return {
         name: `p(win) Model (${mode})`,
         status: "unknown",
@@ -377,7 +377,7 @@ async function checkRegimePredictor(mode: "live" | "paper"): Promise<HealthCompo
   const start = Date.now();
   try {
     const pred = await predictNextRegime(mode, "unknown");
-    const top = pred?.regime ?? "unknown";
+    const top = pred?.predicted ?? "unknown";
     const prob = pred?.prob ?? 0;
     const hasData = pred && pred.distribution && Object.keys(pred.distribution).length > 0;
     return {
@@ -415,7 +415,7 @@ async function checkAssetRotation(mode: "live" | "paper"): Promise<HealthCompone
     }
     const ageMs = Date.now() - new Date(snap.generatedAt).getTime();
     const stale = ageMs > 30 * 60 * 1000;
-    const enabled = (snap.assets ?? []).filter((a: any) => a.enabled !== false).length;
+    const enabled = snap.active.length;
     return {
       name: `Asset Rotation (${mode})`,
       status: !snap.enabled ? "degraded" : stale ? "degraded" : "online",

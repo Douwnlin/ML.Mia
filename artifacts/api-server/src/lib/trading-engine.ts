@@ -220,7 +220,7 @@ export function getLatestIndicators(symbol: string): TechnicalIndicators {
     rsi: last.rsi ?? null,
     macd: last.macd ?? null,
     macdSignal: last.macdSignal ?? null,
-    macdHistogram: (last.macd !== null && last.macdSignal !== null) ? last.macd - last.macdSignal : null,
+    macdHistogram: (last.macd != null && last.macdSignal != null) ? last.macd - last.macdSignal : null,
     sma20: last.sma20 ?? null,
     sma50: last.sma50 ?? null,
     ema12: last.ema12 ?? null,

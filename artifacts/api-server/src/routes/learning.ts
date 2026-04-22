@@ -52,7 +52,7 @@ router.post("/pwin-model/threshold", async (req, res) => {
     return res.status(400).json({ error: "value must be 0..1" });
   }
   await setMinPwinThreshold(mode, value, "manual");
-  res.json({ ok: true, mode, value });
+  return res.json({ ok: true, mode, value });
 });
 
 // GET /api/learning/regime-prediction?mode=paper&current=volatile
@@ -121,7 +121,7 @@ router.post("/reset", async (req, res) => {
   }
   await db.delete(strategyMemoryTable);
   await db.delete(tradeLessonsTable);
-  res.json({ ok: true, scope: "all" });
+  return res.json({ ok: true, scope: "all" });
 });
 
 // Master learning status (kill switch + aggressiveness).
@@ -161,7 +161,7 @@ router.get("/threshold", async (req, res) => {
     const analysis = await recomputeConfidenceThreshold(mode, { dryRun: true });
     return res.json({ ...analysis, current });
   }
-  res.json({ mode, current });
+  return res.json({ mode, current });
 });
 
 router.post("/threshold/recompute", async (req, res) => {
@@ -189,7 +189,7 @@ router.post("/overrides", async (req, res) => {
   if (typeof pinnedUntilMs === "number") absExpiry = pinnedUntilMs;
   else if (typeof pinForMs === "number" && pinForMs > 0) absExpiry = Date.now() + pinForMs;
   const r = await setOverride({ scope, paramKey, pinnedValue, pinnedUntilMs: absExpiry, reason: typeof reason === "string" ? reason : "manual override" });
-  res.json({ ok: true, override: { id: r.id, scope: r.scope, paramKey: r.paramKey, pinnedValue: r.pinnedValue, pinnedUntil: r.pinnedUntil?.toISOString() ?? null } });
+  return res.json({ ok: true, override: { id: r.id, scope: r.scope, paramKey: r.paramKey, pinnedValue: r.pinnedValue, pinnedUntil: r.pinnedUntil?.toISOString() ?? null } });
 });
 
 router.delete("/overrides", async (req, res) => {
@@ -197,7 +197,7 @@ router.delete("/overrides", async (req, res) => {
   const paramKey = String(req.query.paramKey ?? "");
   if (!scope || !paramKey) return res.status(400).json({ error: "scope+paramKey required" });
   const ok = await clearOverride(scope, paramKey);
-  res.json({ ok });
+  return res.json({ ok });
 });
 
 router.post("/changes/:id/revert", async (req, res) => {
@@ -207,7 +207,7 @@ router.post("/changes/:id/revert", async (req, res) => {
   const result = await revertParamChange(id, reason);
   if (!result.ok) return res.status(404).json({ error: "change not found" });
   invalidateExitOptimizerCache(); // force optimizer to re-read on next call
-  res.json({ ok: true });
+  return res.json({ ok: true });
 });
 
 // Per-bucket learned TP/SL with sample stats.
