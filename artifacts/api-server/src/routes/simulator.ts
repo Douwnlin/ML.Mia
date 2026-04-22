@@ -15,6 +15,7 @@ import { callExternalModel, applyMiaGrade, type ModelMeta } from "../lib/externa
 import { adaptiveTpSlForGrade } from "../lib/adaptive-tp-sl.js";
 import { getOptimalTpSl } from "../lib/exit-optimizer.js";
 import { recordTradeOutcome } from "../lib/exit-outcomes.js";
+import { rotationAllowsEntry, maybeRefresh as refreshRotation } from "../lib/asset-rotation.js";
 import { calcSharpeRatio } from "../lib/sharpe.js";
 import { getUsdToGbpRate, gbpToUsd, gbpToUsdSync, warmFxCache } from "../lib/fx.js";
 
@@ -285,6 +286,14 @@ router.post("/run", async (req, res) => {
       reasoning = [`No open ${symbol} position to sell — skipping`, ...reasoning];
     }
   } else if (signal === "BUY") {
+    await refreshRotation("paper", selectedAll);
+    const allowed = await rotationAllowsEntry("paper", symbol);
+    if (!allowed) {
+      effectiveSignal = "HOLD";
+      reasoning = [`[Asset rotation: ${symbol} not in active rotation set — entry blocked]`, ...reasoning];
+    }
+  }
+  if (effectiveSignal === "BUY") {
     const cash = await getAvailablePaperCash();
     const headroomUsd = await getSymbolBuyHeadroomUsd("paper", symbol, numSymbols);
     if (cash <= 0.01) {
@@ -392,6 +401,8 @@ router.post("/run-all", async (req, res) => {
   const symbols = pool.slice(0, cap);
   const takeProfitPct = config?.takeProfitPercent ?? null;
   const stopLossPct = config?.stopLossPercent ?? null;
+  // Refresh rotation snapshot once for the whole sweep so multi-symbol BUY gating uses fresh data.
+  await refreshRotation("paper", selected);
 
   const trades = [];
 
@@ -577,6 +588,13 @@ router.post("/run-all", async (req, res) => {
         reasoning = [`No open ${symbol} position to sell — skipping`, ...reasoning];
       }
     } else if (signal === "BUY") {
+      const allowed = await rotationAllowsEntry("paper", symbol);
+      if (!allowed) {
+        effectiveSignal = "HOLD";
+        reasoning = [`[Asset rotation: ${symbol} not in active rotation set — entry blocked]`, ...reasoning];
+      }
+    }
+    if (effectiveSignal === "BUY") {
       const HOLD_LOCK_MS = 5 * 60 * 1000;
       const existing = await db.select().from(positionsTable)
         .where(and(eq(positionsTable.symbol, symbol), eq(positionsTable.mode, "paper")));

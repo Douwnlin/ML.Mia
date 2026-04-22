@@ -1,0 +1,248 @@
+import { db, tradesTable, agentConfigTable } from "@workspace/db";
+import { eq, and, desc, sql } from "drizzle-orm";
+import { logger } from "./logger.js";
+
+export type Mode = "live" | "paper";
+
+export interface AssetStat {
+  symbol: string;
+  trades: number;
+  wins: number;
+  winRate: number;
+  meanPnl: number;
+  sumPnl: number;
+  lossStreak: number;
+  drawdownPct: number;
+  rawScore: number;
+  score: number;
+  active: boolean;
+  exploration: boolean;
+}
+
+export interface RotationSnapshot {
+  mode: Mode;
+  enabled: boolean;
+  generatedAt: number;
+  active: string[];
+  exploration: string | null;
+  disabled: { symbol: string; until: number; reason: string }[];
+  stats: AssetStat[];
+  config: {
+    maxActive: number;
+    coreSlots: number;
+    intervalSec: number;
+    cooldownSec: number;
+    lossStreakThreshold: number;
+    drawdownPctThreshold: number;
+    stickyBonus: number;
+    lookbackTrades: number;
+  };
+}
+
+interface CacheEntry {
+  snapshot: RotationSnapshot;
+  refreshedAt: number;
+  disabled: Map<string, { until: number; reason: string }>;
+  activeSet: Set<string>;
+}
+
+const cache: Record<Mode, CacheEntry | null> = { live: null, paper: null };
+
+function clamp(n: number, lo: number, hi: number): number {
+  return Math.min(hi, Math.max(lo, n));
+}
+
+async function loadConfig() {
+  const rows = await db.select().from(agentConfigTable).limit(1);
+  return rows[0];
+}
+
+async function fetchSymbolStats(
+  mode: Mode,
+  symbol: string,
+  lookback: number,
+): Promise<{ wins: number; trades: number; sumPnl: number; pnls: number[] }> {
+  const rows = await db
+    .select({ pnl: tradesTable.pnl })
+    .from(tradesTable)
+    .where(and(eq(tradesTable.symbol, symbol), eq(tradesTable.mode, mode), eq(tradesTable.action, "SELL")))
+    .orderBy(desc(tradesTable.timestamp))
+    .limit(lookback);
+  const pnls = rows.map((r) => r.pnl ?? 0);
+  let wins = 0;
+  let sum = 0;
+  for (const p of pnls) {
+    if (p > 0) wins++;
+    sum += p;
+  }
+  return { wins, trades: pnls.length, sumPnl: sum, pnls };
+}
+
+function computeLossStreak(pnls: number[]): number {
+  // pnls ordered newest-first
+  let streak = 0;
+  for (const p of pnls) {
+    if (p < 0) streak++;
+    else break;
+  }
+  return streak;
+}
+
+function computeDrawdownPct(pnls: number[]): number {
+  // peak-to-trough on cumulative pnl walked from oldest → newest, then expressed as
+  // a percent of peak (with peak floor=1 to avoid div/0).
+  if (pnls.length === 0) return 0;
+  const ordered = [...pnls].reverse();
+  let cum = 0;
+  let peak = 0;
+  let maxDd = 0;
+  for (const p of ordered) {
+    cum += p;
+    if (cum > peak) peak = cum;
+    const dd = peak - cum;
+    if (dd > maxDd) maxDd = dd;
+  }
+  const denom = Math.max(1, Math.abs(peak));
+  return (maxDd / denom) * 100;
+}
+
+export async function refreshSnapshot(mode: Mode, universe: string[]): Promise<RotationSnapshot> {
+  const config = await loadConfig();
+  const enabled = !!config?.assetRotationEnabled;
+  const maxActive = clamp(config?.assetRotationMaxActive ?? 4, 1, 10);
+  const coreSlots = clamp(config?.assetRotationCoreSlots ?? 3, 1, maxActive);
+  const intervalSec = Math.max(60, config?.assetRotationIntervalSec ?? 900);
+  const cooldownSec = Math.max(60, config?.assetRotationDisableCooldownSec ?? 1800);
+  const lossStreakThreshold = Math.max(1, config?.assetRotationLossStreak ?? 3);
+  const drawdownPctThreshold = Math.max(1, config?.assetRotationDrawdownPct ?? 8);
+  const stickyBonus = config?.assetRotationStickyBonus ?? 0.1;
+  const lookback = Math.max(5, config?.assetRotationLookbackTrades ?? 50);
+
+  const now = Date.now();
+  const prev = cache[mode];
+  const previousActive = prev?.activeSet ?? new Set<string>();
+  const disabled = new Map(prev?.disabled ?? []);
+
+  // Expire cooldowns
+  for (const [sym, entry] of disabled) {
+    if (entry.until <= now) disabled.delete(sym);
+  }
+
+  const symbols = Array.from(new Set(universe.filter(Boolean)));
+
+  // Build raw stats per symbol
+  const stats: AssetStat[] = [];
+  for (const symbol of symbols) {
+    const { wins, trades, sumPnl, pnls } = await fetchSymbolStats(mode, symbol, lookback);
+    const winRate = trades > 0 ? wins / trades : 0;
+    const meanPnl = trades > 0 ? sumPnl / trades : 0;
+    const lossStreak = computeLossStreak(pnls);
+    const drawdownPct = computeDrawdownPct(pnls);
+
+    // Apply auto-disable rules
+    if (lossStreak >= lossStreakThreshold && !disabled.has(symbol)) {
+      disabled.set(symbol, {
+        until: now + cooldownSec * 1000,
+        reason: `Loss streak ${lossStreak} ≥ ${lossStreakThreshold}`,
+      });
+    }
+    if (drawdownPct >= drawdownPctThreshold && !disabled.has(symbol)) {
+      disabled.set(symbol, {
+        until: now + cooldownSec * 2 * 1000,
+        reason: `Drawdown ${drawdownPct.toFixed(1)}% ≥ ${drawdownPctThreshold}%`,
+      });
+    }
+
+    // Raw score: performance - drawdown penalty - loss streak penalty + sticky
+    const perf = winRate * 0.6 + Math.tanh(meanPnl / 5) * 0.4;
+    const ddPenalty = Math.min(1, drawdownPct / 20) * 0.5;
+    const lossPenalty = Math.min(1, lossStreak / 5) * 0.4;
+    const sticky = previousActive.has(symbol) ? stickyBonus : 0;
+    const rawScore = perf - ddPenalty - lossPenalty + sticky;
+
+    stats.push({
+      symbol, trades, wins, winRate, meanPnl, sumPnl,
+      lossStreak, drawdownPct,
+      rawScore, score: 0, active: false, exploration: false,
+    });
+  }
+
+  // Min-max normalize to [0,1]
+  const minScore = stats.length ? Math.min(...stats.map((s) => s.rawScore)) : 0;
+  const maxScore = stats.length ? Math.max(...stats.map((s) => s.rawScore)) : 1;
+  const range = maxScore - minScore;
+  for (const s of stats) {
+    s.score = range > 1e-9 ? (s.rawScore - minScore) / range : 0.5;
+  }
+
+  // Selection: top (coreSlots) eligible by score, plus 1 exploration from rest
+  const eligible = stats.filter((s) => !disabled.has(s.symbol));
+  const sorted = [...eligible].sort((a, b) => b.score - a.score);
+  const coreCount = Math.max(1, Math.min(coreSlots, maxActive - 1));
+  const core = sorted.slice(0, coreCount);
+  const rest = sorted.slice(coreCount);
+
+  // Exploration: prefer fewer trades among non-core eligible (favours new/inactive)
+  const explorationCandidates = [...rest].sort((a, b) => a.trades - b.trades);
+  const exploration = explorationCandidates[0] ?? null;
+
+  for (const s of core) s.active = true;
+  if (exploration) {
+    exploration.active = true;
+    exploration.exploration = true;
+  }
+
+  // Fallback: if nothing active (everything disabled), pick top 1 by raw score
+  let activeSyms = stats.filter((s) => s.active).map((s) => s.symbol);
+  if (activeSyms.length === 0 && stats.length > 0) {
+    const fallback = [...stats].sort((a, b) => b.rawScore - a.rawScore)[0];
+    fallback.active = true;
+    activeSyms = [fallback.symbol];
+  }
+
+  const snapshot: RotationSnapshot = {
+    mode, enabled, generatedAt: now,
+    active: activeSyms,
+    exploration: exploration?.symbol ?? null,
+    disabled: Array.from(disabled.entries()).map(([symbol, e]) => ({
+      symbol, until: e.until, reason: e.reason,
+    })),
+    stats,
+    config: {
+      maxActive, coreSlots, intervalSec, cooldownSec,
+      lossStreakThreshold, drawdownPctThreshold, stickyBonus, lookbackTrades: lookback,
+    },
+  };
+
+  cache[mode] = {
+    snapshot, refreshedAt: now,
+    disabled,
+    activeSet: new Set(activeSyms),
+  };
+  logger.info({ mode, active: activeSyms, exploration: snapshot.exploration }, "asset-rotation snapshot refreshed");
+  return snapshot;
+}
+
+export async function maybeRefresh(mode: Mode, universe: string[]): Promise<RotationSnapshot | null> {
+  const config = await loadConfig();
+  if (!config?.assetRotationEnabled) {
+    cache[mode] = null;
+    return null;
+  }
+  const intervalMs = Math.max(60, config.assetRotationIntervalSec ?? 900) * 1000;
+  const prev = cache[mode];
+  if (prev && Date.now() - prev.refreshedAt < intervalMs) return prev.snapshot;
+  return refreshSnapshot(mode, universe);
+}
+
+export async function rotationAllowsEntry(mode: Mode, symbol: string): Promise<boolean> {
+  const config = await loadConfig();
+  if (!config?.assetRotationEnabled) return true;
+  const entry = cache[mode];
+  if (!entry) return true; // not yet refreshed → permissive
+  return entry.activeSet.has(symbol);
+}
+
+export function getSnapshot(mode: Mode): RotationSnapshot | null {
+  return cache[mode]?.snapshot ?? null;
+}

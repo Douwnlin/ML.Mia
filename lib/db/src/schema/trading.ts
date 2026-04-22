@@ -23,6 +23,16 @@ export const agentConfigTable = pgTable("agent_config", {
   tradeSizePercent: real("trade_size_percent"),
   paperCashAdjustment: real("paper_cash_adjustment").notNull().default(0),
   adaptiveTpSl: boolean("adaptive_tp_sl").notNull().default(false),
+  // Dynamic asset rotation
+  assetRotationEnabled: boolean("asset_rotation_enabled").notNull().default(false),
+  assetRotationMaxActive: integer("asset_rotation_max_active").notNull().default(4),
+  assetRotationCoreSlots: integer("asset_rotation_core_slots").notNull().default(3),
+  assetRotationIntervalSec: integer("asset_rotation_interval_sec").notNull().default(900),
+  assetRotationDisableCooldownSec: integer("asset_rotation_disable_cooldown_sec").notNull().default(1800),
+  assetRotationLossStreak: integer("asset_rotation_loss_streak").notNull().default(3),
+  assetRotationDrawdownPct: real("asset_rotation_drawdown_pct").notNull().default(8),
+  assetRotationStickyBonus: real("asset_rotation_sticky_bonus").notNull().default(0.1),
+  assetRotationLookbackTrades: integer("asset_rotation_lookback_trades").notNull().default(50),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
 

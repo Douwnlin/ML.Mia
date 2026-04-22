@@ -8,6 +8,7 @@ import simulatorRouter from "./simulator";
 import fundsRouter from "./funds";
 import learningRouter from "./learning";
 import shutdownRouter from "./shutdown";
+import assetRotationRouter from "./asset-rotation";
 
 const router: IRouter = Router();
 
@@ -20,5 +21,6 @@ router.use("/simulator", simulatorRouter);
 router.use("/funds", fundsRouter);
 router.use("/learning", learningRouter);
 router.use("/shutdown", shutdownRouter);
+router.use("/asset-rotation", assetRotationRouter);
 
 export default router;

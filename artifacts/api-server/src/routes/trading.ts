@@ -15,6 +15,7 @@ import { startGracefulShutdown, getShutdownState } from "../lib/graceful-shutdow
 import { adaptiveTpSlForGrade } from "../lib/adaptive-tp-sl.js";
 import { getOptimalTpSl } from "../lib/exit-optimizer.js";
 import { recordTradeOutcome } from "../lib/exit-outcomes.js";
+import { rotationAllowsEntry, maybeRefresh as refreshRotation } from "../lib/asset-rotation.js";
 import {
   callExternalModel,
   applyMiaGrade,
@@ -221,6 +222,14 @@ router.post("/run", async (req, res) => {
       reasoning = [`No open ${symbol} position to sell — skipping`, ...reasoning];
     }
   } else if (signal === "BUY") {
+    await refreshRotation("live", selectedAll);
+    const allowed = await rotationAllowsEntry("live", symbol);
+    if (!allowed) {
+      effectiveSignal = "HOLD";
+      reasoning = [`[Asset rotation: ${symbol} not in active rotation set — entry blocked]`, ...reasoning];
+    }
+  }
+  if (effectiveSignal === "BUY") {
     const HOLD_LOCK_MS = 5 * 60 * 1000;
     const existing = await db.select().from(positionsTable)
       .where(and(eq(positionsTable.symbol, symbol), eq(positionsTable.mode, "live")));
@@ -329,6 +338,8 @@ router.post("/run-all", async (req, res) => {
   const symbols = pool.slice(0, cap);
   const takeProfitPct = config?.takeProfitPercent ?? null;
   const stopLossPct = config?.stopLossPercent ?? null;
+  // Refresh rotation snapshot once for the whole sweep so multi-symbol BUY gating uses fresh data.
+  await refreshRotation("live", selected);
 
   const trades = [];
 
@@ -507,6 +518,13 @@ router.post("/run-all", async (req, res) => {
         reasoning = [`No open ${symbol} position to sell — skipping`, ...reasoning];
       }
     } else if (signal === "BUY") {
+      const allowed = await rotationAllowsEntry("live", symbol);
+      if (!allowed) {
+        effectiveSignal = "HOLD";
+        reasoning = [`[Asset rotation: ${symbol} not in active rotation set — entry blocked]`, ...reasoning];
+      }
+    }
+    if (effectiveSignal === "BUY") {
       const HOLD_LOCK_MS = 5 * 60 * 1000;
       const existing = await db.select().from(positionsTable)
         .where(and(eq(positionsTable.symbol, symbol), eq(positionsTable.mode, "live")));
@@ -624,6 +642,15 @@ router.get("/config", async (req, res) => {
     maxConcurrentTrades: c.maxConcurrentTrades,
     tradeSizePercent: c.tradeSizePercent ?? null,
     adaptiveTpSl: !!c.adaptiveTpSl,
+    assetRotationEnabled: !!c.assetRotationEnabled,
+    assetRotationMaxActive: c.assetRotationMaxActive,
+    assetRotationCoreSlots: c.assetRotationCoreSlots,
+    assetRotationIntervalSec: c.assetRotationIntervalSec,
+    assetRotationDisableCooldownSec: c.assetRotationDisableCooldownSec,
+    assetRotationLossStreak: c.assetRotationLossStreak,
+    assetRotationDrawdownPct: c.assetRotationDrawdownPct,
+    assetRotationStickyBonus: c.assetRotationStickyBonus,
+    assetRotationLookbackTrades: c.assetRotationLookbackTrades,
   });
 });
 
@@ -631,7 +658,7 @@ router.get("/config", async (req, res) => {
 router.put("/config", async (req, res) => {
   const configs = await db.select().from(agentConfigTable).limit(1);
   const updates: Partial<typeof req.body> = {};
-  const allowed = ["strategy", "riskTolerance", "maxPositionSize", "stopLossPercent", "takeProfitPercent", "rebalanceInterval", "executionTiming", "enabled", "externalModelUrl", "coinbaseApiKey", "coinbaseApiSecret", "maxConcurrentTrades", "tradeSizeUsd", "tradeSizePercent", "adaptiveTpSl"];
+  const allowed = ["strategy", "riskTolerance", "maxPositionSize", "stopLossPercent", "takeProfitPercent", "rebalanceInterval", "executionTiming", "enabled", "externalModelUrl", "coinbaseApiKey", "coinbaseApiSecret", "maxConcurrentTrades", "tradeSizeUsd", "tradeSizePercent", "adaptiveTpSl", "assetRotationEnabled", "assetRotationMaxActive", "assetRotationCoreSlots", "assetRotationIntervalSec", "assetRotationDisableCooldownSec", "assetRotationLossStreak", "assetRotationDrawdownPct", "assetRotationStickyBonus", "assetRotationLookbackTrades"];
   for (const key of allowed) {
     if (req.body[key] !== undefined) updates[key] = req.body[key];
   }
@@ -673,6 +700,20 @@ router.put("/config", async (req, res) => {
     }
   }
   if (updates.adaptiveTpSl !== undefined) dbUpdates.adaptiveTpSl = !!updates.adaptiveTpSl;
+  if (updates.assetRotationEnabled !== undefined) dbUpdates.assetRotationEnabled = !!updates.assetRotationEnabled;
+  const intCols = ["assetRotationMaxActive", "assetRotationCoreSlots", "assetRotationIntervalSec", "assetRotationDisableCooldownSec", "assetRotationLossStreak", "assetRotationLookbackTrades"] as const;
+  for (const k of intCols) {
+    if (updates[k] !== undefined) {
+      const n = Number(updates[k]);
+      if (Number.isFinite(n)) dbUpdates[k] = Math.max(1, Math.floor(n));
+    }
+  }
+  for (const k of ["assetRotationDrawdownPct", "assetRotationStickyBonus"] as const) {
+    if (updates[k] !== undefined) {
+      const n = Number(updates[k]);
+      if (Number.isFinite(n)) dbUpdates[k] = n;
+    }
+  }
   dbUpdates.updatedAt = new Date();
 
   const [c] = await db.update(agentConfigTable).set(dbUpdates).where(eq(agentConfigTable.id, configs[0].id)).returning();
