@@ -10,19 +10,26 @@ import logging
 import os
 
 from fastapi import APIRouter, Request
-from fastapi.responses import JSONResponse
 
-from core.decision_api_fields import default_api_quality_fields
+from api.schemas.external import ExternalDecisionResponse
+from core.decision_api_fields import merge_api_quality_fields
 from core.external_decision import safe_external_decision
+from core.external_decision_contract import (
+    MIA_EXTERNAL_DECISION_API_VERSION,
+    resolve_external_tp_sl,
+    summarize_external_payload,
+    validate_external_decision,
+)
+from core.persistence import load_sim_state
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/external", tags=["external"])
 
 
-@router.post("/decision")
-async def post_external_decision(request: Request) -> JSONResponse:
-    """Accept external market snapshot; return BUY | SELL | HOLD + confidence + reasoning."""
+@router.post("/decision", response_model=ExternalDecisionResponse)
+async def post_external_decision(request: Request) -> ExternalDecisionResponse:
+    """Pure decision API for agents: structured decision only (no execution)."""
     raw: dict = {}
     try:
         body = await request.json()
@@ -31,40 +38,60 @@ async def post_external_decision(request: Request) -> JSONResponse:
     except Exception as exc:
         logger.info("external_decision non-json body: %s", exc)
 
+    logger.info("external_decision input=%s", summarize_external_payload(raw))
+
     tok = (os.getenv("MIA_EXTERNAL_DECISION_TOKEN") or os.getenv("EXTERNAL_DECISION_TOKEN") or "").strip()
     if tok:
         if request.headers.get("X-Mia-Token") != tok:
-            return JSONResponse(
-                status_code=200,
-                content={
-                    "signal": "HOLD",
-                    "confidence": 0.0,
-                    **default_api_quality_fields(),
-                    "reasoning": ["Unauthorized: set header X-Mia-Token to match MIA_EXTERNAL_DECISION_TOKEN."],
-                },
+            st = load_sim_state()
+            iq = merge_api_quality_fields(
+                str(raw.get("symbol") or "").strip() or None,
+                st,
             )
+            tp, sl = resolve_external_tp_sl(
+                str(raw.get("symbol") or "").strip() or None,
+                st,
+                trade_grade=str(iq.get("tradeGrade") or "C"),
+            )
+            out = validate_external_decision(
+                {
+                    "signal": "WAIT",
+                    "confidence": 0.0,
+                    **iq,
+                    "tp": tp,
+                    "sl": sl,
+                    "reasoning": [
+                        "Unauthorized: set header X-Mia-Token to match MIA_EXTERNAL_DECISION_TOKEN."
+                    ],
+                    "version": MIA_EXTERNAL_DECISION_API_VERSION,
+                }
+            )
+            logger.info("external_decision output=%s", out)
+            return ExternalDecisionResponse.model_validate(out)
 
     try:
-        logger.debug("external_decision incoming keys=%s", list(raw.keys()))
         out = safe_external_decision(raw)
-        logger.info(
-            "external_decision symbol=%s signal=%s conf=%s",
-            raw.get("symbol"),
-            out.get("signal"),
-            out.get("confidence"),
-        )
-        return JSONResponse(status_code=200, content=out)
+        logger.info("external_decision output=%s", out)
+        return ExternalDecisionResponse.model_validate(out)
     except Exception as exc:
         logger.exception("external_decision route: %s", exc)
-        return JSONResponse(
-            status_code=200,
-            content={
-                "signal": "HOLD",
+        st = load_sim_state()
+        sym = str(raw.get("symbol") or "").strip() or None
+        iq = merge_api_quality_fields(sym, st)
+        tp, sl = resolve_external_tp_sl(sym, st, trade_grade=str(iq.get("tradeGrade") or "C"))
+        out = validate_external_decision(
+            {
+                "signal": "WAIT",
                 "confidence": 0.0,
-                **default_api_quality_fields(),
+                **iq,
+                "tp": tp,
+                "sl": sl,
                 "reasoning": ["Fallback: error in decision engine"],
-            },
+                "version": MIA_EXTERNAL_DECISION_API_VERSION,
+            }
         )
+        logger.info("external_decision output=%s", out)
+        return ExternalDecisionResponse.model_validate(out)
 
 
 @router.get("/health")

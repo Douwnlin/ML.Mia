@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from core.decision_api_fields import default_api_quality_fields, merge_api_quality_fields
 from core.external_decision import safe_external_decision
+from core.external_decision_contract import MIA_EXTERNAL_DECISION_API_VERSION
 
 
 def test_safe_external_decision_includes_quality_fields():
@@ -14,8 +15,19 @@ def test_safe_external_decision_includes_quality_fields():
             "indicators": {"rsi": 55.0, "macd": 0.01, "macdSignal": 0.0},
         }
     )
-    for k in ("signal", "confidence", "reasoning", "entryQuality", "tradeGrade", "positionSize"):
+    for k in (
+        "signal",
+        "confidence",
+        "reasoning",
+        "entryQuality",
+        "tradeGrade",
+        "positionSize",
+        "tp",
+        "sl",
+        "version",
+    ):
         assert k in out
+    assert out["signal"] in ("BUY", "SELL", "WAIT")
     assert isinstance(out["entryQuality"], (int, float))
     assert 0.0 <= float(out["entryQuality"]) <= 1.0
     assert isinstance(out["tradeGrade"], str)
@@ -24,6 +36,9 @@ def test_safe_external_decision_includes_quality_fields():
     assert out["entryQuality"] is not None
     assert out["tradeGrade"] is not None
     assert out["positionSize"] is not None
+    assert 0.0 <= float(out["tp"]) <= 0.5
+    assert 0.001 <= float(out["sl"]) <= 0.35
+    assert out["version"] == MIA_EXTERNAL_DECISION_API_VERSION
 
 
 def test_merge_api_quality_fields_defaults():

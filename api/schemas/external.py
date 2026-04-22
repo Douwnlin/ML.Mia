@@ -1,0 +1,21 @@
+"""HTTP contract for POST /api/external/decision — keep in sync with @mia/shared (Zod + OpenAPI)."""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+
+class ExternalDecisionResponse(BaseModel):
+    """Stable agent contract: WAIT = no trade / hold flat (never null fields)."""
+
+    signal: Literal["BUY", "SELL", "WAIT"]
+    confidence: float = Field(ge=0.0, le=1.0)
+    entryQuality: float = Field(ge=0.0, le=1.0)
+    tradeGrade: Literal["A+", "A", "B", "C"]
+    positionSize: float = Field(ge=0.0, le=1.0)
+    tp: float = Field(ge=0.0, le=0.5, description="Take-profit size as fraction of price (e.g. 0.02 = 2%)")
+    sl: float = Field(ge=0.001, le=0.35, description="Stop-loss size as fraction of price")
+    reasoning: list[str]
+    version: str = Field(min_length=1, description="API contract version for agent compatibility checks")

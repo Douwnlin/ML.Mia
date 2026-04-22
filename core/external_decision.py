@@ -24,6 +24,11 @@ from core.confidence_calibrator import calibrate as calibrate_confidence
 from core.regime_engine import classify_regime_from_features
 from core.risk_scoring import risk_weighted_decision
 from core.decision_api_fields import default_api_quality_fields, merge_api_quality_fields
+from core.external_decision_contract import (
+    MIA_EXTERNAL_DECISION_API_VERSION,
+    resolve_external_tp_sl,
+    validate_external_decision,
+)
 from core.persistence import load_sim_state
 
 logger = logging.getLogger(__name__)
@@ -335,19 +340,48 @@ def compute_external_decision(payload: dict[str, Any]) -> dict[str, Any]:
         return dict(_FALLBACK)
 
 
+def _finalize_external_dict(
+    *,
+    sym: str | None,
+    signal: str,
+    confidence: float,
+    reasoning: list[str],
+    iq: dict[str, Any],
+    state: dict[str, Any] | None,
+) -> dict[str, Any]:
+    tp, sl = resolve_external_tp_sl(sym, state, trade_grade=str(iq.get("tradeGrade") or "C"))
+    merged: dict[str, Any] = {
+        "signal": signal,
+        "confidence": confidence,
+        "reasoning": reasoning,
+        **iq,
+        "tp": tp,
+        "sl": sl,
+        "version": MIA_EXTERNAL_DECISION_API_VERSION,
+    }
+    return validate_external_decision(merged)
+
+
 def safe_external_decision(payload: dict[str, Any]) -> dict[str, Any]:
-    """Always returns valid keys; never raises."""
+    """Always returns validate_external_decision-shaped dict; never raises."""
     try:
         sym = None
         if isinstance(payload, dict):
             sym = str(payload.get("symbol") or "").strip() or None
+        state = load_sim_state()
         out = compute_external_decision(payload)
         if not isinstance(out, dict):
-            return {**dict(_FALLBACK), **merge_api_quality_fields(sym, load_sim_state())}
+            iq = merge_api_quality_fields(sym, state)
+            return _finalize_external_dict(
+                sym=sym,
+                signal="HOLD",
+                confidence=0.0,
+                reasoning=list(_FALLBACK["reasoning"]),
+                iq=iq,
+                state=state,
+            )
         sig = str(out.get("signal", "HOLD")).upper()
-        if sig == "WAIT":
-            sig = "HOLD"
-        if sig not in {"BUY", "SELL", "HOLD"}:
+        if sig not in {"BUY", "SELL", "HOLD", "WAIT"}:
             sig = "HOLD"
         conf = _num(out.get("confidence"), 0.0)
         if conf is None:
@@ -357,11 +391,22 @@ def safe_external_decision(payload: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(reasons, list):
             reasons = [str(reasons)] if reasons is not None else []
         reasons = [str(x) for x in reasons][:32]
-        iq = merge_api_quality_fields(sym, load_sim_state())
-        return {"signal": sig, "confidence": conf, "reasoning": reasons, **iq}
+        iq = merge_api_quality_fields(sym, state)
+        return _finalize_external_dict(
+            sym=sym, signal=sig, confidence=conf, reasoning=reasons, iq=iq, state=state
+        )
     except Exception as exc:
         logger.exception("safe_external_decision: %s", exc)
         sym_e = None
         if isinstance(payload, dict):
             sym_e = str(payload.get("symbol") or "").strip() or None
-        return {**dict(_FALLBACK), **merge_api_quality_fields(sym_e, load_sim_state())}
+        st = load_sim_state()
+        iq = merge_api_quality_fields(sym_e, st)
+        return _finalize_external_dict(
+            sym=sym_e,
+            signal="HOLD",
+            confidence=0.0,
+            reasoning=["Fallback: error in decision engine"],
+            iq=iq,
+            state=st,
+        )
