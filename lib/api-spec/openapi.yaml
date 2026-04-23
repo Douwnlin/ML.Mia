@@ -1971,6 +1971,22 @@ components:
         status: { type: string }
       required: [id, createdAt, paramKey, reason, status]
 
+    AutoConfigCurrentValues:
+      type: object
+      properties:
+        minConfidenceToBuyPaper: { type: number }
+        minConfidenceToBuyLive: { type: number }
+      required: [minConfidenceToBuyPaper, minConfidenceToBuyLive]
+
+    AutoConfigPerformance:
+      type: object
+      properties:
+        paper:
+          $ref: "#/components/schemas/AutoConfigPerf"
+        live:
+          $ref: "#/components/schemas/AutoConfigPerf"
+      required: [paper, live]
+
     AutoConfigStatus:
       type: object
       properties:
@@ -1984,18 +2000,9 @@ components:
           items:
             $ref: "#/components/schemas/AutoConfigOverride"
         currentValues:
-          type: object
-          additionalProperties:
-            type: number
+          $ref: "#/components/schemas/AutoConfigCurrentValues"
         performance:
-          type: object
-          properties:
-            paper:
-              $ref: "#/components/schemas/AutoConfigPerf"
-              nullable: true
-            live:
-              $ref: "#/components/schemas/AutoConfigPerf"
-              nullable: true
+          $ref: "#/components/schemas/AutoConfigPerformance"
         history:
           type: array
           items:
@@ -2003,7 +2010,7 @@ components:
         status:
           type: object
           additionalProperties: true
-      required: [enabled, aggressiveness, lastRunAt, userOverrides, currentValues, performance]
+      required: [enabled, aggressiveness, lastRunAt, userOverrides, currentValues, performance, history, status]
 
     ClearOverridesBody:
       type: object
@@ -2020,21 +2027,41 @@ components:
           items: { type: string }
       required: [cleared]
 
-    LearningStatGroup:
+    LearningStatByStrategy:
       type: object
       properties:
         strategy: { type: string }
+        wins: { type: integer }
+        losses: { type: integer }
+        samples: { type: integer }
+        pnl: { type: number }
+        winRate: { type: number }
+      required: [strategy, wins, losses, samples, pnl, winRate]
+
+    LearningStatByRegime:
+      type: object
+      properties:
         regime: { type: string }
+        wins: { type: integer }
+        losses: { type: integer }
+        samples: { type: integer }
+        pnl: { type: number }
+        winRate: { type: number }
+      required: [regime, wins, losses, samples, pnl, winRate]
+
+    LearningStatBySymbol:
+      type: object
+      properties:
         symbol: { type: string }
         wins: { type: integer }
         losses: { type: integer }
         samples: { type: integer }
         pnl: { type: number }
         winRate: { type: number }
-        avgPnl: { type: number, nullable: true }
-        bestStrategy: { type: string, nullable: true }
-        bestStrategyWinRate: { type: number, nullable: true }
-      required: [wins, losses, samples, pnl, winRate]
+        avgPnl: { type: number }
+        bestStrategy: { type: string }
+        bestStrategyWinRate: { type: number }
+      required: [symbol, wins, losses, samples, pnl, winRate, avgPnl, bestStrategy, bestStrategyWinRate]
 
     LearningStats:
       type: object
@@ -2049,15 +2076,15 @@ components:
         byStrategy:
           type: array
           items:
-            $ref: "#/components/schemas/LearningStatGroup"
+            $ref: "#/components/schemas/LearningStatByStrategy"
         byRegime:
           type: array
           items:
-            $ref: "#/components/schemas/LearningStatGroup"
+            $ref: "#/components/schemas/LearningStatByRegime"
         bySymbol:
           type: array
           items:
-            $ref: "#/components/schemas/LearningStatGroup"
+            $ref: "#/components/schemas/LearningStatBySymbol"
       required: [mode, totalWins, totalLosses, totalSamples, totalPnl, winRate, memoryEntries, byStrategy, byRegime, bySymbol]
 
     LearningMemoryEntry:
@@ -2179,7 +2206,29 @@ components:
         expectancy: { type: number }
         avgMfe: { type: number }
         avgMae: { type: number }
-      required: [key, grade, regime, count, tp, sl, source, reverted, confidence, winRate, expectancy, avgMfe, avgMae]
+      required:
+        - key
+        - grade
+        - regime
+        - count
+        - tp
+        - sl
+        - source
+        - candidateTp
+        - candidateSl
+        - candidateExpectancy
+        - holdoutExpectancy
+        - holdoutBaseline
+        - previousTp
+        - previousSl
+        - deltaTpPct
+        - deltaSlPct
+        - reverted
+        - confidence
+        - winRate
+        - expectancy
+        - avgMfe
+        - avgMae
 
     LearningExitStatsResponse:
       type: object

@@ -841,12 +841,15 @@ export interface AutoConfigHistoryEntry {
   status: string;
 }
 
-export type AutoConfigStatusCurrentValues = { [key: string]: number };
+export interface AutoConfigCurrentValues {
+  minConfidenceToBuyPaper: number;
+  minConfidenceToBuyLive: number;
+}
 
-export type AutoConfigStatusPerformance = {
-  paper?: AutoConfigPerf | null;
-  live?: AutoConfigPerf | null;
-};
+export interface AutoConfigPerformance {
+  paper: AutoConfigPerf;
+  live: AutoConfigPerf;
+}
 
 export type AutoConfigStatusStatus = { [key: string]: unknown };
 
@@ -855,10 +858,10 @@ export interface AutoConfigStatus {
   aggressiveness: number;
   lastRunAt: string | null;
   userOverrides: AutoConfigOverride[];
-  currentValues: AutoConfigStatusCurrentValues;
-  performance: AutoConfigStatusPerformance;
-  history?: AutoConfigHistoryEntry[];
-  status?: AutoConfigStatusStatus;
+  currentValues: AutoConfigCurrentValues;
+  performance: AutoConfigPerformance;
+  history: AutoConfigHistoryEntry[];
+  status: AutoConfigStatusStatus;
 }
 
 export interface ClearOverridesBody {
@@ -869,18 +872,34 @@ export interface ClearOverridesResult {
   cleared: string[];
 }
 
-export interface LearningStatGroup {
-  strategy?: string;
-  regime?: string;
-  symbol?: string;
+export interface LearningStatByStrategy {
+  strategy: string;
   wins: number;
   losses: number;
   samples: number;
   pnl: number;
   winRate: number;
-  avgPnl?: number | null;
-  bestStrategy?: string | null;
-  bestStrategyWinRate?: number | null;
+}
+
+export interface LearningStatByRegime {
+  regime: string;
+  wins: number;
+  losses: number;
+  samples: number;
+  pnl: number;
+  winRate: number;
+}
+
+export interface LearningStatBySymbol {
+  symbol: string;
+  wins: number;
+  losses: number;
+  samples: number;
+  pnl: number;
+  winRate: number;
+  avgPnl: number;
+  bestStrategy: string;
+  bestStrategyWinRate: number;
 }
 
 export interface LearningStats {
@@ -891,9 +910,9 @@ export interface LearningStats {
   totalPnl: number;
   winRate: number;
   memoryEntries: number;
-  byStrategy: LearningStatGroup[];
-  byRegime: LearningStatGroup[];
-  bySymbol: LearningStatGroup[];
+  byStrategy: LearningStatByStrategy[];
+  byRegime: LearningStatByRegime[];
+  bySymbol: LearningStatBySymbol[];
 }
 
 export interface LearningMemoryEntry {
@@ -978,15 +997,15 @@ export interface LearningExitBucket {
   tp: number;
   sl: number;
   source: LearningExitBucketSource;
-  candidateTp?: number | null;
-  candidateSl?: number | null;
-  candidateExpectancy?: number | null;
-  holdoutExpectancy?: number | null;
-  holdoutBaseline?: number | null;
-  previousTp?: number | null;
-  previousSl?: number | null;
-  deltaTpPct?: number | null;
-  deltaSlPct?: number | null;
+  candidateTp: number | null;
+  candidateSl: number | null;
+  candidateExpectancy: number | null;
+  holdoutExpectancy: number | null;
+  holdoutBaseline: number | null;
+  previousTp: number | null;
+  previousSl: number | null;
+  deltaTpPct: number | null;
+  deltaSlPct: number | null;
   reverted: boolean;
   confidence: number;
   winRate: number;

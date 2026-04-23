@@ -7,7 +7,7 @@
  */
 import type { AutoConfigPerfType } from "./autoConfigPerfType";
 
-export type AutoConfigStatusTypePerformance = {
-  paper?: AutoConfigPerfType | null;
-  live?: AutoConfigPerfType | null;
-};
+export interface AutoConfigPerformanceType {
+  paper: AutoConfigPerfType;
+  live: AutoConfigPerfType;
+}

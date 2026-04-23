@@ -6,16 +6,11 @@
  * OpenAPI spec version: 0.1.0
  */
 
-export interface LearningStatGroupType {
-  strategy?: string;
-  regime?: string;
-  symbol?: string;
+export interface LearningStatByRegimeType {
+  regime: string;
   wins: number;
   losses: number;
   samples: number;
   pnl: number;
   winRate: number;
-  avgPnl?: number | null;
-  bestStrategy?: string | null;
-  bestStrategyWinRate?: number | null;
 }

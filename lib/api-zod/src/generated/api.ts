@@ -1287,39 +1287,36 @@ export const GetAutoConfigResponse = zod.object({
       createdAt: zod.string(),
     }),
   ),
-  currentValues: zod.record(zod.string(), zod.number()),
-  performance: zod.object({
-    paper: zod
-      .object({
-        sampleCount: zod.number(),
-        winRate: zod.number(),
-        expectancy: zod.number(),
-        avgPnlPct: zod.number(),
-      })
-      .nullish(),
-    live: zod
-      .object({
-        sampleCount: zod.number(),
-        winRate: zod.number(),
-        expectancy: zod.number(),
-        avgPnlPct: zod.number(),
-      })
-      .nullish(),
+  currentValues: zod.object({
+    minConfidenceToBuyPaper: zod.number(),
+    minConfidenceToBuyLive: zod.number(),
   }),
-  history: zod
-    .array(
-      zod.object({
-        id: zod.number(),
-        createdAt: zod.string(),
-        paramKey: zod.string(),
-        oldValue: zod.unknown().optional(),
-        newValue: zod.unknown().optional(),
-        reason: zod.string(),
-        status: zod.string(),
-      }),
-    )
-    .optional(),
-  status: zod.record(zod.string(), zod.unknown()).optional(),
+  performance: zod.object({
+    paper: zod.object({
+      sampleCount: zod.number(),
+      winRate: zod.number(),
+      expectancy: zod.number(),
+      avgPnlPct: zod.number(),
+    }),
+    live: zod.object({
+      sampleCount: zod.number(),
+      winRate: zod.number(),
+      expectancy: zod.number(),
+      avgPnlPct: zod.number(),
+    }),
+  }),
+  history: zod.array(
+    zod.object({
+      id: zod.number(),
+      createdAt: zod.string(),
+      paramKey: zod.string(),
+      oldValue: zod.unknown().optional(),
+      newValue: zod.unknown().optional(),
+      reason: zod.string(),
+      status: zod.string(),
+    }),
+  ),
+  status: zod.record(zod.string(), zod.unknown()),
 });
 
 /**
@@ -1363,47 +1360,35 @@ export const GetLearningStatsResponse = zod.object({
   memoryEntries: zod.number(),
   byStrategy: zod.array(
     zod.object({
-      strategy: zod.string().optional(),
-      regime: zod.string().optional(),
-      symbol: zod.string().optional(),
+      strategy: zod.string(),
       wins: zod.number(),
       losses: zod.number(),
       samples: zod.number(),
       pnl: zod.number(),
       winRate: zod.number(),
-      avgPnl: zod.number().nullish(),
-      bestStrategy: zod.string().nullish(),
-      bestStrategyWinRate: zod.number().nullish(),
     }),
   ),
   byRegime: zod.array(
     zod.object({
-      strategy: zod.string().optional(),
-      regime: zod.string().optional(),
-      symbol: zod.string().optional(),
+      regime: zod.string(),
       wins: zod.number(),
       losses: zod.number(),
       samples: zod.number(),
       pnl: zod.number(),
       winRate: zod.number(),
-      avgPnl: zod.number().nullish(),
-      bestStrategy: zod.string().nullish(),
-      bestStrategyWinRate: zod.number().nullish(),
     }),
   ),
   bySymbol: zod.array(
     zod.object({
-      strategy: zod.string().optional(),
-      regime: zod.string().optional(),
-      symbol: zod.string().optional(),
+      symbol: zod.string(),
       wins: zod.number(),
       losses: zod.number(),
       samples: zod.number(),
       pnl: zod.number(),
       winRate: zod.number(),
-      avgPnl: zod.number().nullish(),
-      bestStrategy: zod.string().nullish(),
-      bestStrategyWinRate: zod.number().nullish(),
+      avgPnl: zod.number(),
+      bestStrategy: zod.string(),
+      bestStrategyWinRate: zod.number(),
     }),
   ),
 });
@@ -1547,15 +1532,15 @@ export const GetLearningExitStatsResponse = zod.object({
       tp: zod.number(),
       sl: zod.number(),
       source: zod.enum(["learned", "fallback"]),
-      candidateTp: zod.number().nullish(),
-      candidateSl: zod.number().nullish(),
-      candidateExpectancy: zod.number().nullish(),
-      holdoutExpectancy: zod.number().nullish(),
-      holdoutBaseline: zod.number().nullish(),
-      previousTp: zod.number().nullish(),
-      previousSl: zod.number().nullish(),
-      deltaTpPct: zod.number().nullish(),
-      deltaSlPct: zod.number().nullish(),
+      candidateTp: zod.number().nullable(),
+      candidateSl: zod.number().nullable(),
+      candidateExpectancy: zod.number().nullable(),
+      holdoutExpectancy: zod.number().nullable(),
+      holdoutBaseline: zod.number().nullable(),
+      previousTp: zod.number().nullable(),
+      previousSl: zod.number().nullable(),
+      deltaTpPct: zod.number().nullable(),
+      deltaSlPct: zod.number().nullable(),
       reverted: zod.boolean(),
       confidence: zod.number(),
       winRate: zod.number(),

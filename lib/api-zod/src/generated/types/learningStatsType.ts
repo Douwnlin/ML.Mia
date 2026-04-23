@@ -5,7 +5,9 @@
  * ML Trading Agent API
  * OpenAPI spec version: 0.1.0
  */
-import type { LearningStatGroupType } from "./learningStatGroupType";
+import type { LearningStatByRegimeType } from "./learningStatByRegimeType";
+import type { LearningStatByStrategyType } from "./learningStatByStrategyType";
+import type { LearningStatBySymbolType } from "./learningStatBySymbolType";
 
 export interface LearningStatsType {
   mode: string;
@@ -15,7 +17,7 @@ export interface LearningStatsType {
   totalPnl: number;
   winRate: number;
   memoryEntries: number;
-  byStrategy: LearningStatGroupType[];
-  byRegime: LearningStatGroupType[];
-  bySymbol: LearningStatGroupType[];
+  byStrategy: LearningStatByStrategyType[];
+  byRegime: LearningStatByRegimeType[];
+  bySymbol: LearningStatBySymbolType[];
 }

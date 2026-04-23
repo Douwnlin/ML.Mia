@@ -215,33 +215,31 @@ export default function Learning() {
                   <div className="text-muted-foreground">Last cycle</div>
                   <div className="text-right font-mono">{autoCfg.lastRunAt ? new Date(autoCfg.lastRunAt).toLocaleTimeString() : "never"}</div>
                   <div className="text-muted-foreground">Min conf · paper</div>
-                  <div className="text-right font-mono">{((autoCfg.currentValues?.minConfidenceToBuyPaper ?? 0) * 100).toFixed(1)}%</div>
+                  <div className="text-right font-mono">{(autoCfg.currentValues.minConfidenceToBuyPaper * 100).toFixed(1)}%</div>
                   <div className="text-muted-foreground">Min conf · live</div>
-                  <div className="text-right font-mono">{((autoCfg.currentValues?.minConfidenceToBuyLive ?? 0) * 100).toFixed(1)}%</div>
+                  <div className="text-right font-mono">{(autoCfg.currentValues.minConfidenceToBuyLive * 100).toFixed(1)}%</div>
                   <div className="text-muted-foreground">User overrides</div>
-                  <div className="text-right font-mono">{autoCfg.userOverrides?.length ?? 0}</div>
+                  <div className="text-right font-mono">{autoCfg.userOverrides.length}</div>
                 </div>
-                {autoCfg.performance && (
-                  <div className="pt-2 border-t border-border/40 grid grid-cols-2 gap-2 text-xs">
-                    {(["paper", "live"] as const).map((m) => {
-                      const p = autoCfg.performance?.[m];
-                      return (
-                        <div key={m} className="space-y-0.5">
-                          <div className="text-muted-foreground capitalize">{m} (last {p?.sampleCount ?? 0})</div>
-                          <div className={`font-mono ${(p?.expectancy ?? 0) >= 0 ? "text-emerald-400" : "text-red-400"}`}>
-                            {p ? `${(p.winRate * 100).toFixed(0)}% WR · ${p.expectancy >= 0 ? "+" : ""}${p.expectancy.toFixed(2)}%` : "—"}
-                          </div>
+                <div className="pt-2 border-t border-border/40 grid grid-cols-2 gap-2 text-xs">
+                  {(["paper", "live"] as const).map((m) => {
+                    const p = autoCfg.performance[m];
+                    return (
+                      <div key={m} className="space-y-0.5">
+                        <div className="text-muted-foreground capitalize">{m} (last {p.sampleCount})</div>
+                        <div className={`font-mono ${p.expectancy >= 0 ? "text-emerald-400" : "text-red-400"}`}>
+                          {`${(p.winRate * 100).toFixed(0)}% WR · ${p.expectancy >= 0 ? "+" : ""}${p.expectancy.toFixed(2)}%`}
                         </div>
-                      );
-                    })}
-                  </div>
-                )}
+                      </div>
+                    );
+                  })}
+                </div>
                 <div className="flex flex-wrap gap-2 pt-2">
                   <Button size="sm" variant="outline" disabled={runAutoCfgMut.isPending || !autoCfg.enabled}
                     onClick={() => runAutoCfgMut.mutate({ data: {} })} data-testid="button-run-auto-config">
                     <RefreshCw className="w-3.5 h-3.5 mr-1.5" /> Run cycle
                   </Button>
-                  <Button size="sm" variant="ghost" disabled={clearOverridesMut.isPending || (autoCfg.userOverrides?.length ?? 0) === 0}
+                  <Button size="sm" variant="ghost" disabled={clearOverridesMut.isPending || autoCfg.userOverrides.length === 0}
                     onClick={() => { if (confirm("Clear user overrides? Auto-config will resume tuning these parameters.")) clearOverridesMut.mutate({ data: {} }); }}
                     data-testid="button-clear-overrides">
                     <Undo2 className="w-3.5 h-3.5 mr-1.5" /> Clear overrides
@@ -635,8 +633,8 @@ export default function Learning() {
                     <TableRow><TableCell colSpan={4} className="text-center text-muted-foreground">No data yet</TableCell></TableRow>
                   )}
                   {(stats?.byRegime ?? []).map(r => (
-                    <TableRow key={r.regime ?? "unknown"}>
-                      <TableCell><Badge variant="outline" className={REGIME_COLORS[r.regime ?? "unknown"] ?? ""}>{r.regime}</Badge></TableCell>
+                    <TableRow key={r.regime}>
+                      <TableCell><Badge variant="outline" className={REGIME_COLORS[r.regime] ?? ""}>{r.regime}</Badge></TableCell>
                       <TableCell className="text-right font-mono text-xs">{r.wins}/{r.losses}</TableCell>
                       <TableCell className={`text-right font-mono text-xs ${winRateColor(r.winRate)}`}>{(r.winRate * 100).toFixed(1)}%</TableCell>
                       <TableCell className={`text-right font-mono text-xs ${r.pnl >= 0 ? "text-emerald-400" : "text-red-400"}`}>${r.pnl.toFixed(2)}</TableCell>
@@ -681,13 +679,13 @@ export default function Learning() {
                       <TableCell className="text-right font-mono text-xs">{s.samples}</TableCell>
                       <TableCell className="text-right font-mono text-xs">{s.wins}/{s.losses}</TableCell>
                       <TableCell className={`text-right font-mono text-xs font-semibold ${winRateColor(s.winRate)}`}>{(s.winRate * 100).toFixed(1)}%</TableCell>
-                      <TableCell className={`text-right font-mono text-xs ${(s.avgPnl ?? 0) >= 0 ? "text-emerald-400" : "text-red-400"}`}>${(s.avgPnl ?? 0).toFixed(2)}</TableCell>
+                      <TableCell className={`text-right font-mono text-xs ${s.avgPnl >= 0 ? "text-emerald-400" : "text-red-400"}`}>${s.avgPnl.toFixed(2)}</TableCell>
                       <TableCell className={`text-right font-mono text-xs font-semibold ${s.pnl >= 0 ? "text-emerald-400" : "text-red-400"}`}>${s.pnl.toFixed(2)}</TableCell>
                       <TableCell>
                         {s.bestStrategy ? (
                           <div className="flex items-center gap-2">
                             <Badge variant="outline" className="font-mono text-xs">{s.bestStrategy}</Badge>
-                            <span className={`font-mono text-xs ${winRateColor(s.bestStrategyWinRate ?? 0)}`}>{((s.bestStrategyWinRate ?? 0) * 100).toFixed(0)}%</span>
+                            <span className={`font-mono text-xs ${winRateColor(s.bestStrategyWinRate)}`}>{(s.bestStrategyWinRate * 100).toFixed(0)}%</span>
                           </div>
                         ) : <span className="text-muted-foreground text-xs">—</span>}
                       </TableCell>

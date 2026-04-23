@@ -5,10 +5,10 @@
  * ML Trading Agent API
  * OpenAPI spec version: 0.1.0
  */
+import type { AutoConfigCurrentValuesType } from "./autoConfigCurrentValuesType";
 import type { AutoConfigHistoryEntryType } from "./autoConfigHistoryEntryType";
 import type { AutoConfigOverrideType } from "./autoConfigOverrideType";
-import type { AutoConfigStatusTypeCurrentValues } from "./autoConfigStatusTypeCurrentValues";
-import type { AutoConfigStatusTypePerformance } from "./autoConfigStatusTypePerformance";
+import type { AutoConfigPerformanceType } from "./autoConfigPerformanceType";
 import type { AutoConfigStatusTypeStatus } from "./autoConfigStatusTypeStatus";
 
 export interface AutoConfigStatusType {
@@ -16,8 +16,8 @@ export interface AutoConfigStatusType {
   aggressiveness: number;
   lastRunAt: string | null;
   userOverrides: AutoConfigOverrideType[];
-  currentValues: AutoConfigStatusTypeCurrentValues;
-  performance: AutoConfigStatusTypePerformance;
-  history?: AutoConfigHistoryEntryType[];
-  status?: AutoConfigStatusTypeStatus;
+  currentValues: AutoConfigCurrentValuesType;
+  performance: AutoConfigPerformanceType;
+  history: AutoConfigHistoryEntryType[];
+  status: AutoConfigStatusTypeStatus;
 }

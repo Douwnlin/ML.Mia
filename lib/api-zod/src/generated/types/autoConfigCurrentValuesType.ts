@@ -6,4 +6,7 @@
  * OpenAPI spec version: 0.1.0
  */
 
-export type AutoConfigStatusTypeCurrentValues = { [key: string]: number };
+export interface AutoConfigCurrentValuesType {
+  minConfidenceToBuyPaper: number;
+  minConfidenceToBuyLive: number;
+}
