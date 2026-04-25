@@ -267,4 +267,11 @@ def validate_external_decision(d: Mapping[str, Any]) -> dict[str, Any]:
         "metadata": metadata,
         "version": ver,
     }
+    try:
+        from core.contract_json_schema import assert_decision_matches_contract
+
+        for msg in assert_decision_matches_contract(out):
+            logger.debug("%s", msg)
+    except Exception:
+        pass
     return out

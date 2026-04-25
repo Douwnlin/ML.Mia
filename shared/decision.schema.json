@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://mia.local/schemas/decision.schema.json",
+  "title": "MIA external decision response",
+  "description": "200 JSON body for POST /api/external/decision. Aligned with api.schemas.external.ExternalDecisionResponse; brain normalizes before respond.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "signal",
+    "confidence",
+    "pwin",
+    "regime",
+    "entryQuality",
+    "tradeGrade",
+    "positionSize",
+    "tp",
+    "sl",
+    "reasoning",
+    "metadata",
+    "version"
+  ],
+  "properties": {
+    "signal": { "type": "string", "enum": ["BUY", "SELL", "WAIT"] },
+    "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
+    "pwin": { "type": "number", "minimum": 0, "maximum": 1 },
+    "regime": { "type": "string" },
+    "entryQuality": { "type": "number", "minimum": 0, "maximum": 1 },
+    "tradeGrade": { "type": "string", "enum": ["A+", "A", "B", "C"] },
+    "positionSize": { "type": "number", "minimum": 0, "maximum": 1 },
+    "tp": { "type": "number", "minimum": 0, "maximum": 0.5 },
+    "sl": { "type": "number", "minimum": 0.001, "maximum": 0.35 },
+    "reasoning": { "type": "array", "items": { "type": "string" } },
+    "metadata": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["pwin", "regime", "config_used", "strategy_agent"],
+      "properties": {
+        "pwin": { "type": "number", "minimum": 0, "maximum": 1 },
+        "regime": { "type": "string" },
+        "config_used": { "type": "object" },
+        "strategy_agent": { "type": "string" }
+      }
+    },
+    "version": { "type": "string", "minLength": 1 }
+  }
+}

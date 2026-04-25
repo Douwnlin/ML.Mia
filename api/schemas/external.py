@@ -1,4 +1,10 @@
-"""HTTP contract for POST /api/external/decision — keep in sync with @mia/shared (Zod + OpenAPI)."""
+"""
+HTTP contract for POST /api/external/decision.
+
+Keep in sync with:
+- `shared/config.schema.json` + `shared/decision.schema.json` (JSON Schema)
+- `shared/src/schemas.ts` (Zod) and OpenAPI export (`shared/openapi.json`)
+"""
 
 from __future__ import annotations
 

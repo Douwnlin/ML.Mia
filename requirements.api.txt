@@ -7,3 +7,4 @@ scikit-learn
 joblib
 ccxt
 websockets
+jsonschema>=4.21.0

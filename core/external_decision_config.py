@@ -84,6 +84,18 @@ def config_used_for_api(ext: Mapping[str, Any] | None) -> dict[str, Any]:
     return out
 
 
+def prepare_external_request_payload(payload: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any], list[str]]:
+    """
+    `shared/config.schema.json` → coalesce types → `clamp_external_request_config`.
+    Mutates `payload["config"]` to the coerced dict. Returns (payload, ext, schema_errors).
+    """
+    from core.contract_json_schema import coalesce_external_config
+
+    coerced, errors = coalesce_external_config(payload.get("config"))
+    p = {**payload, "config": coerced}
+    return p, clamp_external_request_config(coerced), errors
+
+
 def clamp_external_request_config(raw: Any) -> dict[str, Any]:
     """
     Normalize client `config` object. Unknown keys ignored.

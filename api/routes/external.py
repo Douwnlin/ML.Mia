@@ -19,6 +19,7 @@ from core.external_decision_config import (
     apply_external_position_cap,
     clamp_external_request_config,
     config_used_for_api,
+    prepare_external_request_payload,
 )
 from core.external_decision_contract import (
     MIA_EXTERNAL_DECISION_API_VERSION,
@@ -51,7 +52,10 @@ async def post_external_decision(request: Request) -> ExternalDecisionResponse:
     tok = (os.getenv("MIA_EXTERNAL_DECISION_TOKEN") or os.getenv("EXTERNAL_DECISION_TOKEN") or "").strip()
     if tok:
         if request.headers.get("X-Mia-Token") != tok:
-            ext = clamp_external_request_config(raw.get("config"))
+            if isinstance(raw.get("config"), dict):
+                _, ext, _ = prepare_external_request_payload({"config": raw.get("config")})
+            else:
+                ext = clamp_external_request_config(None)
             st = load_sim_state()
             st_eff = apply_external_config_overlay(st, ext)
             iq = merge_api_quality_fields(
@@ -92,7 +96,10 @@ async def post_external_decision(request: Request) -> ExternalDecisionResponse:
         return ExternalDecisionResponse.model_validate(out)
     except Exception as exc:
         logger.exception("external_decision route: %s", exc)
-        ext = clamp_external_request_config(raw.get("config"))
+        if isinstance(raw.get("config"), dict):
+            _, ext, _ = prepare_external_request_payload({"config": raw.get("config")})
+        else:
+            ext = clamp_external_request_config(None)
         st = load_sim_state()
         st_eff = apply_external_config_overlay(st, ext)
         sym = str(raw.get("symbol") or "").strip() or None

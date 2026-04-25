@@ -38,6 +38,7 @@ from core.external_decision_config import (
     clamp_external_request_config,
     config_used_for_api,
     effective_min_confidence_to_buy,
+    prepare_external_request_payload,
 )
 from core.external_decision_contract import (
     MIA_EXTERNAL_DECISION_API_VERSION,
@@ -148,7 +149,12 @@ def compute_external_decision(payload: dict[str, Any]) -> dict[str, Any]:
                 "reasoning": [format_safe_fallback_reason("expected JSON object in request body")],
             }
 
-        ext = clamp_external_request_config(payload.get("config"))
+        payload, ext, schema_cfg_err = prepare_external_request_payload(payload)
+        if schema_cfg_err:
+            reasoning.append(
+                "Config contract (shared/config.schema.json): removed invalid value(s) — "
+                + " | ".join(schema_cfg_err[:4])[:500]
+            )
         if isinstance(payload.get("config"), dict) and payload["config"]:
             reasoning.append("External config: soft constraints active (values clamped server-side).")
 
@@ -681,12 +687,13 @@ def _finalize_external_dict(
 def safe_external_decision(payload: dict[str, Any]) -> dict[str, Any]:
     """Always returns validate_external_decision-shaped dict; never raises."""
     sym: str | None = None
-    ext = clamp_external_request_config(
-        payload.get("config") if isinstance(payload, dict) else None
-    )
+    payload = dict(payload) if isinstance(payload, dict) else {}
+    if payload:
+        payload, ext, _ = prepare_external_request_payload(payload)
+    else:
+        ext = clamp_external_request_config(None)
     try:
-        if isinstance(payload, dict):
-            sym = str(payload.get("symbol") or "").strip() or None
+        sym = str(payload.get("symbol") or "").strip() or None if payload else None
         state = load_sim_state()
         effective_state = apply_external_config_overlay(state, ext)
         out = compute_external_decision(payload)
@@ -805,7 +812,7 @@ def safe_external_decision(payload: dict[str, Any]) -> dict[str, Any]:
     except Exception as exc:
         logger.exception("safe_external_decision: %s", exc)
         sym_e = sym
-        if sym_e is None and isinstance(payload, dict):
+        if sym_e is None and payload:
             sym_e = str(payload.get("symbol") or "").strip() or None
         st = load_sim_state()
         effective = apply_external_config_overlay(st, ext)
