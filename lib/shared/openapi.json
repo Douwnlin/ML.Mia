@@ -1,0 +1,3246 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Mia API",
+    "version": "0.1.0"
+  },
+  "paths": {
+    "/status": {
+      "get": {
+        "summary": "Status",
+        "operationId": "status_status_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BotStatus"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/portfolio": {
+      "get": {
+        "summary": "Portfolio",
+        "operationId": "portfolio_portfolio_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortfolioResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/trade/start": {
+      "post": {
+        "summary": "Start",
+        "operationId": "start_trade_start_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/trade/stop": {
+      "post": {
+        "summary": "Stop",
+        "operationId": "stop_trade_stop_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/execution/mode": {
+      "get": {
+        "summary": "Execution Mode",
+        "operationId": "execution_mode_execution_mode_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Execution Mode Execution Mode Get"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Execution Mode Set",
+        "operationId": "execution_mode_set_execution_mode_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "type": "object",
+                "title": "Payload"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Execution Mode Set Execution Mode Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/execution/sync": {
+      "post": {
+        "summary": "Execution Sync",
+        "operationId": "execution_sync_execution_sync_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Execution Sync Execution Sync Post"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/chart/decisions": {
+      "get": {
+        "summary": "Chart Decisions",
+        "description": "Per-candle ensemble decision (buy / sell / hold) for chart markers; stored in runtime_config by sim_runner.",
+        "operationId": "chart_decisions_chart_decisions_get",
+        "parameters": [
+          {
+            "name": "symbol",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "Pair e.g. BTC-USD",
+              "default": "BTC-USD",
+              "title": "Symbol"
+            },
+            "description": "Pair e.g. BTC-USD"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": true
+                  },
+                  "title": "Response Chart Decisions Chart Decisions Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/candles": {
+      "get": {
+        "summary": "Candles",
+        "operationId": "candles_candles_get",
+        "parameters": [
+          {
+            "name": "symbol",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "BTC-USD",
+              "title": "Symbol"
+            }
+          },
+          {
+            "name": "timeframe",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "1m",
+              "title": "Timeframe"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 300,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": true
+                  },
+                  "title": "Response Candles Candles Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/trades": {
+      "get": {
+        "summary": "Trades",
+        "description": "Live / exchange `trades` table \u2014 Home chart markers.",
+        "operationId": "trades_trades_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "type": "array",
+                  "title": "Response Trades Trades Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/sim/trades": {
+      "get": {
+        "tags": [
+          "sim"
+        ],
+        "summary": "Get Sim Trades",
+        "operationId": "get_sim_trades_sim_trades_get",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 5000,
+              "minimum": 1,
+              "default": 200,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SimTradeResponse"
+                  },
+                  "title": "Response Get Sim Trades Sim Trades Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/heatmap": {
+      "get": {
+        "summary": "Heatmap",
+        "operationId": "heatmap_heatmap_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "additionalProperties": {
+                      "type": "number"
+                    },
+                    "type": "object"
+                  },
+                  "type": "object",
+                  "title": "Response Heatmap Heatmap Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/decision": {
+      "get": {
+        "summary": "Decision",
+        "operationId": "decision_decision_get",
+        "parameters": [
+          {
+            "name": "symbol",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Chart pair (e.g. BTC-USD); aligns with /chart/decisions",
+              "title": "Symbol"
+            },
+            "description": "Chart pair (e.g. BTC-USD); aligns with /chart/decisions"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Decision Decision Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/debug/state": {
+      "get": {
+        "summary": "Debug State",
+        "operationId": "debug_state_debug_state_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Debug State Debug State Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/sim/portfolio": {
+      "get": {
+        "summary": "Sim Portfolio",
+        "operationId": "sim_portfolio_sim_portfolio_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortfolioResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/assets": {
+      "post": {
+        "summary": "Set Assets",
+        "operationId": "set_assets_assets_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array",
+                "title": "Assets"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Set Assets Assets Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/markets": {
+      "get": {
+        "summary": "Get Markets",
+        "operationId": "get_markets_markets_get",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "description": "Max spot pairs; ranked by 24h % change (all quotes).",
+              "default": 200,
+              "title": "Limit"
+            },
+            "description": "Max spot pairs; ranked by 24h % change (all quotes)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "title": "Response Get Markets Markets Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/scanner/multi-tf": {
+      "get": {
+        "summary": "Get Multi Tf Scanner",
+        "description": "Last multi-TF intelligence snapshot (from sim loop runtime_config).",
+        "operationId": "get_multi_tf_scanner_scanner_multi_tf_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "type": "array",
+                  "title": "Response Get Multi Tf Scanner Scanner Multi Tf Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/runtime-health": {
+      "get": {
+        "summary": "Runtime Health",
+        "description": "Core pipeline observability (strict allowlist in core/runtime_health.py).",
+        "operationId": "runtime_health_runtime_health_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Runtime Health Runtime Health Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/system-state": {
+      "get": {
+        "summary": "System State",
+        "operationId": "system_state_system_state_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response System State System State Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/control-state": {
+      "get": {
+        "summary": "Control State",
+        "operationId": "control_state_control_state_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Control State Control State Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/control-action": {
+      "post": {
+        "summary": "Control Action",
+        "operationId": "control_action_control_action_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "type": "object",
+                "title": "Payload"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Control Action Control Action Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/toggle-safe-mode": {
+      "post": {
+        "summary": "Toggle Safe Mode Endpoint",
+        "operationId": "toggle_safe_mode_endpoint_toggle_safe_mode_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Toggle Safe Mode Endpoint Toggle Safe Mode Post"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/restart-pipeline": {
+      "post": {
+        "summary": "Restart Pipeline Endpoint",
+        "operationId": "restart_pipeline_endpoint_restart_pipeline_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Restart Pipeline Endpoint Restart Pipeline Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/system-scan": {
+      "post": {
+        "summary": "System Scan",
+        "description": "Build debug report, write `mia_scan_report.txt` at project root, return text for clipboard.",
+        "operationId": "system_scan_system_scan_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object",
+                  "title": "Response System Scan System Scan Post"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/markets/scan": {
+      "get": {
+        "summary": "Scan Markets",
+        "description": "Auto-select most liquid spot pairs (Coinbase 24h quote volume).",
+        "operationId": "scan_markets_markets_scan_get",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 5,
+              "minimum": 1,
+              "description": "Top N by 24h quote volume (max 5 for dashboard)",
+              "default": 5,
+              "title": "Limit"
+            },
+            "description": "Top N by 24h quote volume (max 5 for dashboard)"
+          },
+          {
+            "name": "include_rotation",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Include asset_rotation snapshot from sim state (UI)",
+              "default": false,
+              "title": "Include Rotation"
+            },
+            "description": "Include asset_rotation snapshot from sim state (UI)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Scan Markets Markets Scan Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/markets/rotation": {
+      "get": {
+        "summary": "Asset Rotation Status",
+        "description": "Active rotation set, scores, disabled assets (from persisted runtime_config).",
+        "operationId": "asset_rotation_status_markets_rotation_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Asset Rotation Status Markets Rotation Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/price": {
+      "get": {
+        "summary": "Get Spot Price",
+        "operationId": "get_spot_price_price_get",
+        "parameters": [
+          {
+            "name": "symbol",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "e.g. BTC-USD",
+              "default": "BTC-USD",
+              "title": "Symbol"
+            },
+            "description": "e.g. BTC-USD"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Get Spot Price Price Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/timeframe": {
+      "post": {
+        "summary": "Set Timeframe Endpoint",
+        "description": "Persist execution candle timeframe for sim_runner + chart (1m / 5m / 15m / auto).",
+        "operationId": "set_timeframe_endpoint_timeframe_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "type": "object",
+                "title": "Payload"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Set Timeframe Endpoint Timeframe Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/set-asset": {
+      "post": {
+        "summary": "Set Asset Endpoint",
+        "description": "Set bot + chart symbol(s). Single symbol or up to 5 (same rule as /assets).",
+        "operationId": "set_asset_endpoint_set_asset_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "type": "object",
+                "title": "Payload"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Set Asset Endpoint Set Asset Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/account": {
+      "get": {
+        "summary": "Account",
+        "operationId": "account_account_get",
+        "parameters": [
+          {
+            "name": "scope",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "home or simulation",
+              "default": "simulation",
+              "title": "Scope"
+            },
+            "description": "home or simulation"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Account Account Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/analytics/metrics": {
+      "get": {
+        "summary": "Analytics Metrics",
+        "description": "Aggregated PnL, win rate, Sharpe proxy, strategy breakdown; last 50 trades for UI.",
+        "operationId": "analytics_metrics_analytics_metrics_get",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 10000,
+              "minimum": 10,
+              "default": 2000,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Analytics Metrics Analytics Metrics Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/capital_curve": {
+      "get": {
+        "summary": "Capital Curve",
+        "operationId": "capital_curve_capital_curve_get",
+        "parameters": [
+          {
+            "name": "scope",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "`home` = live Coinbase ledger; `simulation` = paper / fictional funds.",
+              "default": "simulation",
+              "title": "Scope"
+            },
+            "description": "`home` = live Coinbase ledger; `simulation` = paper / fictional funds."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": true
+                  },
+                  "title": "Response Capital Curve Capital Curve Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/deposit": {
+      "post": {
+        "summary": "Deposit",
+        "operationId": "deposit_deposit_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "type": "object",
+                "title": "Payload"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Deposit Deposit Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/withdraw": {
+      "post": {
+        "summary": "Withdraw",
+        "operationId": "withdraw_withdraw_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "type": "object",
+                "title": "Payload"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Withdraw Withdraw Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/reconcile-metrics": {
+      "get": {
+        "summary": "Reconcile Metrics",
+        "description": "Recompute drawdown / peak / recovery from balances + withdrawal counters (fixes stale DB after bugs or old runs).",
+        "operationId": "reconcile_metrics_reconcile_metrics_get",
+        "parameters": [
+          {
+            "name": "scope",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "simulation",
+              "title": "Scope"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Reconcile Metrics Reconcile Metrics Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/account/display-currency": {
+      "post": {
+        "summary": "Set Display Currency",
+        "description": "Persist UI display currency for API-scaled money fields. Book remains USD for *-USD strategies.\nBody: { \"currency\": \"GBP\" } or { \"display_currency\": \"GBP\", \"display_fx_per_usd\": 0.79 }\nOmit display_fx_per_usd to use env DISPLAY_FX_PER_USD or built-in table.",
+        "operationId": "set_display_currency_account_display_currency_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "type": "object",
+                "title": "Payload"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Set Display Currency Account Display Currency Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/account/clear-failsafe-errors": {
+      "post": {
+        "summary": "Clear Failsafe Errors",
+        "description": "Persist errors=0 and bump a nonce so the sim worker resets its in-memory FailSafeEngine counter.",
+        "operationId": "clear_failsafe_errors_account_clear_failsafe_errors_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Clear Failsafe Errors Account Clear Failsafe Errors Post"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auto-adjust/status": {
+      "get": {
+        "summary": "Auto Adjust Status",
+        "operationId": "auto_adjust_status_auto_adjust_status_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "boolean"
+                  },
+                  "type": "object",
+                  "title": "Response Auto Adjust Status Auto Adjust Status Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auto-adjust/toggle": {
+      "post": {
+        "summary": "Auto Adjust Toggle",
+        "operationId": "auto_adjust_toggle_auto_adjust_toggle_post",
+        "parameters": [
+          {
+            "name": "enabled",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "boolean",
+              "title": "Enabled"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "boolean"
+                  },
+                  "title": "Response Auto Adjust Toggle Auto Adjust Toggle Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/replay": {
+      "get": {
+        "summary": "Replay",
+        "operationId": "replay_replay_get",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 1000,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": true
+                  },
+                  "title": "Response Replay Replay Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Replay Clear",
+        "operationId": "replay_clear_replay_delete",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Replay Clear Replay Delete"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/logs": {
+      "get": {
+        "summary": "Logs",
+        "operationId": "logs_logs_get",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 100,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": true
+                  },
+                  "title": "Response Logs Logs Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/alerts": {
+      "get": {
+        "summary": "Alerts",
+        "operationId": "alerts_alerts_get",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 100,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": true
+                  },
+                  "title": "Response Alerts Alerts Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/integrations/telegram/test": {
+      "post": {
+        "summary": "Telegram Test",
+        "description": "Verify TELEGRAM_BOT_TOKEN + TELEGRAM_CHAT_ID / TELEGRAM_CHANNEL_ID from server env.",
+        "operationId": "telegram_test_integrations_telegram_test_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object",
+                  "title": "Response Telegram Test Integrations Telegram Test Post"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/alert-rules": {
+      "get": {
+        "summary": "Alert Rules Get",
+        "operationId": "alert_rules_get_alert_rules_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "type": "array",
+                  "title": "Response Alert Rules Get Alert Rules Get"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Alert Rules Add",
+        "operationId": "alert_rules_add_alert_rules_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "type": "object",
+                "title": "Payload"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Alert Rules Add Alert Rules Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/alert-rules/{rule_id}": {
+      "delete": {
+        "summary": "Alert Rules Delete",
+        "operationId": "alert_rules_delete_alert_rules__rule_id__delete",
+        "parameters": [
+          {
+            "name": "rule_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Rule Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Alert Rules Delete Alert Rules  Rule Id  Delete"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/external/decision": {
+      "post": {
+        "tags": [
+          "external"
+        ],
+        "summary": "Post External Decision",
+        "description": "Pure decision API for agents: structured decision only (no execution).",
+        "operationId": "post_external_decision_api_external_decision_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExternalDecisionResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/external/health": {
+      "get": {
+        "tags": [
+          "external"
+        ],
+        "summary": "External Api Health",
+        "description": "Lightweight ping for external integrations.",
+        "operationId": "external_api_health_api_external_health_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object",
+                  "title": "Response External Api Health Api External Health Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/brain/feedback": {
+      "post": {
+        "tags": [
+          "brain"
+        ],
+        "summary": "Post Brain Feedback",
+        "description": "Accept closed trade data \u2192 extract entry-causal features \u2192 P(win) + RL datasets.\nSame auth token as external decision when MIA_EXTERNAL_DECISION_TOKEN is set.",
+        "operationId": "post_brain_feedback_api_brain_feedback_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrainFeedbackResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/brain/health": {
+      "get": {
+        "tags": [
+          "brain"
+        ],
+        "summary": "Brain Health",
+        "operationId": "brain_health_api_brain_health_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object",
+                  "title": "Response Brain Health Api Brain Health Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/learning/pwin-summary": {
+      "get": {
+        "tags": [
+          "learning"
+        ],
+        "summary": "Pwin Summary",
+        "operationId": "pwin_summary_api_learning_pwin_summary_get",
+        "parameters": [
+          {
+            "name": "mode",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": "SIM",
+              "title": "Mode"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Pwin Summary Api Learning Pwin Summary Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/learning/memory-summary": {
+      "get": {
+        "tags": [
+          "learning"
+        ],
+        "summary": "Memory Summary",
+        "operationId": "memory_summary_api_learning_memory_summary_get",
+        "parameters": [
+          {
+            "name": "mode",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": "SIM",
+              "title": "Mode"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Memory Summary Api Learning Memory Summary Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/learning/rotation-snapshot": {
+      "get": {
+        "tags": [
+          "learning"
+        ],
+        "summary": "Rotation Snapshot",
+        "operationId": "rotation_snapshot_api_learning_rotation_snapshot_get",
+        "parameters": [
+          {
+            "name": "mode",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": "SIM",
+              "title": "Mode"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Rotation Snapshot Api Learning Rotation Snapshot Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/learning/threshold-optimizer": {
+      "get": {
+        "tags": [
+          "learning"
+        ],
+        "summary": "Threshold Optimizer",
+        "operationId": "threshold_optimizer_api_learning_threshold_optimizer_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Threshold Optimizer Api Learning Threshold Optimizer Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/sim/state": {
+      "get": {
+        "tags": [
+          "sim"
+        ],
+        "summary": "Get State",
+        "operationId": "get_state_sim_state_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SimStateResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/sim/config": {
+      "put": {
+        "tags": [
+          "sim"
+        ],
+        "summary": "Put Config",
+        "operationId": "put_config_sim_config_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SimConfigUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/sim/runtime-config": {
+      "put": {
+        "tags": [
+          "sim"
+        ],
+        "summary": "Put Runtime Config",
+        "operationId": "put_runtime_config_sim_runtime_config_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RuntimeConfigUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/sim/start": {
+      "post": {
+        "tags": [
+          "sim"
+        ],
+        "summary": "Post Start",
+        "operationId": "post_start_sim_start_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/sim/stop": {
+      "post": {
+        "tags": [
+          "sim"
+        ],
+        "summary": "Post Stop",
+        "operationId": "post_stop_sim_stop_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/sim/reset": {
+      "post": {
+        "tags": [
+          "sim"
+        ],
+        "summary": "Post Reset",
+        "operationId": "post_reset_sim_reset_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SimResetRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/sim/audit-trades": {
+      "get": {
+        "tags": [
+          "sim"
+        ],
+        "summary": "Get Sim Audit Trades",
+        "description": "Terminal-style legs (BUY/SELL) \u2014 latest first.",
+        "operationId": "get_sim_audit_trades_sim_audit_trades_get",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 5000,
+              "minimum": 1,
+              "default": 500,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Get Sim Audit Trades Sim Audit Trades Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/metrics": {
+      "get": {
+        "tags": [
+          "metrics"
+        ],
+        "summary": "Get Metrics",
+        "operationId": "get_metrics_metrics_get",
+        "parameters": [
+          {
+            "name": "days",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 3650,
+              "minimum": 1,
+              "default": 30,
+              "title": "Days"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MetricsResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/orders": {
+      "get": {
+        "tags": [
+          "orders"
+        ],
+        "summary": "Get Orders",
+        "operationId": "get_orders_orders_get",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 1000,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/OrderResponse"
+                  },
+                  "title": "Response Get Orders Orders Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/": {
+      "get": {
+        "summary": "Root",
+        "operationId": "root__get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object",
+                  "title": "Response Root  Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/health": {
+      "get": {
+        "summary": "Health",
+        "operationId": "health_health_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object",
+                  "title": "Response Health Health Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "ActionResponse": {
+        "properties": {
+          "message": {
+            "type": "string",
+            "title": "Message"
+          }
+        },
+        "type": "object",
+        "required": [
+          "message"
+        ],
+        "title": "ActionResponse"
+      },
+      "ActionResult": {
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "title": "Ok",
+            "default": true
+          },
+          "state": {
+            "$ref": "#/components/schemas/SimStateResponse"
+          }
+        },
+        "type": "object",
+        "required": [
+          "state"
+        ],
+        "title": "ActionResult"
+      },
+      "BotStatus": {
+        "properties": {
+          "running": {
+            "type": "boolean",
+            "title": "Running"
+          },
+          "live_running": {
+            "type": "boolean",
+            "title": "Live Running",
+            "default": false
+          },
+          "simulation_running": {
+            "type": "boolean",
+            "title": "Simulation Running",
+            "default": false
+          },
+          "mode": {
+            "type": "string",
+            "title": "Mode"
+          },
+          "execution_mode": {
+            "type": "string",
+            "title": "Execution Mode",
+            "default": "SIM"
+          },
+          "system_status": {
+            "type": "string",
+            "title": "System Status",
+            "default": "RUNNING"
+          },
+          "shutdown_reason": {
+            "type": "string",
+            "title": "Shutdown Reason",
+            "default": ""
+          },
+          "user_stop_requested": {
+            "type": "boolean",
+            "title": "User Stop Requested",
+            "default": false
+          },
+          "symbols": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Symbols"
+          },
+          "timeframe": {
+            "type": "string",
+            "title": "Timeframe"
+          },
+          "effective_timeframe": {
+            "type": "string",
+            "title": "Effective Timeframe",
+            "default": "1m"
+          },
+          "equity": {
+            "type": "number",
+            "title": "Equity"
+          },
+          "equity_book_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Equity Book Usd"
+          },
+          "recovery_mode": {
+            "type": "string",
+            "title": "Recovery Mode",
+            "default": "NORMAL"
+          },
+          "recovery_drawdown": {
+            "type": "number",
+            "title": "Recovery Drawdown",
+            "default": 0.0
+          },
+          "capital_safe_mode": {
+            "type": "boolean",
+            "title": "Capital Safe Mode",
+            "default": false
+          },
+          "capital_snapshot": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Capital Snapshot"
+          },
+          "display_currency": {
+            "type": "string",
+            "title": "Display Currency",
+            "default": "GBP"
+          },
+          "display_currency_symbol": {
+            "type": "string",
+            "title": "Display Currency Symbol",
+            "default": "\u00a3"
+          },
+          "display_fx_per_usd": {
+            "type": "number",
+            "title": "Display Fx Per Usd",
+            "default": 0.79
+          },
+          "book_currency": {
+            "type": "string",
+            "title": "Book Currency",
+            "default": "USD"
+          }
+        },
+        "type": "object",
+        "required": [
+          "running",
+          "mode",
+          "symbols",
+          "timeframe",
+          "equity"
+        ],
+        "title": "BotStatus"
+      },
+      "BrainDecisionMetadata": {
+        "properties": {
+          "pwin": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Pwin",
+            "default": 0.5
+          },
+          "regime": {
+            "type": "string",
+            "title": "Regime",
+            "description": "Agent/inferred regime; UNKNOWN when missing.",
+            "default": ""
+          },
+          "config_used": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Config Used"
+          },
+          "strategy_agent": {
+            "type": "string",
+            "title": "Strategy Agent",
+            "description": "Selected strategy agent when multi-agent stack ran (e.g. trend_agent).",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "title": "BrainDecisionMetadata",
+        "description": "Learning/UI sync: P(win) used or supplied, regime label, effective config snapshot."
+      },
+      "BrainFeedbackResponse": {
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "title": "Ok"
+          },
+          "ingested_pwin": {
+            "type": "boolean",
+            "title": "Ingested Pwin",
+            "default": false
+          },
+          "ingested_rl": {
+            "type": "boolean",
+            "title": "Ingested Rl",
+            "default": false
+          },
+          "feature_dim": {
+            "type": "integer",
+            "title": "Feature Dim",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "ok"
+        ],
+        "title": "BrainFeedbackResponse",
+        "description": "POST /api/brain/feedback \u2014 always returns 200 with explicit ok flag."
+      },
+      "ExternalDecisionResponse": {
+        "properties": {
+          "signal": {
+            "type": "string",
+            "enum": [
+              "BUY",
+              "SELL",
+              "WAIT"
+            ],
+            "title": "Signal"
+          },
+          "confidence": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Confidence"
+          },
+          "entryQuality": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Entryquality"
+          },
+          "tradeGrade": {
+            "type": "string",
+            "enum": [
+              "A+",
+              "A",
+              "B",
+              "C"
+            ],
+            "title": "Tradegrade"
+          },
+          "positionSize": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Positionsize"
+          },
+          "tp": {
+            "type": "number",
+            "maximum": 0.5,
+            "minimum": 0.0,
+            "title": "Tp",
+            "description": "Take-profit fraction of price (0.02 = 2%). Use 0 when brain defers TP to the agent."
+          },
+          "sl": {
+            "type": "number",
+            "maximum": 0.35,
+            "minimum": 0.001,
+            "title": "Sl",
+            "description": "Stop-loss size as fraction of price"
+          },
+          "reasoning": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Reasoning"
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/BrainDecisionMetadata"
+          },
+          "version": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Version",
+            "description": "API contract version for agent compatibility checks"
+          }
+        },
+        "type": "object",
+        "required": [
+          "signal",
+          "confidence",
+          "entryQuality",
+          "tradeGrade",
+          "positionSize",
+          "tp",
+          "sl",
+          "reasoning",
+          "metadata",
+          "version"
+        ],
+        "title": "ExternalDecisionResponse",
+        "description": "Stable agent contract: WAIT = no trade / hold flat (never null fields)."
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "MetricsResponse": {
+        "properties": {
+          "total_pnl": {
+            "type": "number",
+            "title": "Total Pnl",
+            "default": 0.0
+          },
+          "win_rate": {
+            "type": "number",
+            "title": "Win Rate",
+            "default": 0.0
+          },
+          "sharpe": {
+            "type": "number",
+            "title": "Sharpe",
+            "default": 0.0
+          },
+          "max_drawdown": {
+            "type": "number",
+            "title": "Max Drawdown",
+            "default": 0.0
+          },
+          "trades": {
+            "type": "integer",
+            "title": "Trades",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "MetricsResponse"
+      },
+      "OrderResponse": {
+        "properties": {
+          "id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Symbol"
+          },
+          "side": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Side"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "retries": {
+            "type": "integer",
+            "title": "Retries",
+            "default": 0
+          },
+          "filled_price": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Filled Price"
+          },
+          "timestamp": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timestamp"
+          }
+        },
+        "type": "object",
+        "title": "OrderResponse"
+      },
+      "PortfolioResponse": {
+        "properties": {
+          "equity": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array",
+            "title": "Equity"
+          },
+          "trades": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Trades"
+          },
+          "pnl": {
+            "type": "number",
+            "title": "Pnl"
+          },
+          "realized_pnl": {
+            "type": "number",
+            "title": "Realized Pnl",
+            "default": 0.0
+          },
+          "unrealized_pnl": {
+            "type": "number",
+            "title": "Unrealized Pnl",
+            "default": 0.0
+          },
+          "open_positions": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Open Positions"
+          },
+          "closed_trade_count": {
+            "type": "integer",
+            "title": "Closed Trade Count",
+            "default": 0
+          },
+          "open_position_count": {
+            "type": "integer",
+            "title": "Open Position Count",
+            "default": 0
+          },
+          "cash": {
+            "type": "number",
+            "title": "Cash",
+            "default": 0.0
+          },
+          "invested": {
+            "type": "number",
+            "title": "Invested",
+            "default": 0.0
+          },
+          "gain_pot": {
+            "type": "number",
+            "title": "Gain Pot",
+            "default": 0.0
+          },
+          "audit_trades": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Audit Trades"
+          },
+          "display_currency": {
+            "type": "string",
+            "title": "Display Currency",
+            "default": "GBP"
+          },
+          "display_currency_symbol": {
+            "type": "string",
+            "title": "Display Currency Symbol",
+            "default": "\u00a3"
+          },
+          "display_fx_per_usd": {
+            "type": "number",
+            "title": "Display Fx Per Usd",
+            "default": 0.79
+          },
+          "book_currency": {
+            "type": "string",
+            "title": "Book Currency",
+            "default": "USD"
+          }
+        },
+        "type": "object",
+        "required": [
+          "equity",
+          "trades",
+          "pnl"
+        ],
+        "title": "PortfolioResponse"
+      },
+      "RuntimeConfigUpdate": {
+        "properties": {
+          "patch": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Patch",
+            "description": "Key/value overrides for runtime_config (snake_case keys as in core/config_runtime.py)."
+          }
+        },
+        "type": "object",
+        "title": "RuntimeConfigUpdate",
+        "description": "PATCH-style body: shallow-merge `patch` into sim `runtime_config`, then clamp."
+      },
+      "SimConfigUpdate": {
+        "properties": {
+          "symbols": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 5,
+            "minItems": 1,
+            "title": "Symbols"
+          },
+          "timeframe": {
+            "type": "string",
+            "title": "Timeframe"
+          },
+          "starting_capital": {
+            "type": "number",
+            "exclusiveMinimum": 0.0,
+            "title": "Starting Capital"
+          },
+          "max_pos_pct": {
+            "type": "number",
+            "maximum": 1.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Max Pos Pct"
+          },
+          "runtime_config": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runtime Config",
+            "description": "Optional shallow merge into persisted runtime_config (then clamped). Omit to leave unchanged."
+          }
+        },
+        "type": "object",
+        "required": [
+          "timeframe",
+          "starting_capital",
+          "max_pos_pct"
+        ],
+        "title": "SimConfigUpdate"
+      },
+      "SimResetRequest": {
+        "properties": {
+          "symbols": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 5,
+            "minItems": 1,
+            "title": "Symbols"
+          },
+          "timeframe": {
+            "type": "string",
+            "title": "Timeframe",
+            "default": "15m"
+          },
+          "starting_capital": {
+            "type": "number",
+            "exclusiveMinimum": 0.0,
+            "title": "Starting Capital",
+            "default": 10000
+          },
+          "max_pos_pct": {
+            "type": "number",
+            "maximum": 1.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Max Pos Pct",
+            "default": 0.02
+          }
+        },
+        "type": "object",
+        "title": "SimResetRequest"
+      },
+      "SimStateResponse": {
+        "properties": {
+          "running": {
+            "type": "boolean",
+            "title": "Running"
+          },
+          "symbol": {
+            "type": "string",
+            "title": "Symbol"
+          },
+          "symbols": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Symbols"
+          },
+          "timeframe": {
+            "type": "string",
+            "title": "Timeframe"
+          },
+          "starting_capital": {
+            "type": "number",
+            "title": "Starting Capital"
+          },
+          "equity": {
+            "type": "number",
+            "title": "Equity"
+          },
+          "peak_equity": {
+            "type": "number",
+            "title": "Peak Equity"
+          },
+          "drawdown": {
+            "type": "number",
+            "title": "Drawdown"
+          },
+          "drawdown_mode": {
+            "type": "string",
+            "title": "Drawdown Mode"
+          },
+          "max_pos_pct": {
+            "type": "number",
+            "title": "Max Pos Pct"
+          },
+          "current_exposure": {
+            "type": "number",
+            "title": "Current Exposure"
+          },
+          "brain_score": {
+            "type": "number",
+            "title": "Brain Score"
+          },
+          "brain_mode": {
+            "type": "string",
+            "title": "Brain Mode"
+          },
+          "brain_max_exposure": {
+            "type": "number",
+            "title": "Brain Max Exposure"
+          },
+          "brain_max_positions": {
+            "type": "integer",
+            "title": "Brain Max Positions"
+          },
+          "market_sentiment": {
+            "type": "string",
+            "title": "Market Sentiment"
+          },
+          "news_risk_score": {
+            "type": "number",
+            "title": "News Risk Score"
+          },
+          "news_positive_score": {
+            "type": "number",
+            "title": "News Positive Score"
+          },
+          "execution_mode": {
+            "type": "string",
+            "title": "Execution Mode",
+            "description": "SIM / LIVE execution context",
+            "default": "SIM"
+          },
+          "runtime_config": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Runtime Config",
+            "description": "Clamped runtime brain config (merged with defaults server-side)."
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "running",
+          "symbol",
+          "symbols",
+          "timeframe",
+          "starting_capital",
+          "equity",
+          "peak_equity",
+          "drawdown",
+          "drawdown_mode",
+          "max_pos_pct",
+          "current_exposure",
+          "brain_score",
+          "brain_mode",
+          "brain_max_exposure",
+          "brain_max_positions",
+          "market_sentiment",
+          "news_risk_score",
+          "news_positive_score"
+        ],
+        "title": "SimStateResponse",
+        "description": "Sim snapshot for UI \u2014 includes `runtime_config` (brain / risk / TP-SL / RL knobs)."
+      },
+      "SimTradeResponse": {
+        "properties": {
+          "timestamp": {
+            "type": "string",
+            "title": "Timestamp"
+          },
+          "symbol": {
+            "type": "string",
+            "title": "Symbol"
+          },
+          "scenario": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scenario"
+          },
+          "strategy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Strategy"
+          },
+          "side": {
+            "type": "string",
+            "title": "Side"
+          },
+          "entry": {
+            "type": "number",
+            "title": "Entry"
+          },
+          "exit": {
+            "type": "number",
+            "title": "Exit"
+          },
+          "gross_pnl": {
+            "type": "number",
+            "title": "Gross Pnl"
+          },
+          "fees": {
+            "type": "number",
+            "title": "Fees"
+          },
+          "pnl": {
+            "type": "number",
+            "title": "Pnl"
+          },
+          "max_price_after_entry": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Price After Entry"
+          },
+          "min_price_after_entry": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Price After Entry"
+          },
+          "mfe_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mfe Pct"
+          },
+          "mae_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mae Pct"
+          },
+          "duration_sec": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Sec"
+          },
+          "trade_grade": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trade Grade"
+          },
+          "market_regime": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Regime"
+          },
+          "execution_mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Execution Mode"
+          }
+        },
+        "type": "object",
+        "required": [
+          "timestamp",
+          "symbol",
+          "side",
+          "entry",
+          "exit",
+          "gross_pnl",
+          "fees",
+          "pnl"
+        ],
+        "title": "SimTradeResponse"
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
+      }
+    }
+  }
+}

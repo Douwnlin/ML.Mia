@@ -210,10 +210,9 @@ function InspectorRow({
 }
 
 export function InspectorOverview({ symbols }: { symbols: string[] }) {
-  // One batch request for all watched symbols instead of N parallel hooks.
-  // The query key includes the sorted symbol list so adding/removing a watch
-  // refetches automatically. Per-symbol failures come back inside `results`
-  // so they don't fail the whole panel.
+  const { toast } = useToast();
+  const prevFailedRef = useRef<Set<string>>(new Set());
+
   const sortedKey = [...symbols].sort();
   const { data, isLoading, isError, isFetching, error, refetch } = useQuery({
     queryKey: ["inspectTradingSignalBatch", "live", sortedKey],
@@ -224,8 +223,6 @@ export function InspectorOverview({ symbols }: { symbols: string[] }) {
     staleTime: 10000,
     retry: 1,
   });
-
-  if (symbols.length === 0) return null;
 
   const entriesBySymbol = new Map<string, SignalInspectionBatchEntry>();
   for (const r of data?.results ?? []) {
@@ -240,8 +237,6 @@ export function InspectorOverview({ symbols }: { symbols: string[] }) {
     void refetch();
   };
 
-  const { toast } = useToast();
-  const prevFailedRef = useRef<Set<string>>(new Set());
   useEffect(() => {
     if (!data) return;
     const currentFailed = new Set(failedSymbols);
@@ -268,6 +263,8 @@ export function InspectorOverview({ symbols }: { symbols: string[] }) {
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data]);
+
+  if (symbols.length === 0) return null;
 
   return (
     <Card

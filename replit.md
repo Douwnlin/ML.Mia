@@ -51,11 +51,47 @@ For subsystems that don't already expose status (background loops, internal
 caches), add a small heartbeat getter to the lib file (see
 `getRiskMonitorHeartbeat`, `getThresholdOptimizerStatus` for the pattern).
 
+## Shared Library (`lib/shared`)
+- `@workspace/shared` — shared config schema, Zod schemas, types, constants
+- `config-meta.ts` — 42 config field definitions across 8 groups with type/label/description/min/max/step/default/wired metadata
+- Used by both frontend (dynamic config form) and API server (`GET /api/config/schema`)
+
+## ML Subsystems
+
+### P(win) Model (`artifacts/api-server/src/lib/pwin-model.ts`)
+- L2-regularized logistic regression trained on trade lessons (min 30 samples)
+- 24 features: one-hot regime (5), predicted-next regime (5), one-hot strategy (5), RSI, MACD histogram, ATR%, BB position, recent win rate, expectancy, loss streak, hour sin/cos
+- `trainPwinModel(mode)` — 500-iteration gradient descent, saves weights to `pwin_models` table
+- `predictPwin(mode, ctx)` — sigmoid(w·x + b), 60s model cache
+- `schedulePwinRetrain(mode)` — throttled to once per 5 minutes
+- `getMinPwinThreshold(mode)` / `setMinPwinThreshold(mode, value)` — parameter override for p(win) gate (default 0 = disabled)
+- Gates BUY entries in both live (`trading.ts`) and paper (`simulator.ts`) paths
+
+### Regime Predictor (`artifacts/api-server/src/lib/regime-predictor.ts`)
+- Markov chain transition matrix built from `trade_lessons` table
+- Per-symbol consecutive regime transitions (regime[i] → regime[i+1])
+- `predictNextRegime(mode, current)` → {predicted, prob, distribution}
+- 5-minute cache, `rebuildRegimePredictor(mode)` forces rebuild
+- Predicted next regime feeds into p(win) model features
+
+### Learning Routes
+- `GET /api/learning/pwin-model?mode=paper` — model summary + threshold
+- `POST /api/learning/pwin-model/retrain` — trigger immediate retrain
+- `POST /api/learning/pwin-model/threshold` — set minPwin threshold
+- `GET /api/learning/regime-prediction?mode=paper&current=volatile` — next-regime distribution
+- `POST /api/learning/regime-prediction/rebuild` — rebuild predictor
+
 ## Database Schema (`lib/db/src/schema/trading.ts`)
 - `agent_config` — strategy, risk tolerance, position sizing settings
 - `trades` — trade history with PnL
-- `positions` — open positions
+- `positions` — open positions (includes `entrySnapshot` jsonb for pwin trainer, `regimeAtEntry`)
 - `portfolio_snapshots` — daily portfolio performance history
+- `trade_lessons` — per-trade lessons with regime, outcome, signalSnapshot for ML training
+- `trade_outcomes` — detailed closed-trade stats (MFE, MAE, hold time, exit reason)
+- `strategy_memory` — aggregated win/loss/PnL by strategy+symbol+regime+mode
+- `pwin_models` — p(win) model weights, bias, accuracy, brierScore (unique on mode)
+- `parameter_overrides` — user-pinned parameter values (scope + paramKey)
+- `parameter_changes` — audit log of parameter changes
 
 ## Trading Engine (`artifacts/api-server/src/lib/trading-engine.ts`)
 - Generates simulated OHLCV price data with technical indicators

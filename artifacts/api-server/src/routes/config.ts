@@ -6,13 +6,10 @@ import {
   serializeConfigForApi,
 } from "../lib/agent-config.js";
 import { invalidateLearningFlags } from "../lib/learning-control.js";
+import { CONFIG_FIELDS, CONFIG_GROUPS } from "@workspace/shared";
 
 const router: IRouter = Router();
 
-/**
- * GET /api/config
- * Returns the current agent configuration (secrets masked).
- */
 router.get("/", async (_req, res) => {
   try {
     const c = await getOrInitAgentConfig();
@@ -23,11 +20,10 @@ router.get("/", async (_req, res) => {
   }
 });
 
-/**
- * POST /api/config
- * Validates and applies a partial config patch. Rejects invalid configs with
- * 400 + per-field error list. Logs every successful change with a timestamp.
- */
+router.get("/schema", (_req, res) => {
+  return res.json({ groups: CONFIG_GROUPS, fields: CONFIG_FIELDS });
+});
+
 router.post("/", async (req, res) => {
   const patch = (req.body ?? {}) as Record<string, unknown>;
   if (typeof patch !== "object" || Array.isArray(patch)) {
