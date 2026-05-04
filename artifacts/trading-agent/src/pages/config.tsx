@@ -53,22 +53,23 @@ export default function Config() {
 
   useEffect(() => {
     if (config) {
+      const raw = config as unknown as Record<string, unknown>;
       const vals: Record<string, unknown> = {};
       for (const field of CONFIG_FIELDS) {
-        if (field.key in (config as Record<string, unknown>)) {
-          vals[field.key] = (config as Record<string, unknown>)[field.key];
+        if (field.key in raw) {
+          vals[field.key] = raw[field.key];
         }
       }
-      vals["externalModelUrl"] = (config as Record<string, unknown>)["externalModelUrl"] ?? "";
+      vals["externalModelUrl"] = raw["externalModelUrl"] ?? "";
       setFormValues(vals);
-      setExternalModelUrl(String((config as Record<string, unknown>)["externalModelUrl"] ?? ""));
+      setExternalModelUrl(String(raw["externalModelUrl"] ?? ""));
     }
   }, [config]);
 
   const dirtyKeys = useMemo(() => {
     if (!config) return new Set<string>();
     const dirty = new Set<string>();
-    const cfgAny = config as Record<string, unknown>;
+    const cfgAny = config as unknown as Record<string, unknown>;
     for (const [key, val] of Object.entries(formValues)) {
       if (key === "externalModelUrl") continue;
       if (JSON.stringify(cfgAny[key]) !== JSON.stringify(val)) {
@@ -111,14 +112,15 @@ export default function Config() {
 
   const handleReset = () => {
     if (config) {
+      const raw = config as unknown as Record<string, unknown>;
       const vals: Record<string, unknown> = {};
       for (const field of CONFIG_FIELDS) {
-        if (field.key in (config as Record<string, unknown>)) {
-          vals[field.key] = (config as Record<string, unknown>)[field.key];
+        if (field.key in raw) {
+          vals[field.key] = raw[field.key];
         }
       }
       setFormValues(vals);
-      setExternalModelUrl(String((config as Record<string, unknown>)["externalModelUrl"] ?? ""));
+      setExternalModelUrl(String(raw["externalModelUrl"] ?? ""));
     }
   };
 
@@ -235,7 +237,7 @@ export default function Config() {
             <div className="flex items-center gap-2">
               <Link2 className="w-4 h-4 text-orange-400" />
               <CardTitle>Coinbase Integration</CardTitle>
-              {(config as Record<string, unknown>)?.coinbaseConnected ? (
+              {(config as unknown as Record<string, unknown>)?.coinbaseConnected ? (
                 <span className="text-xs font-mono font-semibold px-2 py-0.5 rounded border uppercase tracking-wider bg-emerald-500/10 text-emerald-400 border-emerald-500/20">
                   Connected
                 </span>
@@ -245,7 +247,7 @@ export default function Config() {
                 </span>
               )}
             </div>
-            {(config as Record<string, unknown>)?.coinbaseConnected && (
+            {Boolean((config as unknown as Record<string, unknown>)?.coinbaseConnected) && (
               <Button variant="ghost" size="sm" className="text-red-400 hover:text-red-300 hover:bg-red-500/10 h-7 px-2 text-xs" onClick={handleDisconnectCoinbase}>
                 Disconnect
               </Button>
@@ -256,17 +258,17 @@ export default function Config() {
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          {(config as Record<string, unknown>)?.coinbaseConnected ? (
+          {(config as unknown as Record<string, unknown>)?.coinbaseConnected ? (
             <div className="space-y-3">
               <div className="flex items-start gap-3 bg-emerald-500/5 border border-emerald-500/20 rounded-lg px-4 py-3 text-sm">
                 <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
                 <div>
                   <p className="font-semibold text-emerald-400">Coinbase account connected</p>
                   <p className="text-muted-foreground mt-0.5">
-                    API Key: <span className="font-mono">{(config as Record<string, unknown>)?.coinbaseApiKey as string}</span>
+                    API Key: <span className="font-mono">{String((config as unknown as Record<string, unknown>)?.coinbaseApiKey ?? "")}</span>
                   </p>
                   <p className="text-muted-foreground">
-                    Secret: <span className="font-mono">{(config as Record<string, unknown>)?.coinbaseApiSecret as string}</span>
+                    Secret: <span className="font-mono">{String((config as unknown as Record<string, unknown>)?.coinbaseApiSecret ?? "")}</span>
                   </p>
                 </div>
               </div>
