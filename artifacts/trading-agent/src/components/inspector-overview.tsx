@@ -209,15 +209,15 @@ function InspectorRow({
   );
 }
 
-export function InspectorOverview({ symbols }: { symbols: string[] }) {
+export function InspectorOverview({ symbols, mode = "live" }: { symbols: string[]; mode?: "live" | "paper" }) {
   const { toast } = useToast();
   const prevFailedRef = useRef<Set<string>>(new Set());
 
   const sortedKey = [...symbols].sort();
   const { data, isLoading, isError, isFetching, error, refetch } = useQuery({
-    queryKey: ["inspectTradingSignalBatch", "live", sortedKey],
+    queryKey: ["inspectTradingSignalBatch", mode, sortedKey],
     queryFn: () =>
-      inspectTradingSignalBatch({ symbols, mode: "live" }),
+      inspectTradingSignalBatch({ symbols, mode }),
     enabled: symbols.length > 0,
     refetchInterval: 15000,
     staleTime: 10000,
@@ -268,16 +268,16 @@ export function InspectorOverview({ symbols }: { symbols: string[] }) {
 
   return (
     <Card
-      className="border-sky-400/20 mt-2"
+      className={`${mode === "paper" ? "border-emerald-500/20" : "border-sky-400/20"} mt-2`}
       data-testid="card-inspector-overview"
     >
       <CardHeader className="pb-3">
         <div className="flex items-center justify-between gap-2 flex-wrap">
           <div className="flex items-center gap-2">
-            <Microscope className="w-4 h-4 text-sky-300" />
+            <Microscope className={`w-4 h-4 ${mode === "paper" ? "text-emerald-400" : "text-sky-300"}`} />
             <CardTitle className="text-base">What would MIA do?</CardTitle>
-            <span className="text-xs font-mono font-semibold px-2 py-0.5 rounded border uppercase tracking-wider bg-sky-400/10 text-sky-300 border-sky-400/20">
-              Live preview
+            <span className={`text-xs font-mono font-semibold px-2 py-0.5 rounded border uppercase tracking-wider ${mode === "paper" ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/20" : "bg-sky-400/10 text-sky-300 border-sky-400/20"}`}>
+              {mode === "paper" ? "Paper preview" : "Live preview"}
             </span>
           </div>
           <div className="flex items-center gap-3">

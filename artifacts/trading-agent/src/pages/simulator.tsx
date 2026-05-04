@@ -21,6 +21,7 @@ import { useAgentRunner } from "@/contexts/agent-runner-context";
 import { SymbolPicker } from "@/components/symbol-picker";
 import { ConcurrentTradesPicker } from "@/components/concurrent-trades-picker";
 import { TradingViewChart } from "@/components/tradingview-chart";
+import { InspectorOverview } from "@/components/inspector-overview";
 import { SellDialog, type SellTarget } from "@/components/sell-dialog";
 import { HeldFor } from "@/components/held-for";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -327,6 +328,9 @@ export default function Simulator() {
           </CardContent>
         </Card>
       )}
+
+      <InspectorOverview symbols={selectedSymbols} mode="paper" />
+
       {/* Watchlist */}
       <div className="flex items-center justify-between mt-8 mb-4">
         <h2 className="text-xl font-bold tracking-tight">
