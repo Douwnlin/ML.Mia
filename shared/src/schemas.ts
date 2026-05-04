@@ -10,20 +10,20 @@ import type {
 
 /**
  * Runtime parsers for fetch() — failures surface as ZodError (fail fast in dev / tests).
- * Field shapes must match `components.schemas.*` in shared/openapi.json.
+ * Field shapes must match `components.schemas.*` in `openapi.json` (repo `shared/`).
  */
-export const brainDecisionMetadataSchema = z.object({
-  pwin: z.number(),
-  regime: z.string(),
-  config_used: z.record(z.string(), z.unknown()),
-  strategy_agent: z.string().default(""),
-});
+export const brainDecisionMetadataSchema = z
+  .object({
+    pwin: z.number().min(0).max(1).default(0.5),
+    regime: z.string().default(""),
+    config_used: z.record(z.string(), z.unknown()).default({}),
+    strategy_agent: z.string().default(""),
+  })
+  .passthrough();
 
 export const externalDecisionResponseSchema: z.ZodType<ExternalDecisionResponse> = z.object({
   signal: z.enum(["BUY", "SELL", "WAIT"]),
   confidence: z.number(),
-  pwin: z.number(),
-  regime: z.string(),
   entryQuality: z.number(),
   tradeGrade: z.enum(["A+", "A", "B", "C"]),
   positionSize: z.number(),

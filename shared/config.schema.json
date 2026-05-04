@@ -1,0 +1,94 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://mia.local/schema/config.bundle",
+  "title": "MiaConfigContract",
+  "description": "HTTP config bodies for sim/runtime. Keep in sync with components.schemas in shared/openapi.json.",
+  "$defs": {
+    "RuntimeConfigUpdate": {
+      "type": "object",
+      "description": "PATCH-style body: shallow-merge `patch` into sim `runtime_config`, then clamp.",
+      "additionalProperties": false,
+      "properties": {
+        "patch": {
+          "type": "object",
+          "additionalProperties": true,
+          "title": "Patch",
+          "description": "Key/value overrides for runtime_config (snake_case keys as in core/config_runtime.py)."
+        }
+      },
+      "required": []
+    },
+    "SimConfigUpdate": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "symbols": {
+          "type": "array",
+          "items": { "type": "string" },
+          "minItems": 1,
+          "maxItems": 5,
+          "title": "Symbols"
+        },
+        "timeframe": {
+          "type": "string",
+          "title": "Timeframe"
+        },
+        "starting_capital": {
+          "type": "number",
+          "exclusiveMinimum": 0.0,
+          "title": "Starting Capital"
+        },
+        "max_pos_pct": {
+          "type": "number",
+          "exclusiveMinimum": 0.0,
+          "maximum": 1.0,
+          "title": "Max Pos Pct"
+        },
+        "runtime_config": {
+          "title": "Runtime Config",
+          "description": "Optional shallow merge into persisted runtime_config (then clamped). Omit to leave unchanged.",
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": true
+            },
+            { "type": "null" }
+          ]
+        }
+      },
+      "required": ["timeframe", "starting_capital", "max_pos_pct"]
+    },
+    "SimResetRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "symbols": {
+          "type": "array",
+          "items": { "type": "string" },
+          "minItems": 1,
+          "maxItems": 5,
+          "title": "Symbols"
+        },
+        "timeframe": {
+          "type": "string",
+          "title": "Timeframe",
+          "default": "15m"
+        },
+        "starting_capital": {
+          "type": "number",
+          "exclusiveMinimum": 0.0,
+          "title": "Starting Capital",
+          "default": 10000
+        },
+        "max_pos_pct": {
+          "type": "number",
+          "exclusiveMinimum": 0.0,
+          "maximum": 1.0,
+          "title": "Max Pos Pct",
+          "default": 0.02
+        }
+      },
+      "required": []
+    }
+  }
+}

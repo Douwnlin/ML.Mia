@@ -1,0 +1,114 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://mia.local/schema/decision.response",
+  "title": "ExternalDecisionResponse",
+  "$defs": {
+    "BrainDecisionMetadata": {
+      "type": "object",
+      "description": "Learning/UI sync: P(win), regime label, effective config snapshot.",
+      "properties": {
+        "pwin": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 1.0,
+          "title": "Pwin",
+          "default": 0.5
+        },
+        "regime": {
+          "type": "string",
+          "title": "Regime",
+          "description": "Agent/inferred regime; UNKNOWN when missing.",
+          "default": ""
+        },
+        "config_used": {
+          "type": "object",
+          "additionalProperties": true,
+          "title": "Config Used"
+        },
+        "strategy_agent": {
+          "type": "string",
+          "title": "Strategy Agent",
+          "description": "Selected strategy agent when multi-agent stack ran (e.g. trend_agent).",
+          "default": ""
+        }
+      },
+      "additionalProperties": true
+    },
+    "ExternalDecisionResponse": {
+      "type": "object",
+      "description": "Stable agent contract: WAIT = no trade / hold flat (never null fields).",
+      "additionalProperties": false,
+      "properties": {
+        "signal": {
+          "type": "string",
+          "enum": ["BUY", "SELL", "WAIT"],
+          "title": "Signal"
+        },
+        "confidence": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 1.0,
+          "title": "Confidence"
+        },
+        "entryQuality": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 1.0,
+          "title": "Entryquality"
+        },
+        "tradeGrade": {
+          "type": "string",
+          "enum": ["A+", "A", "B", "C"],
+          "title": "Tradegrade"
+        },
+        "positionSize": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 1.0,
+          "title": "Positionsize"
+        },
+        "tp": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 0.5,
+          "title": "Tp",
+          "description": "Take-profit fraction of price (0.02 = 2%). Use 0 when brain defers TP to the agent."
+        },
+        "sl": {
+          "type": "number",
+          "minimum": 0.001,
+          "maximum": 0.35,
+          "title": "Sl",
+          "description": "Stop-loss size as fraction of price"
+        },
+        "reasoning": {
+          "type": "array",
+          "items": { "type": "string" },
+          "title": "Reasoning"
+        },
+        "metadata": {
+          "$ref": "#/$defs/BrainDecisionMetadata"
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1,
+          "title": "Version",
+          "description": "API contract version for agent compatibility checks"
+        }
+      },
+      "required": [
+        "signal",
+        "confidence",
+        "entryQuality",
+        "tradeGrade",
+        "positionSize",
+        "tp",
+        "sl",
+        "reasoning",
+        "metadata",
+        "version"
+      ]
+    }
+  },
+  "$ref": "#/$defs/ExternalDecisionResponse"
+}

@@ -2,14 +2,14 @@ import { z } from "zod";
 
 /**
  * Mirrors `SimConfigUpdate` in OpenAPI — validate UI payloads before PUT /sim/config.
- * If this diverges from `shared/openapi.json`, `web` typecheck + runtime parse will fail.
+ * If this diverges from `openapi.json` / `config.schema.json` in repo `shared/`, typecheck + runtime parse will fail.
  */
 export const simConfigUpdateSchema = z.object({
   symbols: z.array(z.string()).min(1).max(5),
   timeframe: z.string().min(1),
   starting_capital: z.number().positive(),
   max_pos_pct: z.number().positive().max(1),
-  runtime_config: z.record(z.string(), z.unknown()).optional(),
+  runtime_config: z.union([z.record(z.string(), z.unknown()), z.null()]).optional(),
 });
 
 export type SimConfigUpdateInput = z.infer<typeof simConfigUpdateSchema>;

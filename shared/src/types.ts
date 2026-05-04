@@ -1,6 +1,6 @@
 /**
- * Domain types generated from the OpenAPI contract (`shared/openapi.json`).
- * Run: `python scripts/export_openapi.py` then `npm run contract:codegen` at repo root.
+ * Domain types generated from the OpenAPI contract (`openapi.json` in this package / repo `shared/openapi.json`).
+ * Regenerate: `npx openapi-typescript openapi.json -o src/generated/openapi.d.ts` from the `shared/` package directory.
  *
  * Do not hand-edit `src/generated/openapi.d.ts`.
  */

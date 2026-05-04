@@ -36,6 +36,7 @@ minimumReleaseAgeExclude:
 
 packages:
   - artifacts/*
+  - shared
   - lib/*
   - lib/integrations/*
   - scripts

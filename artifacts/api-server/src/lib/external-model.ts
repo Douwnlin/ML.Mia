@@ -1,3 +1,4 @@
+import { externalDecisionResponseSchema } from "@workspace/shared";
 import { getLatestIndicators } from "./trading-engine.js";
 import { logger } from "./logger.js";
 import type { BrainConfig } from "./agent-config.js";
@@ -173,24 +174,20 @@ export async function callExternalModel(
       logger.warn({ symbol, status: response.status }, "external-model: non-2xx response");
       return failureResult(`HTTP ${response.status}`);
     }
-    // Brain v2 contract (per shared/openapi.json on the brain repo):
-    //   tp / sl are FRACTIONS of price (0.02 = 2%, range tp 0..0.5, sl 0.001..0.35).
-    //   We convert to percent here to match the agent's internal "Percent" units.
-    const data = await response.json() as {
-      signal?: string;
-      confidence?: number;
-      reasoning?: string | string[];
-      entryQuality?: number;
-      tradeGrade?: string;
-      positionSize?: number;
-      tp?: number;
-      sl?: number;
-      version?: string;
-    };
-    // Spec §7: log raw API response for traceability.
-    logger.debug({ symbol, raw: data }, "external-model: raw decision");
+    // Brain contract: `shared/openapi.json` + `shared/decision.schema.json`; tp/sl are price fractions.
+    const raw = await response.json() as unknown;
+    logger.debug({ symbol, raw }, "external-model: raw decision");
+    const parsed = externalDecisionResponseSchema.safeParse(raw);
+    if (!parsed.success) {
+      logger.warn(
+        { symbol, issues: parsed.error.flatten() },
+        "external-model: brain response failed shared decision schema",
+      );
+      return failureResult("brain response failed contract validation");
+    }
+    const data = parsed.data;
     // Spec §9: version check — warn on mismatch (non-blocking).
-    const version = typeof data.version === "string" ? data.version : null;
+    const version = data.version;
     if (EXPECTED_MODEL_VERSION && version !== EXPECTED_MODEL_VERSION) {
       logger.warn(
         { symbol, expected: EXPECTED_MODEL_VERSION, received: version },
@@ -198,15 +195,11 @@ export async function callExternalModel(
       );
     }
     const signal = normalizeSignal(data.signal);
-    const confidence = typeof data.confidence === "number" ? clamp01(data.confidence) : 0.5;
-    const reasoning = Array.isArray(data.reasoning)
-      ? data.reasoning
-      : typeof data.reasoning === "string"
-      ? [data.reasoning]
-      : [`External model returned signal: ${signal}`];
-    const entryQuality = typeof data.entryQuality === "number" ? clamp01(data.entryQuality) : null;
+    const confidence = clamp01(data.confidence);
+    const reasoning = data.reasoning;
+    const entryQuality = clamp01(data.entryQuality);
     const tradeGrade = normalizeGrade(data.tradeGrade);
-    const positionSize = typeof data.positionSize === "number" ? clamp01(data.positionSize) : null;
+    const positionSize = clamp01(data.positionSize);
     // tp/sl arrive as fractions (0.02 = 2%); convert to percent and clamp to
     // brain-spec ranges: tp 0.1..50%, sl 0.1..35%. Values ≤ 0 (or non-numeric)
     // are treated as "brain did not specify" → null, so caller falls through
