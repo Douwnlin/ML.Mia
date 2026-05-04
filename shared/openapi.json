@@ -1797,6 +1797,111 @@
         }
       }
     },
+    "/api/learning/pwin-model": {
+      "get": {
+        "tags": [
+          "learning"
+        ],
+        "summary": "Pwin Model",
+        "description": "Full P(win) head metrics for UI (accuracy, brier, sampleCount, lastTrainedAt).",
+        "operationId": "pwin_model_api_learning_pwin_model_get",
+        "parameters": [
+          {
+            "name": "mode",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": "SIM",
+              "title": "Mode"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Pwin Model Api Learning Pwin Model Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/learning/pwin-model/retrain": {
+      "post": {
+        "tags": [
+          "learning"
+        ],
+        "summary": "Pwin Model Retrain",
+        "operationId": "pwin_model_retrain_api_learning_pwin_model_retrain_post",
+        "parameters": [
+          {
+            "name": "mode",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": "SIM",
+              "title": "Mode"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Pwin Model Retrain Api Learning Pwin Model Retrain Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/learning/memory-summary": {
       "get": {
         "tags": [
@@ -1832,6 +1937,58 @@
                   "type": "object",
                   "additionalProperties": true,
                   "title": "Response Memory Summary Api Learning Memory Summary Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/learning/memory": {
+      "get": {
+        "tags": [
+          "learning"
+        ],
+        "summary": "Memory",
+        "operationId": "memory_api_learning_memory_get",
+        "parameters": [
+          {
+            "name": "mode",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": "SIM",
+              "title": "Mode"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Memory Api Learning Memory Get"
                 }
               }
             }
@@ -1917,6 +2074,215 @@
                   "additionalProperties": true,
                   "type": "object",
                   "title": "Response Threshold Optimizer Api Learning Threshold Optimizer Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/learning/regime-prediction": {
+      "get": {
+        "tags": [
+          "learning"
+        ],
+        "summary": "Regime Prediction",
+        "operationId": "regime_prediction_api_learning_regime_prediction_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Regime Prediction Api Learning Regime Prediction Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/learning/regime-predict/rebuild": {
+      "post": {
+        "tags": [
+          "learning"
+        ],
+        "summary": "Regime Predict Rebuild",
+        "operationId": "regime_predict_rebuild_api_learning_regime_predict_rebuild_post",
+        "parameters": [
+          {
+            "name": "symbol",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Symbol"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Regime Predict Rebuild Api Learning Regime Predict Rebuild Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/learning/status": {
+      "get": {
+        "tags": [
+          "learning"
+        ],
+        "summary": "Learning Status",
+        "operationId": "learning_status_api_learning_status_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Learning Status Api Learning Status Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/config/auto-config": {
+      "get": {
+        "tags": [
+          "config"
+        ],
+        "summary": "Get Auto Config",
+        "operationId": "get_auto_config_api_config_auto_config_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Get Auto Config Api Config Auto Config Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/config/auto-config/run": {
+      "post": {
+        "tags": [
+          "config"
+        ],
+        "summary": "Post Auto Config Run",
+        "operationId": "post_auto_config_run_api_config_auto_config_run_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Post Auto Config Run Api Config Auto Config Run Post"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/config/auto-config/clear-overrides": {
+      "post": {
+        "tags": [
+          "config"
+        ],
+        "summary": "Post Auto Config Clear",
+        "operationId": "post_auto_config_clear_api_config_auto_config_clear_overrides_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Post Auto Config Clear Api Config Auto Config Clear Overrides Post"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/trading/run-symbol": {
+      "post": {
+        "tags": [
+          "trading"
+        ],
+        "summary": "Post Run Symbol",
+        "operationId": "post_run_symbol_api_trading_run_symbol_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunSymbolBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Post Run Symbol Api Trading Run Symbol Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -2533,6 +2899,20 @@
             "minimum": 0.0,
             "title": "Confidence"
           },
+          "pwin": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Pwin",
+            "description": "Model / fused P(win) used for sizing and gates.",
+            "default": 0.5
+          },
+          "regime": {
+            "type": "string",
+            "title": "Regime",
+            "description": "MIA regime label (aligned with metadata.regime).",
+            "default": ""
+          },
           "entryQuality": {
             "type": "number",
             "maximum": 1.0,
@@ -2823,6 +3203,54 @@
           "pnl"
         ],
         "title": "PortfolioResponse"
+      },
+      "RunSymbolBody": {
+        "properties": {
+          "symbol": {
+            "type": "string",
+            "minLength": 3,
+            "title": "Symbol",
+            "default": "BTC-USD"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price",
+            "description": "Optional; fetches Coinbase last if omitted"
+          },
+          "config": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Config"
+          },
+          "executionMode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Executionmode"
+          }
+        },
+        "type": "object",
+        "title": "RunSymbolBody"
       },
       "RuntimeConfigUpdate": {
         "properties": {
