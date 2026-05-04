@@ -654,9 +654,9 @@ export default function Learning() {
         </CardHeader>
         <CardContent>
           {statsLoading ? <Skeleton className="h-32" /> : (
-            <div className="overflow-x-auto">
+            <div className="overflow-auto max-h-[28rem]">
               <Table>
-                <TableHeader>
+                <TableHeader className="sticky top-0 z-10 bg-card">
                   <TableRow>
                     <TableHead>Rank</TableHead>
                     <TableHead>Symbol</TableHead>
@@ -705,9 +705,9 @@ export default function Learning() {
         </CardHeader>
         <CardContent>
           {memLoading ? <Skeleton className="h-64" /> : (
-            <div className="overflow-x-auto">
+            <div className="overflow-auto max-h-[28rem]">
               <Table>
-                <TableHeader>
+                <TableHeader className="sticky top-0 z-10 bg-card">
                   <TableRow>
                     <TableHead>Symbol</TableHead>
                     <TableHead>Strategy</TableHead>
