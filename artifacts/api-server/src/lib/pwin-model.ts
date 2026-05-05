@@ -199,7 +199,9 @@ async function buildTrainingSet(mode: Mode): Promise<TrainingRow[]> {
       recentWinRate,
       recentExpectancy,
       lossStreak: state.lossStreak,
-      timestamp: l.createdAt,
+      // Use entry time (close time minus hold duration) so hourSin/hourCos
+      // at training matches the buy-time hour used at inference.
+      timestamp: new Date(l.createdAt.getTime() - (l.holdSeconds ?? 0) * 1000),
       // Causal: prediction uses transitions observed strictly before this row.
       predictedNextRegime: predictedNextFor(l.regime),
     };
