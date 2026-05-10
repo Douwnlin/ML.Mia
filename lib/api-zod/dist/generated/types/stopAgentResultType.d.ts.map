@@ -1,0 +1,1 @@
+{"version":3,"file":"stopAgentResultType.d.ts","sourceRoot":"","sources":["../../../src/generated/types/stopAgentResultType.ts"],"names":[],"mappings":"AAAA;;;;;;GAMG;AACH,OAAO,KAAK,EAAE,iBAAiB,EAAE,MAAM,qBAAqB,CAAC;AAE7D,MAAM,WAAW,mBAAmB;IAClC,OAAO,EAAE,OAAO,CAAC;IACjB,cAAc,EAAE,OAAO,CAAC;IACxB,KAAK,EAAE,iBAAiB,CAAC;CAC1B"}

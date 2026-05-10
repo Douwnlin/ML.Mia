@@ -1,0 +1,1 @@
+{"version":3,"file":"securedEarningsResponseType.d.ts","sourceRoot":"","sources":["../../../src/generated/types/securedEarningsResponseType.ts"],"names":[],"mappings":"AAAA;;;;;;GAMG;AACH,OAAO,KAAK,EAAE,uBAAuB,EAAE,MAAM,2BAA2B,CAAC;AAEzE,MAAM,WAAW,2BAA2B;IAC1C,KAAK,EAAE,MAAM,CAAC;IACd,OAAO,EAAE,uBAAuB,EAAE,CAAC;CACpC"}

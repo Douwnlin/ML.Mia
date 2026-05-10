@@ -1,0 +1,1 @@
+{"version":3,"file":"getRegimePredictionParams.d.ts","sourceRoot":"","sources":["../../../src/generated/types/getRegimePredictionParams.ts"],"names":[],"mappings":"AAAA;;;;;;GAMG;AACH,OAAO,KAAK,EAAE,uBAAuB,EAAE,MAAM,2BAA2B,CAAC;AAEzE,MAAM,MAAM,yBAAyB,GAAG;IACtC,IAAI,CAAC,EAAE,uBAAuB,CAAC;IAC/B,OAAO,CAAC,EAAE,MAAM,CAAC;CAClB,CAAC"}

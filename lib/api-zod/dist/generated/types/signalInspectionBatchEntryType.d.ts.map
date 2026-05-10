@@ -1,0 +1,1 @@
+{"version":3,"file":"signalInspectionBatchEntryType.d.ts","sourceRoot":"","sources":["../../../src/generated/types/signalInspectionBatchEntryType.ts"],"names":[],"mappings":"AAAA;;;;;;GAMG;AACH,OAAO,KAAK,EAAE,oBAAoB,EAAE,MAAM,wBAAwB,CAAC;AAEnE,MAAM,WAAW,8BAA8B;IAC7C,MAAM,EAAE,MAAM,CAAC;IACf,UAAU,CAAC,EAAE,oBAAoB,GAAG,IAAI,CAAC;IACzC,KAAK,CAAC,EAAE,MAAM,GAAG,IAAI,CAAC;CACvB"}
