@@ -55,6 +55,10 @@ class ExecutionModel:
     def apply_fees(self, size_usd):
         return size_usd * self.fee_rate
 
+    def round_trip_cost(self):
+        """Fees + spread + base slippage for buying and selling once, as a fraction of notional."""
+        return 2.0 * (self.fee_rate + self.slippage_pct) + self.spread_pct
+
     @traced_method("ExecutionModel.execute_entry")
     def execute_entry(self, price, side, size_usd, *, volatility=None, candle_volume_notional=None):
         self.apply_latency()

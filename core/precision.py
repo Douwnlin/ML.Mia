@@ -17,6 +17,10 @@ _ASSET_PRECISION: dict[str, tuple[int, int]] = {
     "ETH/USD": (6, 2),
     "SOL-USD": (4, 4),
     "SOL/USD": (4, 4),
+    "XRP-USD": (6, 4),
+    "XRP/USD": (6, 4),
+    "BNB-USD": (6, 2),
+    "BNB/USD": (6, 2),
     "DEFAULT": (6, 2),
 }
 

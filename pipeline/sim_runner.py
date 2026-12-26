@@ -172,6 +172,8 @@ from monitoring.health_http import start_health_server_if_configured
 from data.candles import load_ohlcv
 from data.coinbase_markets import scan_top_liquid_pairs
 from execution.exchange import get_exchange
+from pipeline.swing_runner import SCALPER_FUNCTIONS, run_swing_cycle, swing_active
+from core.runtime_health import set_dormant_functions
 from state.market_state import MarketStateEngine
 from state.scenario_labels import apply_scenario_labels
 from ml.scenario_model import load_model, train_scenario_model, FEATURES
@@ -393,6 +395,21 @@ def run_sim_loop(poll_seconds=20):
                 continue
         sim_on = bool(s.get("running"))
         live_on = bool(runtime_config.get("live_session_running", False))
+        execution.fee_rate = (
+            float(runtime_config.get("exec_fee_rate", 0.005)) if execution_mode_early == "SIM" else 0.001
+        )
+        _swing_on = swing_active(s, runtime_config) and not live_on
+        set_dormant_functions(SCALPER_FUNCTIONS if _swing_on else ())
+        if _swing_on:
+            router.set_mode("SIM")
+            router.exchange = sim_ex
+            router.oms = oms_sim
+            try:
+                run_swing_cycle(s, execution=execution, router=router, sim_ex=sim_ex, alerts=alerts)
+            except Exception as exc:
+                log_event(f"swing cycle failed: {exc}", "ERROR")
+            time.sleep(poll_seconds)
+            continue
         if not sim_on and not live_on:
             time.sleep(2)
             continue
@@ -614,7 +631,14 @@ def run_sim_loop(poll_seconds=20):
             auto_adjuster.update_from_trades(trades)
             last_auto_update_ts = time.time()
             last_auto_update_trade_count = len(trades)
-        strategy_perf = get_strategy_performance(trades)
+        if execution_mode == "SIM":
+            strategy_perf = get_strategy_performance(
+                trades,
+                min_trades=int(runtime_config.get("strategy_gate_min_trades", 10)),
+                window_days=float(runtime_config.get("strategy_gate_window_days", 7)),
+            )
+        else:
+            strategy_perf = get_strategy_performance(trades)
         memory.update(trades)
         articles = news.fetch_news()
         news_scores = news.score_articles(articles)
@@ -1434,7 +1458,10 @@ def run_sim_loop(poll_seconds=20):
                     and bool(runtime_config.get("sizing_guardrails_enabled", True))
                     and float(size_usd) > 0
                 ):
-                    _mnt = float(equity) * float(runtime_config.get("sizing_min_trade_pct", 0.12))
+                    if execution_mode == "SIM":
+                        _mnt = float(runtime_config.get("sizing_min_trade_usd_sim", 10.0))
+                    else:
+                        _mnt = float(equity) * float(runtime_config.get("sizing_min_trade_pct", 0.12))
                     if float(size_usd) + 1e-9 < _mnt:
                         log_step(
                             {
@@ -1446,7 +1473,7 @@ def run_sim_loop(poll_seconds=20):
                                 "action": "BLOCK",
                                 "reason": (
                                     f"Below min trade size ({float(size_usd):.2f} < {_mnt:.2f} USD, "
-                                    f"{float(runtime_config.get('sizing_min_trade_pct', 0.12)):.0%} of equity)"
+                                    f"{_mnt / max(float(equity), 1e-12):.1%} of equity)"
                                 ),
                             }
                         )
@@ -1874,7 +1901,9 @@ def run_sim_loop(poll_seconds=20):
                 ret = (price - entry) / entry if side == "long" else (entry - price) / entry
                 pos_strategy_signal = selector.select_by_name(pos.get("strategy", "TREND"), df)
                 pos_sig_side = pos_strategy_signal.side if pos_strategy_signal else None
-                strategy_exit = (ret >= 0.004) or (ret <= -0.003) or (pos_sig_side and pos_sig_side != side)
+                # Paper: a scalp target below round-trip costs books a "win" that loses money.
+                _tp_scalp = 0.004 + (execution.round_trip_cost() if execution_mode == "SIM" else 0.0)
+                strategy_exit = (ret >= _tp_scalp) or (ret <= -0.003) or (pos_sig_side and pos_sig_side != side)
 
                 # ML exit timing: after hard stops / trailing (risk_reason), before signal-only exits.
                 # Optional: tabular Q, DQN (rl_exit_backend), or logistic — never overrides risk_reason.

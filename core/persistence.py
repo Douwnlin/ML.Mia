@@ -997,14 +997,14 @@ def insert_sim_trade(trade: dict):
                 trade.get("scenario"),
                 trade.get("strategy"),
                 trade.get("side"),
-                round2(trade.get("entry", 0.0)),
-                round2(trade.get("exit", 0.0)),
+                round6(trade.get("entry", 0.0)),
+                round6(trade.get("exit", 0.0)),
                 round2(trade.get("gross_pnl", trade.get("pnl", 0.0))),
                 round2(trade.get("fees", 0.0)),
                 round2(trade.get("pnl", 0.0)),
                 fj,
-                None if _mpx is None else round2(float(_mpx)),
-                None if _mnx is None else round2(float(_mnx)),
+                None if _mpx is None else round6(float(_mpx)),
+                None if _mnx is None else round6(float(_mnx)),
                 None if _mfe is None else float(_mfe),
                 None if _mae is None else float(_mae),
                 None if _dur is None else float(_dur),
@@ -1024,8 +1024,8 @@ def insert_sim_trade(trade: dict):
                 trade.get("scenario"),
                 trade.get("strategy"),
                 trade.get("side"),
-                round2(trade.get("entry", 0.0)),
-                round2(trade.get("exit", 0.0)),
+                round6(trade.get("entry", 0.0)),
+                round6(trade.get("exit", 0.0)),
                 round2(trade.get("gross_pnl", trade.get("pnl", 0.0))),
                 round2(trade.get("fees", 0.0)),
                 round2(trade.get("pnl", 0.0)),
@@ -1041,8 +1041,8 @@ def insert_sim_trade(trade: dict):
                 trade.get("scenario"),
                 trade.get("strategy"),
                 trade.get("side"),
-                round2(trade.get("entry", 0.0)),
-                round2(trade.get("exit", 0.0)),
+                round6(trade.get("entry", 0.0)),
+                round6(trade.get("exit", 0.0)),
                 round2(trade.get("gross_pnl", trade.get("pnl", 0.0))),
                 round2(trade.get("fees", 0.0)),
                 round2(trade.get("pnl", 0.0)),
@@ -1319,10 +1319,10 @@ def load_replay_steps(limit: int = 1000):
     c = conn.cursor()
     rows = c.execute(
         """
-        SELECT payload
-        FROM replay_steps
+        SELECT payload FROM (
+            SELECT id, payload FROM replay_steps ORDER BY id DESC LIMIT ?
+        )
         ORDER BY id ASC
-        LIMIT ?
         """,
         (limit,),
     ).fetchall()

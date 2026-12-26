@@ -48,6 +48,13 @@ CORE_RUNTIME_ROWS: tuple[tuple[str, str], ...] = (
 CORE_KEYS: tuple[str, ...] = tuple(k for k, _ in CORE_RUNTIME_ROWS)
 
 _registry: dict[str, dict[str, Any]] = {}
+_dormant: frozenset[str] = frozenset()
+
+
+def set_dormant_functions(names: Any) -> None:
+    """Functions the active trading engine does not use: quiet is IDLE for these, not OFFLINE."""
+    global _dormant
+    _dormant = frozenset(str(n) for n in names)
 
 
 def _ensure(name: str) -> None:
@@ -84,7 +91,7 @@ def classify_display_status(name: str, row: dict[str, Any]) -> DisplayStatus:
     last = int(row.get("lastCalled") or 0)
     now_ms = time.time() * 1000
     prof = get_profile(name)
-    idle_allowed = bool(prof["idle_allowed"]) if prof else False
+    idle_allowed = name in _dormant or (bool(prof["idle_allowed"]) if prof else False)
 
     if last <= 0:
         return "IDLE" if idle_allowed else "OFFLINE"
@@ -119,7 +126,7 @@ def get_runtime_health() -> list[dict[str, Any]]:
         prof = get_profile(key)
         if prof:
             row["expected_frequency"] = prof["expected_frequency"]
-            row["idle_allowed"] = prof["idle_allowed"]
+            row["idle_allowed"] = key in _dormant or prof["idle_allowed"]
         else:
             row["expected_frequency"] = "continuous"
             row["idle_allowed"] = False

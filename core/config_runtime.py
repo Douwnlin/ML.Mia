@@ -205,6 +205,23 @@ def default_runtime_config() -> dict:
         "recovery_gate_bump_cautious": 0.05,
         "recovery_gate_bump_defensive": 0.10,
         "recovery_gate_bump_recovery": 0.15,
+        # Strategy bench: needs this many recent trades before a losing strategy is paused (SIM);
+        # losses older than the window stop counting, so a bench always expires.
+        "strategy_gate_min_trades": 10,
+        "strategy_gate_window_days": 7,
+        # Paper-only minimum order (USD). LIVE/SANDBOX keep sizing_min_trade_pct.
+        "sizing_min_trade_usd_sim": 10.0,
+        # Exchange fee per side used by the paper fills (0.005 = Coinbase entry-level EU taker)
+        "exec_fee_rate": 0.005,
+        # Swing engine (core/swing_engine.py) — paper trading only
+        "swing_enabled": True,
+        "swing_target_vol": 0.15,
+        "swing_slots": 5,
+        "swing_max_weight": 0.35,
+        "swing_max_exposure": 0.95,
+        "swing_trim_ratio": 1.25,
+        # shadow: ML direction score is only recorded; veto: it can block entries
+        "swing_edge_gate": "shadow",
     }
 
 
@@ -547,4 +564,15 @@ def clamp_runtime_config(config: dict) -> dict:
     out["auto_config_safety_snapshot"] = dict(_ss) if isinstance(_ss, dict) else {}
     _rs = out.get("auto_config_revert_snapshot")
     out["auto_config_revert_snapshot"] = dict(_rs) if isinstance(_rs, dict) else {}
+    out["strategy_gate_min_trades"] = int(min(max(int(out.get("strategy_gate_min_trades", 10)), 1), 200))
+    out["strategy_gate_window_days"] = float(min(max(float(out.get("strategy_gate_window_days", 7)), 1.0), 90.0))
+    out["sizing_min_trade_usd_sim"] = float(min(max(float(out.get("sizing_min_trade_usd_sim", 10.0)), 1.0), 1000.0))
+    out["exec_fee_rate"] = float(min(max(float(out.get("exec_fee_rate", 0.005)), 0.0), 0.02))
+    out["swing_enabled"] = bool(out.get("swing_enabled", True))
+    out["swing_target_vol"] = float(min(max(float(out.get("swing_target_vol", 0.15)), 0.02), 0.40))
+    out["swing_slots"] = int(min(max(int(out.get("swing_slots", 5)), 1), 20))
+    out["swing_max_weight"] = float(min(max(float(out.get("swing_max_weight", 0.35)), 0.02), 0.50))
+    out["swing_max_exposure"] = float(min(max(float(out.get("swing_max_exposure", 0.95)), 0.05), 0.95))
+    out["swing_trim_ratio"] = float(min(max(float(out.get("swing_trim_ratio", 1.25)), 1.05), 5.0))
+    out["swing_edge_gate"] = "veto" if str(out.get("swing_edge_gate", "shadow")).lower() == "veto" else "shadow"
     return out
