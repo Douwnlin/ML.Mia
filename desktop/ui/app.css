@@ -1,7 +1,7 @@
 @font-face{font-family:"Schibsted Grotesk";src:url(schibsted-grotesk.woff2) format("woff2");font-weight:400 900}
 :root{color-scheme:light dark;
---ground:light-dark(#F4F1F7,#1F1829);--sheet:light-dark(#FFFFFF,#2C2338);--line:light-dark(#DDD5E6,#43375490);
---ink:light-dark(#291D3A,#F3EEF7);--soft:light-dark(#665A78,#B4A6C6);--button:light-dark(#4A3568,#E9DDF6);--onbutton:light-dark(#FFFFFF,#291D3A);
+--ground:light-dark(#F6F5F2,#161719);--sheet:light-dark(#FFFFFF,#1F2124);--line:light-dark(#E7E5E0,#33363A);
+--ink:light-dark(#1F2328,#E8E8E6);--soft:light-dark(#5F6672,#9AA0A8);--button:light-dark(#4A5BD8,#8494F4);--onbutton:light-dark(#FFFFFF,#14161C);
 --crypto:light-dark(#C75E1A,#D9722E);--fund:light-dark(#2A6FC9,#4A8FE0);--up:light-dark(#1B7A45,#6CCB93);--down:light-dark(#B3261E,#F2938C);--live:light-dark(#A8231B,#B93A31)}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
@@ -73,7 +73,7 @@ fieldset form{display:flex;gap:12px;align-items:end;flex-wrap:wrap;margin:12px 0
 input:not([type=radio],[type=checkbox]){border:1px solid var(--line);background:var(--ground);color:var(--ink);border-radius:8px;padding:8px 10px;width:210px}
 #quit{margin:12px 10px 0 0}
 dialog{border:0;border-radius:14px;background:var(--sheet);color:var(--ink);padding:24px 28px;width:min(900px,92vw)}
-dialog::backdrop{background:#120C1AA0}
+dialog::backdrop{background:#0B0C0FA0}
 dialog>form:first-child{display:flex;justify-content:space-between;align-items:center}
 #mname{font-size:22px}#mreason{margin:2px 0 18px}#chart{height:330px}#mnote{margin-top:12px}
 #ask{width:min(440px,92vw)}#ask form{justify-content:flex-end;gap:10px;margin-top:20px;display:flex}

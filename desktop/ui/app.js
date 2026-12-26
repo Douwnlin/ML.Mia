@@ -244,7 +244,7 @@ $("power").onclick = act(async () => {
   if (state.mode !== "live") return api(state.running ? "stop" : "start", "POST");
   if (state.running) {
     if (await ask("Stop LIVE trading? Waiting orders are cancelled. Coins MIA holds stay on Coinbase and are no longer watched.", "Stop MIA")) await api("stop", "POST");
-  } else if (await ask(`MIA will buy and sell on Coinbase by itself, using up to ${usd(state.live.limit, 0)} of your real money. You can lose it.`, "Start LIVE trading", "LIVE")) await api("start", "POST", {confirm: "LIVE"});
+  } else if (await ask(`MIA will buy and sell on Coinbase by itself, using up to ${usd(state.live.limit, 0)} of your real money. You can lose it.`, "Start LIVE trading", "LIVE")) { await api("start", "POST", {confirm: "LIVE"}); notice(""); }
 });
 document.querySelectorAll("#modes button").forEach(b => b.onclick = async () => {
   if (!state || b.dataset.mode === state.mode) return;

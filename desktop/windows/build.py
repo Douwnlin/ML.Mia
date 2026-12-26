@@ -187,8 +187,9 @@ def main() -> int:
     (work / "mia.rc").write_text('1 ICON "mia.ico"\n')
     run("x86_64-w64-mingw32-windres", "mia.rc", "mia.res.o", cwd=work)
     run("x86_64-w64-mingw32-gcc", "-O2", "-s", "-municode", "-mwindows", "-static", HERE / "launcher.c", "mia.res.o", "-o", out / "MIA.exe", cwd=work)
+    run("x86_64-w64-mingw32-gcc", "-O2", "-s", "-municode", "-mwindows", "-static", HERE / "closer.c", "-o", work / "closer.exe", cwd=work)
     if "--no-installer" not in sys.argv:
-        run("makensis", "-V2", f"-DSRC={out}", f"-DOUT={work / 'MIA-Setup.exe'}", f"-DICON={work / 'mia.ico'}", f"-DVER={version}", HERE / "installer.nsi")
+        run("makensis", "-V2", f"-DSRC={out}", f"-DOUT={work / 'MIA-Setup.exe'}", f"-DICON={work / 'mia.ico'}", f"-DVER={version}", f"-DCLOSER={work / 'closer.exe'}", HERE / "installer.nsi")
         print(work / "MIA-Setup.exe", round((work / "MIA-Setup.exe").stat().st_size / 1e6), "MB")
     return 0
 

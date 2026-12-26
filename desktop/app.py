@@ -79,6 +79,18 @@ def open_window(url: str, base: Path) -> subprocess.Popen | None:
     )
 
 
+def window_in_use(base: Path) -> bool:
+    """Edge and Chrome hold this file for as long as any window of MIA's own browser profile is open."""
+    file = base / "window" / "lockfile"
+    try:
+        file.unlink()
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+    return False
+
+
 QUIT_ALL = 7  # exit code of the LIVE process when the user chose Quit there
 
 
@@ -189,7 +201,9 @@ def run_live_account(base: Path) -> int:
         done.set()
 
     threading.Thread(target=parent_gone, daemon=True).start()
-    engine = threading.Thread(target=run_live_loop, args=(live_account.connect,), name="mia-live", daemon=True)
+    engine = threading.Thread(
+        target=server.keep_running, args=(lambda: run_live_loop(live_account.connect),), name="mia-live", daemon=True
+    )
     engine.start()
     sock = socket.socket()
     sock.bind(("127.0.0.1", 0))
@@ -232,6 +246,7 @@ def main() -> int:
     if lock is None:
         raise RuntimeError("Another copy of MIA is running but does not answer. Restart the computer.")
 
+    (base / "close").unlink(missing_ok=True)
     from desktop import secrets_store, server
 
     secrets_store.apply()
@@ -247,7 +262,7 @@ def main() -> int:
         window = open_window(url, base) if show else print(url, flush=True)
         if live.ready():
             live.url()  # real positions need care from the first minute, whichever account is on screen
-        opened = time.time()
+        opened, handed_over = time.time(), False
         while not done.wait(1.0):
             code = live.process.poll() if live.process else None
             if code == QUIT_ALL:
@@ -256,15 +271,24 @@ def main() -> int:
                 print(f"LIVE account ended with code {code}; starting it again", flush=True)
                 time.sleep(5)
                 live.url()
-            # Closing the window closes MIA. A window process that ends at once handed over to another
-            # browser process, so then only the Quit button ends the program.
+            if (base / "close").exists():  # the installer asks MIA to close
+                if window is not None and window.poll() is None:
+                    window.terminate()
+                break
+            # Closing the window closes MIA. A window process that ends at once may have handed over to a
+            # browser process that was still open; then the profile stays in use until that one ends.
             if window is not None and window.poll() is not None:
-                if time.time() - opened > 5:
+                if time.time() - opened > 5 and not handed_over:
                     break
-                window = None
+                if not handed_over:
+                    time.sleep(2)
+                handed_over = True
+                if not window_in_use(base):
+                    break
     finally:
         live.close()
         (base / "running.json").unlink(missing_ok=True)
+        (base / "close").unlink(missing_ok=True)
         web.should_exit = True
         time.sleep(0.3)
         lock.close()

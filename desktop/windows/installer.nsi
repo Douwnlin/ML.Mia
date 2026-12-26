@@ -26,11 +26,20 @@ VIAddVersionKey "ProductVersion" "${VER}"
 VIAddVersionKey "LegalCopyright" ""
 !define KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\MIA"
 
+; Nothing is replaced or removed until no copy of MIA is running any more.
 !macro CheckClosed un
 Function ${un}CheckClosed
-  IfFileExists "$LOCALAPPDATA\MIA\running.json" 0 done
-  IfSilent done
-  MessageBox MB_OKCANCEL|MB_ICONINFORMATION "If MIA is open, close its window first, then choose OK." IDOK done
+  InitPluginsDir
+  File "/oname=$PLUGINSDIR\closer.exe" "${CLOSER}"
+  ExecWait '"$PLUGINSDIR\closer.exe" "$INSTDIR" /check' $0
+  StrCmp $0 0 done
+  MessageBox MB_OKCANCEL|MB_ICONINFORMATION "MIA is open. Choose OK to close it and continue. Your account and settings are kept." /SD IDOK IDOK again
+  Abort
+  again:
+  DetailPrint "Closing MIA"
+  ExecWait '"$PLUGINSDIR\closer.exe" "$INSTDIR"' $0
+  StrCmp $0 0 done
+  MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "MIA is still running. Restart the computer, then try again. Nothing has been changed." /SD IDCANCEL IDRETRY again
   Abort
   done:
 FunctionEnd

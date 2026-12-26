@@ -10,6 +10,7 @@ from __future__ import annotations
 import os
 import secrets
 import threading
+import traceback
 import time
 from pathlib import Path
 
@@ -27,7 +28,7 @@ from desktop import live_account, secrets_store, startup
 from pipeline import swing_runner
 
 UI = Path(__file__).with_name("ui")
-VERSION = "1.1.2"
+VERSION = "1.2.0"
 NAMES = {
     "BTC-USD": "Bitcoin",
     "ETH-USD": "Ethereum",
@@ -75,10 +76,22 @@ def prepare_account() -> None:
     )
 
 
+def keep_running(loop, pause: float = 15.0) -> None:
+    """Runs a trading loop and starts it again after an unexpected error, for example a locked database."""
+    while True:
+        try:
+            loop()
+            return
+        except Exception:
+            traceback.print_exc()
+            print("The trading loop stopped; starting it again", flush=True)
+            time.sleep(pause)
+
+
 def start_engine() -> threading.Thread:
     from pipeline.sim_runner import run_sim_loop
 
-    thread = threading.Thread(target=run_sim_loop, name="mia-engine", daemon=True)
+    thread = threading.Thread(target=keep_running, args=(run_sim_loop,), name="mia-engine", daemon=True)
     thread.start()
     return thread
 

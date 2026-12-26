@@ -135,3 +135,15 @@ def test_two_quick_clicks_start_one_engine(tmp_path):
         for x in both:
             x.kill()
             x.wait()
+
+
+def test_trading_loop_starts_again_after_an_error():
+    calls = []
+
+    def loop():
+        calls.append(1)
+        if len(calls) < 3:
+            raise OSError("database is locked")
+
+    server.keep_running(loop, pause=0)
+    assert len(calls) == 3
