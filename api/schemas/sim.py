@@ -2,6 +2,8 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from core.markets import MAX_SYMBOLS
+
 
 class SimStateResponse(BaseModel):
     """Sim snapshot for UI — includes `runtime_config` (brain / risk / TP-SL / RL knobs)."""
@@ -33,7 +35,7 @@ class SimStateResponse(BaseModel):
 
 
 class SimConfigUpdate(BaseModel):
-    symbols: list[str] = Field(default_factory=list, min_length=1, max_length=5)
+    symbols: list[str] = Field(default_factory=list, min_length=1, max_length=MAX_SYMBOLS)
     timeframe: str
     starting_capital: float = Field(gt=0)
     max_pos_pct: float = Field(gt=0, le=1)
@@ -53,7 +55,7 @@ class RuntimeConfigUpdate(BaseModel):
 
 
 class SimResetRequest(BaseModel):
-    symbols: list[str] = Field(default_factory=lambda: ["BTC-USD"], min_length=1, max_length=5)
+    symbols: list[str] = Field(default_factory=lambda: ["BTC-USD"], min_length=1, max_length=MAX_SYMBOLS)
     timeframe: str = "15m"
     starting_capital: float = Field(default=10000, gt=0)
     max_pos_pct: float = Field(default=0.02, gt=0, le=1)

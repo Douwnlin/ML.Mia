@@ -3,7 +3,8 @@ Swing engine: slow trend entries, ML-forecast risk sizing. Pure decisions, no I/
 
 - Direction: price above its 20 / 50 / 100-day averages (enter when all agree, leave when at most one
   still does).
-- Size: `core.ml.risk_model` forecasts volatility; calmer coin → larger position, wilder → smaller.
+- Size: `core.ml.risk_model` forecasts volatility; calmer market → larger position, wilder → smaller.
+  Markets where the forecast does not beat plain 30-day volatility use the plain figure.
 - Profile "steady" (default) adds two things that raise the win rate: half of each trend position is
   sold at a profit target, and `core.ml.dip_model` picks short pullbacks to buy. "trend" is trend only.
 - `core.ml.edge_model` scores each setup in shadow by default: it is recorded, and only blocks
@@ -26,14 +27,15 @@ import pandas as pd
 
 from core.ml.dip_model import build_dip_features, dip_exit, dip_setup, predict_dip
 from core.ml.edge_model import build_edge_features, predict_edge
+from core.markets import day_closed_at, market_type, plain
 from core.ml.risk_model import build_vol_features, predict_annual_vol
 
 logger = logging.getLogger(__name__)
 
 MODEL_PATH = Path(__file__).resolve().parents[1] / "ml" / "swing_model.pkl"
+FUND_MODEL_PATH = MODEL_PATH.with_name("swing_model_funds.pkl")
 TREND_WINDOWS = (20, 50, 100)
 MIN_DAILY_BARS = 160
-MAX_BAR_AGE_DAYS = 2.0
 BTC = "BTC-USD"
 
 
@@ -57,7 +59,7 @@ class SwingDecision:
 
 
 def norm_symbol(symbol: str) -> str:
-    return str(symbol or "").strip().upper().replace("/", "-")
+    return plain(symbol)
 
 
 def load_swing_model(path: Path | str = MODEL_PATH) -> dict[str, Any] | None:
@@ -70,7 +72,7 @@ def load_swing_model(path: Path | str = MODEL_PATH) -> dict[str, Any] | None:
         return None
 
 
-def closed_daily_bars(ohlcv: pd.DataFrame, now: pd.Timestamp) -> pd.DataFrame:
+def closed_daily_bars(ohlcv: pd.DataFrame, now: pd.Timestamp, symbol: str = BTC) -> pd.DataFrame:
     """Drop the still-forming day so decisions never use an unfinished candle. Index: naive UTC days."""
     df = ohlcv.copy()
     if "timestamp" in df.columns:
@@ -80,7 +82,10 @@ def closed_daily_bars(ohlcv: pd.DataFrame, now: pd.Timestamp) -> pd.DataFrame:
     df = df[(px > 0).all(axis=1) & np.isfinite(px).all(axis=1)]
     ts = pd.Timestamp(now)
     ts = ts.tz_convert("UTC").tz_localize(None) if ts.tzinfo else ts
-    return df[df.index + pd.Timedelta(days=1) <= ts]
+    n = len(df)
+    while n and day_closed_at(symbol, df.index[n - 1]) > ts:
+        n -= 1
+    return df.iloc[:n]
 
 
 def trend_scores(close: pd.Series) -> pd.Series:
@@ -106,7 +111,7 @@ def trend_state(scores: pd.Series) -> pd.Series:
 def target_weight(annual_vol: float, runtime_config: dict[str, Any]) -> float:
     """Fraction of portfolio so each position carries a similar risk budget."""
     tv = float(runtime_config.get("swing_target_vol", 0.15))
-    slots = max(1, int(runtime_config.get("swing_slots", 5)))
+    slots = int(runtime_config.get("swing_slots", 0)) or max(5, int(runtime_config.get("_markets", 5)))
     cap = float(runtime_config.get("swing_max_weight", 0.35))
     if not math.isfinite(annual_vol) or annual_vol <= 0:
         return 0.0
@@ -132,6 +137,7 @@ class Signals:
     dip: bool = False
     dip_prob: float | None = None
     covered: bool = True
+    bars_per_year: float = 365.0
 
 
 class CoinInputs:
@@ -166,6 +172,10 @@ def signals_for_days(
     """One `Signals` per day in `rows`. The live loop asks for one day, the backtest for many."""
     sym = norm_symbol(symbol)
     trailing = inputs.trailing_vol.loc[rows]
+    # Models work in 365-day terms; `scale` turns that into a true annual figure for funds.
+    kind = market_type(sym)
+    scale = math.sqrt(kind.bars_per_year / 365.0)
+    model_vol = trailing
     vol, source = trailing.copy(), pd.Series("trailing_30d", index=rows, dtype=object)
     edge = dip = pd.Series(np.nan, index=rows, dtype=float)
     if bundle is not None:
@@ -173,8 +183,11 @@ def signals_for_days(
             ml = _predict_where(inputs.vol_x, rows, lambda x: predict_annual_vol(bundle["vol"], x))
             # A forecast far from anything recently seen is a model fault, not information.
             ml = ml.clip(0.4 * trailing, 2.5 * trailing)
-            good = ml.notna()
-            vol[good], source[good] = ml[good], "ml"
+            model_vol = ml.fillna(trailing)
+            # Each retrain decides whether the ML forecast has earned the right to set sizes.
+            if bundle.get("size_with_ml", True):
+                good = ml.notna()
+                vol[good], source[good] = ml[good], "ml"
         except Exception as exc:
             logger.warning("volatility forecast failed: %s", exc)
         if "edge" in bundle:
@@ -186,7 +199,7 @@ def signals_for_days(
         if "dip" in bundle and len(dip_rows):
             try:
                 full_vol = pd.Series(np.nan, index=inputs.close.index)
-                full_vol[rows] = vol
+                full_vol[rows] = model_vol
                 x = build_dip_features(inputs.daily, inputs.btc, full_vol, inputs.edge_x)
                 dip = _predict_where(x, dip_rows, lambda z: predict_dip(bundle["dip"], z)).reindex(rows)
             except Exception as exc:
@@ -202,7 +215,7 @@ def signals_for_days(
                 bar_date=str(day.date()),
                 trend_on=bool(inputs.state.at[day]),
                 trend_score=round(float(inputs.scores.at[day]), 3),
-                vol=float(vol.iloc[i]),
+                vol=float(vol.iloc[i]) * scale,
                 sizing_source=str(source.iloc[i]),
                 edge_prob=e if math.isfinite(e) else None,
                 edge_base=base if math.isfinite(e) else None,
@@ -212,6 +225,7 @@ def signals_for_days(
                 dip=bool(inputs.dip.at[day]),
                 dip_prob=round(p, 4) if math.isfinite(p) else None,
                 covered=covered,
+                bars_per_year=kind.bars_per_year,
             )
         )
     return out
@@ -231,7 +245,7 @@ def compute_signals(
         return Signals(sym, problem=f"Needs {MIN_DAILY_BARS} days of history")
     ts = pd.Timestamp(now)
     ts = ts.tz_convert("UTC").tz_localize(None) if ts.tzinfo else ts
-    if (ts - daily.index[-1]) / pd.Timedelta(days=1) > MAX_BAR_AGE_DAYS + 1.0:
+    if (ts - daily.index[-1]) / pd.Timedelta(days=1) > market_type(sym).max_bar_age_days:
         return Signals(sym, problem="Daily candles are out of date")
     return signals_for_days(sym, CoinInputs(daily, btc_daily), daily.index[-1:], bundle)[0]
 
@@ -312,9 +326,11 @@ def decide_dip(sig: Signals, runtime_config: dict[str, Any], opened: str | None,
     return d
 
 
-def profit_target(price: float, annual_vol: float | None, runtime_config: dict[str, Any]) -> float | None:
+def profit_target(
+    price: float, annual_vol: float | None, runtime_config: dict[str, Any], symbol: str = BTC
+) -> float | None:
     """Price where part of a trend position is sold; further away for wilder coins."""
     k = float(runtime_config.get("swing_target_moves", 0.75))
     if str(runtime_config.get("swing_profile", "steady")) != "steady" or k <= 0 or not annual_vol:
         return None
-    return float(price) * (1.0 + k * float(annual_vol) * math.sqrt(20.0 / 365.0))
+    return float(price) * (1.0 + k * float(annual_vol) * math.sqrt(20.0 / market_type(symbol).bars_per_year))

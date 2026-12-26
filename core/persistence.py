@@ -3,6 +3,7 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 
+from core.markets import MAX_SYMBOLS
 from core.utils.rounding import round2, round6
 
 DB_PATH = Path("runtime/mia.db")
@@ -849,7 +850,7 @@ def save_sim_state(
     if symbols is None and symbol is not None and not load_sim_state().get("symbols"):
         symbols = [symbol]
     if symbols is not None:
-        symbols = [str(sym) for sym in symbols[:5]] or ["BTC-USD"]
+        symbols = [str(sym) for sym in symbols[:MAX_SYMBOLS]] or ["BTC-USD"]
         given["symbols"], given["symbol"] = symbols, symbols[0]
     values = {k: _STATE_ENCODERS.get(k, lambda v: v)(v) for k, v in given.items()}
     sets, args = [f"{k} = ?" for k in values], list(values.values())

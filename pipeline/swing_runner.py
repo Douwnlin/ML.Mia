@@ -28,11 +28,13 @@ from core.persistence import (
     save_sim_state,
     update_runtime_config,
 )
+from core.confidence_check import check_confidence, confidence_gap
+from core.markets import CRYPTO, FUND, MAX_SYMBOLS, is_fund, market_open, market_type
 from core.position_management import excursion_metrics_at_close, new_position_id, update_price_excursion
 from core.replay import log_step
 from core.runtime_health import record_heartbeat, traced
 from core.swing_engine import (
-    BTC,
+    FUND_MODEL_PATH,
     MODEL_PATH,
     Signals,
     SwingDecision,
@@ -74,8 +76,7 @@ SCALPER_FUNCTIONS = (
     "strategy_allocator.allocate",
 )
 
-_model: dict[str, Any] | None = None
-_model_mtime: float | None = None
+_models: dict[str, tuple[float | None, dict[str, Any] | None]] = {}
 _daily_cache: dict[str, tuple[str, pd.DataFrame]] = {}
 _last_note: dict[str, tuple[str, float]] = {}
 _signal_cache: dict[str, tuple[tuple, Signals]] = {}
@@ -93,13 +94,15 @@ def swing_active(state: dict, runtime_config: dict) -> bool:
     return bool(state.get("running")) and mode == "SIM" and bool(runtime_config.get("swing_enabled", True))
 
 
-def _get_model() -> dict[str, Any] | None:
-    """Reload when a retrain replaces the file."""
-    global _model, _model_mtime
-    mtime = MODEL_PATH.stat().st_mtime if MODEL_PATH.exists() else None
-    if _model is None or mtime != _model_mtime:
-        _model, _model_mtime = load_swing_model(MODEL_PATH), mtime
-    return _model
+def _get_model(kind: str) -> dict[str, Any] | None:
+    """One model file per market type; reloaded when a retrain replaces it."""
+    path = FUND_MODEL_PATH if kind == FUND.name else MODEL_PATH
+    mtime = path.stat().st_mtime if path.exists() else None
+    hit = _models.get(kind)
+    if hit is None or hit[0] != mtime:
+        hit = (mtime, load_swing_model(path))
+        _models[kind] = hit
+    return hit[1]
 
 
 def _daily(symbol: str) -> pd.DataFrame:
@@ -110,8 +113,9 @@ def _daily(symbol: str) -> pd.DataFrame:
     if hit is not None and hit[0] == want:
         return hit[1]
     raw = load_ohlcv(symbol=symbol.replace("-", "/"), timeframe="1d", limit=300)
-    bars = closed_daily_bars(raw, now)
-    if len(bars) and str(bars.index[-1].date()) == want:
+    bars = closed_daily_bars(raw, now, symbol)
+    # Funds have no candle on weekends and holidays; their feed keeps its own short cache.
+    if not is_fund(symbol) and len(bars) and str(bars.index[-1].date()) == want:
         _daily_cache[symbol] = (want, bars)
     return bars
 
@@ -182,6 +186,11 @@ class _Book:
     def price(self, key: str) -> float:
         return float(self.prices[_symbol(key)]["close"].iloc[-1])
 
+    def is_open(self, key: str) -> bool:
+        sym = _symbol(key)
+        now = pd.Timestamp(time.time(), unit="s")
+        return market_open(sym, now, pd.Timestamp(self.prices[sym]["timestamp"].iloc[-1]))
+
     def snapshot(self) -> dict[str, float]:
         return capital_snapshot(
             self.equity, self.gain_pot, self.positions, {k: self.prices[_symbol(k)] for k in self.positions}
@@ -208,7 +217,9 @@ class _Desk:
     sim_ex: Any
     rc: dict
 
-    def fee(self, notional: float, maker: bool) -> float:
+    def fee(self, symbol: str, notional: float, maker: bool) -> float:
+        if is_fund(symbol):
+            return notional * float(self.rc["fund_fee_rate"])
         return notional * float(self.rc["exec_maker_fee_rate"]) if maker else self.execution.apply_fees(notional)
 
     def price(self, bar: pd.Series, vol: float | None, side: str, size: float) -> float:
@@ -266,7 +277,7 @@ def _fill_buy(book: _Book, key: str, order: dict, desk: _Desk, limit: float | No
         fill,
         {
             "available_balance": book.snapshot()["available_balance"],
-            "fee_usd": desk.fee(size, maker),
+            "fee_usd": desk.fee(symbol, size, maker),
             "min_buffer": float(desk.rc.get("capital_min_buffer_usd", 0.0)),
             "min_trade_quantity": float(desk.rc.get("min_trade_quantity", 0.0)),
         },
@@ -275,7 +286,7 @@ def _fill_buy(book: _Book, key: str, order: dict, desk: _Desk, limit: float | No
         return f"Order not filled: {res.get('reason') or res.get('status')}"
     qty = float(res["size"])
     notional = qty * fill
-    fee = desk.fee(notional, maker)
+    fee = desk.fee(symbol, notional, maker)
     dip = key.endswith(DIP)
     book.positions[key] = {
         "timestamp": _now(),
@@ -299,8 +310,10 @@ def _fill_buy(book: _Book, key: str, order: dict, desk: _Desk, limit: float | No
         "vol_forecast": order.get("vol"),
         "sizing_source": order.get("sizing_source"),
         "edge_prob": order.get("edge_prob"),
+        "confidence_gap": order.get("confidence_gap"),
+        "cost_usd": notional + fee,
         "dip_prob": order.get("dip_prob"),
-        "take_profit": None if dip else profit_target(fill, order.get("vol"), desk.rc),
+        "take_profit": None if dip else profit_target(fill, order.get("vol"), desk.rc, symbol),
         "last_trim_bar": order["bar_date"],
     }
     book.orders.pop(key, None)
@@ -342,7 +355,7 @@ def _fill_sell(book: _Book, key: str, order: dict, desk: _Desk, limit: float | N
     share = qty / qty_open
     entry = float(pos["entry"])
     fee_in = float(pos["entry_fee_remaining"]) * share
-    fee_out = desk.fee(qty * fill, maker)
+    fee_out = desk.fee(symbol, qty * fill, maker)
     gross = (fill - entry) * qty
     pnl = gross - fee_in - fee_out
     booked = float(pos.get("booked_pnl", 0.0)) + pnl
@@ -372,6 +385,8 @@ def _fill_sell(book: _Book, key: str, order: dict, desk: _Desk, limit: float | N
                 "vol_forecast": pos.get("vol_forecast"),
                 "sizing_source": pos.get("sizing_source"),
                 "edge_prob": pos.get("edge_prob"),
+                "confidence_gap": pos.get("confidence_gap"),
+                "position_return": round6(booked / float(pos["cost_usd"])) if pos.get("cost_usd") else None,
                 "dip_prob": pos.get("dip_prob"),
                 "predicted_confidence": pos.get("confidence"),
                 "order": "limit" if maker else "market",
@@ -430,6 +445,8 @@ def _work_orders(book: _Book, desk: _Desk) -> None:
             book.orders.pop(key)
             book.commit()
             continue
+        if not book.is_open(key):
+            continue  # stays in the book until the market opens again
         low, high = _range_since(book, key, float(o["placed_unix"]))
         limit = float(o["limit"])
         # Touching the price is not enough: other orders were queued there first.
@@ -446,7 +463,7 @@ def _work_orders(book: _Book, desk: _Desk) -> None:
 def _work_targets(book: _Book, desk: _Desk) -> None:
     for key, pos in list(book.positions.items()):
         target = pos.get("take_profit")
-        if not target or key in book.orders:
+        if not target or key in book.orders or not book.is_open(key):
             continue
         _, high = _range_since(book, key, float(pos["opened_at_unix"]))
         if high > float(target) * (1.0 + THROUGH):
@@ -473,6 +490,7 @@ def _submit(book: _Book, key: str, d: SwingDecision, kind: str, tag: str, desk: 
         "confidence": d.dip_prob if key.endswith(DIP) else d.trend_score,
         "sizing_source": d.sizing_source,
         "edge_prob": d.edge_prob,
+        "confidence_gap": confidence_gap(d),
         "dip_prob": d.dip_prob,
         **qty,
     }
@@ -505,11 +523,25 @@ def dips_benched(trades: list[dict], now_unix: float) -> bool:
     return now_unix - recent[0][0] < DIP_BENCH_DAYS * 86400.0
 
 
+def confidence_pairs(trades: list[dict]) -> list[tuple[float, float]]:
+    """(ML confidence at entry, final return) for every finished trend position."""
+    out = []
+    for t in trades:
+        try:
+            f = json.loads(t.get("features_json") or "{}")
+        except (TypeError, ValueError):
+            continue
+        if t.get("strategy") == STRATEGY and f.get("full_position_close"):
+            if f.get("confidence_gap") is not None and f.get("position_return") is not None:
+                out.append((float(f["confidence_gap"]), float(f["position_return"])))
+    return out
+
+
 def _history(epoch: int) -> dict[str, Any]:
     """Trade-derived numbers, recomputed only after a sale or an account reset."""
     if _stats_cache.get("epoch") != epoch:
         trades = load_sim_trades(limit=2000)
-        _stats_cache.update(epoch=epoch, stats=closed_position_stats(trades), trades=trades)
+        _stats_cache.update(epoch=epoch, stats=closed_position_stats(trades), trades=trades, confidence=check_confidence(confidence_pairs(trades)))
     return _stats_cache
 
 
@@ -603,10 +635,15 @@ def run_swing_cycle(state: dict, *, execution: Any, router: Any, sim_ex: Any, al
     timeframe = str(state.get("timeframe") or "1m")
     timeframe = timeframe if timeframe in ("1m", "5m", "15m") else "1m"
 
+    symbols = symbols[: max(MAX_SYMBOLS, len(held))]
+    rc["_markets"] = len(symbols)
+    kinds = {sym: market_type(sym) for sym in symbols}
+    contexts = [k.context for k in (CRYPTO, FUND) if k in kinds.values()]
+
     prices: dict[str, pd.DataFrame] = {}
     warnings: list[str] = []
     daily: dict[str, pd.DataFrame] = {}
-    for sym in dict.fromkeys([BTC, *symbols]):
+    for sym in dict.fromkeys([*contexts, *symbols]):
         try:
             daily[sym] = _daily(sym)
         except Exception as exc:
@@ -641,10 +678,9 @@ def run_swing_cycle(state: dict, *, execution: Any, router: Any, sim_ex: Any, al
     _work_orders(book, desk)
     _work_targets(book, desk)
 
-    model = _get_model()
+    models = {k: _get_model(k) for k in {x.name for x in kinds.values()}}
     now = pd.Timestamp(time.time(), unit="s")
-    today = now.normalize()
-    sigs = {s: _signals(s, daily.get(s), daily.get(BTC), model, now) for s in prices}
+    sigs = {s: _signals(s, daily.get(s), daily.get(kinds[s].context), models[kinds[s].name], now) for s in prices}
     for key in book.positions:
         book.positions[key] = update_price_excursion(book.positions[key], book.price(key))
     decisions: dict[str, SwingDecision] = {}
@@ -654,9 +690,8 @@ def run_swing_cycle(state: dict, *, execution: Any, router: Any, sim_ex: Any, al
         opened = None
         if sym + DIP in book.positions:
             opened = pd.Timestamp(float(book.positions[sym + DIP]["opened_at_unix"]), unit="s").normalize()
-        decisions[sym + DIP] = decide_dip(
-            sig, rc, None if opened is None else str(opened.date()), 0 if opened is None else (today - opened).days
-        )
+        held_bars = 0 if opened is None or sym not in daily else int((daily[sym].index >= opened).sum())
+        decisions[sym + DIP] = decide_dip(sig, rc, None if opened is None else str(opened.date()), held_bars)
 
     # Sells first, so freed cash is available; then trends; then the best-scored dips.
     rank = {"EXIT": 0, "TRIM": 0}
@@ -668,6 +703,11 @@ def run_swing_cycle(state: dict, *, execution: Any, router: Any, sim_ex: Any, al
         d, price = decisions[key], book.price(key)
         if key in book.orders:
             d.action, d.reason = "HOLD", f"{book.orders[key]['kind']} order resting at {book.orders[key]['limit']:.6g}"
+            continue
+        if d.action in ("BUY", "TRIM", "EXIT") and not book.is_open(key):
+            d.reason = f"{d.action.capitalize()} when the market opens: {d.reason}"
+            d.action = "WAIT" if d.action == "BUY" else "HOLD"
+            _note(key, price, d, d.action if d.action == "WAIT" else "CHECK")
             continue
         problem: str | None = None
         if d.action == "EXIT":
@@ -712,17 +752,20 @@ def run_swing_cycle(state: dict, *, execution: Any, router: Any, sim_ex: Any, al
         for s, d in decisions.items()
         if d.action in ("BUY", "EXIT", "TRIM")
     ]
-    if model is not None:
-        age = (now - pd.Timestamp(model.get("data_end") or now)).days
-        if age > MODEL_STALE_DAYS:
-            warnings.append(f"Models are {age} days old: run scripts/train_swing_model.py")
+    for kind, model in models.items():
+        if model is None:
+            warnings.append(f"No {kind} model: sizing uses recent volatility, no dip trades")
+        elif (now - pd.Timestamp(model.get("data_end") or now)).days > MODEL_STALE_DAYS:
+            warnings.append(f"The {kind} model is out of date: run scripts/train_swing_model.py")
     patch = {
         "swing_snapshot": {s: d.to_dict() for s, d in decisions.items()},
-        "swing_model": None
-        if model is None
-        else {k: model.get(k) for k in ("trained_at", "data_end", "symbols", "rows")},
+        "swing_model": {
+            kind: None if m is None else {k: m.get(k) for k in ("trained_at", "data_end", "symbols", "rows", "size_with_ml")}
+            for kind, m in models.items()
+        },
         "swing_nav": round2(nav),
         "swing_stats": _history(book.epoch)["stats"],
+        "swing_confidence_check": _history(book.epoch)["confidence"],
         "sim_open_positions_snapshot": _open_rows(book),
         "capital_snapshot": {k: round6(v) for k, v in snap.items()},
         "capital_safe_mode": False,

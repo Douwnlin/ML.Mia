@@ -216,7 +216,10 @@ def default_runtime_config() -> dict:
         # Swing engine (core/swing_engine.py) — paper trading only
         "swing_enabled": True,
         "swing_target_vol": 0.15,
-        "swing_slots": 5,
+        # Risk budget is split over this many markets; 0 = as many as are selected (at least 5)
+        "swing_slots": 0,
+        # Funds: commission, spread and currency costs per side
+        "fund_fee_rate": 0.001,
         "swing_max_weight": 0.35,
         "swing_max_exposure": 0.95,
         "swing_trim_ratio": 1.25,
@@ -230,7 +233,7 @@ def default_runtime_config() -> dict:
         "swing_limit_orders": True,
         "swing_limit_wait_hours": 6.0,
         "exec_maker_fee_rate": 0.0025,
-        # shadow: ML direction score is only recorded; veto: it can block entries
+        # shadow: ML confidence is only recorded (see swing_confidence_check); veto: it can block entries
         "swing_edge_gate": "shadow",
     }
 
@@ -580,7 +583,8 @@ def clamp_runtime_config(config: dict) -> dict:
     out["exec_fee_rate"] = float(min(max(float(out.get("exec_fee_rate", 0.005)), 0.0), 0.02))
     out["swing_enabled"] = bool(out.get("swing_enabled", True))
     out["swing_target_vol"] = float(min(max(float(out.get("swing_target_vol", 0.15)), 0.02), 0.40))
-    out["swing_slots"] = int(min(max(int(out.get("swing_slots", 5)), 1), 20))
+    out["swing_slots"] = int(min(max(int(out.get("swing_slots", 0)), 0), 20))
+    out["fund_fee_rate"] = float(min(max(float(out.get("fund_fee_rate", 0.001)), 0.0), 0.02))
     out["swing_max_weight"] = float(min(max(float(out.get("swing_max_weight", 0.35)), 0.02), 0.50))
     out["swing_max_exposure"] = float(min(max(float(out.get("swing_max_exposure", 0.95)), 0.05), 0.95))
     out["swing_trim_ratio"] = float(min(max(float(out.get("swing_trim_ratio", 1.25)), 1.05), 5.0))

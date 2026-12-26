@@ -5,3 +5,4 @@ joblib
 python-dotenv
 ccxt
 requests
+tzdata

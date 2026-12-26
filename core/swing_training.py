@@ -12,11 +12,14 @@ import pandas as pd
 
 from core.ml.dip_model import build_dip_features, dip_exit, fit_dip_model
 from core.ml.edge_model import fit_edge_model
+from core.markets import CRYPTO, CRYPTO_MIX, FUND, FUNDS, MarketType, market_type
 from core.ml.risk_model import VOL_HORIZON, fit_vol_model, predict_annual_vol, vol_labels
+from core.confidence_check import confidence_gap
 from core.swing_engine import (
     BTC,
     MIN_DAILY_BARS,
     CoinInputs,
+    closed_daily_bars,
     decide_dip,
     decide_swing,
     norm_symbol,
@@ -24,8 +27,16 @@ from core.swing_engine import (
     signals_for_days,
 )
 
-DEFAULT_SYMBOLS = ("BTC-USD", "ETH-USD", "SOL-USD", "BNB-USD", "XRP-USD")
+DEFAULT_SYMBOLS = CRYPTO_MIX
+# Fees plus slippage per side. Crypto: limit-then-market orders at EU entry-level fees, averaged on
+# hourly 2019-2024 data. Funds: low-cost broker including currency conversion.
+FILL_COST = {"crypto": 0.0033, "fund": 0.001}
+# Walk-forward 2018-2026: the ML risk forecast beat plain volatility for crypto, not for funds.
+# Retraining re-checks this and stores the verdict in the model file.
+ML_SIZING = {"crypto": True, "fund": False}
+TRAIN_COST = {"crypto": 0.0057, "fund": 0.001}
 HOLDOUT_DAYS = 365
+TRAINING_FUNDS = ("XLB", "XLE", "XLF", "XLI", "XLK", "XLP", "XLU", "XLV", "XLY")
 Panel = dict[str, pd.DataFrame]
 
 
@@ -41,7 +52,6 @@ def load_panel_csv(folder: str | Path) -> Panel:
 
 def fetch_panel(symbols: tuple[str, ...] = DEFAULT_SYMBOLS, since: str = "2017-01-01") -> Panel:
     """Page daily candles from the configured exchange. Coins it does not list are skipped."""
-    from core.swing_engine import closed_daily_bars
     from execution.exchange import get_exchange
 
     ex, day, out = get_exchange(), 86_400_000, {}
@@ -65,9 +75,10 @@ def fetch_panel(symbols: tuple[str, ...] = DEFAULT_SYMBOLS, since: str = "2017-0
 class Study:
     """Features and outcomes for a whole panel, computed once and then cut at any training date."""
 
-    def __init__(self, panel: Panel, cost: float = 0.0057):
-        self.panel, self.cost = panel, cost
-        self.inputs = {s: CoinInputs(d, panel[BTC]) for s, d in panel.items()}
+    def __init__(self, panel: Panel, cost: float | None = None, kind: MarketType = CRYPTO):
+        self.panel, self.kind = panel, kind
+        self.cost = TRAIN_COST[kind.name] if cost is None else cost
+        self.inputs = {s: CoinInputs(d, panel[kind.context]) for s, d in panel.items()}
         self.vol_y = {s: vol_labels(d) for s, d in panel.items()}
         self.edge = {s: self._edge_outcomes(s) for s in panel}
         self.dips = {s: self._dip_outcomes(s) for s in panel}
@@ -139,15 +150,31 @@ class Study:
             "vol": vol,
             "edge": fit_edge_model(ex, ey, "blend"),
             "edge_base_rate": float(ey.mean()),
-            "symbols": sorted(self.panel),
+            "market": self.kind.name,
+            "size_with_ml": ML_SIZING[self.kind.name],
+            "symbols": sorted(s for s in self.panel if s not in TRAINING_FUNDS),
             "rows": int(len(vx)),
             "data_end": str((until - pd.Timedelta(days=1)).date()),
             "trained_at": datetime.now(timezone.utc).isoformat(),
         }
 
 
-def train_bundle(panel: Panel, until: pd.Timestamp | None = None, cost: float = 0.0057) -> dict[str, Any]:
-    return Study(panel, cost).bundle(until)
+def train_bundle(
+    panel: Panel, until: pd.Timestamp | None = None, cost: float | None = None, kind: MarketType = CRYPTO
+) -> dict[str, Any]:
+    return Study(panel, cost, kind).bundle(until)
+
+
+def fetch_fund_panel(since: str = "2016-01-01") -> Panel:
+    """Daily fund candles from the live feed, plus US sector funds that only help training."""
+    from data.fund_candles import fetch_bars
+
+    names = [*FUNDS, *TRAINING_FUNDS]
+    end = pd.Timestamp(time.time(), unit="s") - pd.Timedelta(minutes=16)
+    bars = fetch_bars(names, "1d", pd.Timestamp(since), end)
+    return {
+        s: closed_daily_bars(d, pd.Timestamp(time.time(), unit="s"), "SPY") for s, d in bars.items() if len(d) >= 300
+    }
 
 
 def _loss(actual: np.ndarray, forecast: np.ndarray) -> float:
@@ -156,11 +183,18 @@ def _loss(actual: np.ndarray, forecast: np.ndarray) -> float:
     return float(np.mean(r2 - np.log(r2) - 1.0))
 
 
-def validate_vol(panel: Panel, start: pd.Timestamp, step: int = 90, end: pd.Timestamp | None = None) -> dict[str, Any]:
+def ml_sizing_earned(check: dict[str, Any]) -> bool:
+    """A tie goes to the simple method: ML has to be at least 5% more accurate."""
+    return check["ml"] < 0.95 * check["naive"]
+
+
+def validate_vol(
+    panel: Panel, start: pd.Timestamp, step: int = 90, end: pd.Timestamp | None = None, kind: MarketType = CRYPTO
+) -> dict[str, Any]:
     """Walk-forward ML forecast vs plain 30-day volatility, per coin (lower is better)."""
     end = max(d.index[-1] for d in panel.values()) if end is None else pd.Timestamp(end)
     acc: dict[str, list[pd.DataFrame]] = {s: [] for s in panel}
-    study = Study(panel)
+    study = Study(panel, kind=kind)
     t = pd.Timestamp(start)
     while t <= end:
         model, stop = fit_vol_model(*study.vol_rows(t)), t + pd.Timedelta(days=step)
@@ -197,97 +231,133 @@ def backtest(
     end: str,
     runtime_config: dict[str, Any],
     *,
-    cost: float = 0.0033,
-    train_cost: float = 0.0057,
+    cost: dict[str, float] | None = None,
     retrain_days: int = 90,
 ) -> dict[str, Any]:
     """
-    Walk-forward replay of the live decisions: decide on a closed day, fill at the next open, pay `cost`
-    per side. Models are refitted every `retrain_days` on the past only. The default cost is what
-    limit-then-market orders averaged on hourly 2019-2024 data at EU entry-level fees.
+    Walk-forward replay of the live decisions: decide on a closed day, fill at that market's next open,
+    pay `cost` per side. Models are refitted every `retrain_days` on the past only. Crypto and funds use
+    separate models; funds in TRAINING_FUNDS are learned from but never traded.
     """
-    rc = runtime_config
-    days = pd.date_range(start, end, freq="D")
-    maker, part = float(rc.get("exec_maker_fee_rate", 0.0025)), float(rc.get("swing_target_fraction", 0.5))
+    cost = {**FILL_COST, **(cost or {})}
+    traded = [s for s in panel if s not in TRAINING_FUNDS]
+    rc = {**runtime_config, "_markets": len(traded)}
+    part = float(rc.get("swing_target_fraction", 0.5))
+    maker = {"crypto": float(rc.get("exec_maker_fee_rate", 0.0025)), "fund": float(rc.get("fund_fee_rate", 0.001))}
+    kind_of = {s: FUND if s in TRAINING_FUNDS else market_type(s) for s in panel}
+    fee = {s: cost[kind_of[s].name] for s in traded}
+    studies = {
+        k.name: Study({s: d for s, d in panel.items() if kind_of[s] is k}, kind=k)
+        for k in (CRYPTO, FUND)
+        if any(kind_of[s] is k for s in traded)
+    }
+    days = pd.DatetimeIndex(sorted(set().union(*(panel[s].index for s in traded))))
+    days = days[(days >= pd.Timestamp(start)) & (days <= pd.Timestamp(end))]
+    bars = {s: panel[s][["open", "high", "close"]].to_dict("index") for s in traded}
+    last = {s: panel[s]["close"].reindex(panel[s].index.union(days)).ffill().to_dict() for s in traded}
+    ready: dict[tuple[str, pd.Timestamp], Any] = {}
+    next_fit = days[0]
     cash, curve, trades = 1.0, [], []
     pos: dict[tuple[str, str], dict[str, Any]] = {}
-    study, next_fit = Study(panel, train_cost), days[0]
-    ready: dict[tuple[str, pd.Timestamp], Any] = {}
+    pending: dict[tuple[str, str], dict[str, Any]] = {}
 
-    def sell(key: tuple[str, str], q: float, px: float, fee: float, day: pd.Timestamp, close_it: bool) -> None:
+    def sell(key: tuple[str, str], q: float, px: float, rate: float, day: pd.Timestamp, close_it: bool) -> None:
         nonlocal cash
-        p, got = pos[key], q * px * (1.0 - fee)
+        p, got = pos[key], q * px * (1.0 - rate)
         cash, p["q"], p["back"] = cash + got, p["q"] - q, p["back"] + got
         if close_it:
             trades.append(
-                {"symbol": key[0], "kind": key[1], "opened": p["day"], "closed": day, "ret": p["back"] / p["cost"] - 1.0}
+                {
+                    "symbol": key[0],
+                    "kind": key[1],
+                    "opened": p["day"],
+                    "closed": day,
+                    "ret": p["back"] / p["cost"] - 1.0,
+                    "confidence": p["confidence"],
+                }
             )
             pos.pop(key)
 
     def worth(day: pd.Timestamp) -> float:
-        return sum(p["q"] * float(panel[s].at[day, "close"]) for (s, _), p in pos.items())
+        return sum(p["q"] * float(last[s][day]) for (s, _), p in pos.items())
 
-    def buy(key: tuple[str, str], weight: float, vol: float | None, nav: float, day: pd.Timestamp, fill: pd.Timestamp) -> None:
-        nonlocal cash
-        spend = min(weight * nav, float(rc.get("swing_max_exposure", 0.95)) * nav - worth(day), cash * 0.99)
-        if spend < 0.02 * nav:
-            return
-        px = float(panel[key[0]].at[fill, "open"])
-        cash -= spend
-        pos[key] = {
-            "q": spend * (1.0 - cost) / px,
-            "cost": spend,
-            "back": 0.0,
-            "day": fill,
-            "target": profit_target(px, vol, rc) if key[1] == "trend" else None,
-        }
-
-    for day in days[:-1]:
-        fill = day + pd.Timedelta(days=1)
-        if day >= next_fit:
-            bundle, next_fit = study.bundle(day), day + pd.Timedelta(days=retrain_days)
-            ready.clear()
-            for s, k in study.inputs.items():
-                block = k.close.index[(k.close.index >= day) & (k.close.index < next_fit)]
-                block = block[k.close.index.get_indexer(block) >= MIN_DAILY_BARS - 1]
-                ready.update(((s, t), g) for t, g in zip(block, signals_for_days(s, k, block, bundle)))
-        live = [s for s, d in panel.items() if day in d.index and fill in d.index]
-        nav = cash + worth(day)
-        sig = {s: ready[(s, day)] for s in live if (s, day) in ready}
-        dips = []
-        plans = {}
-        for s, g in sig.items():
-            t, dip = pos.get((s, "trend")), pos.get((s, "dip"))
-            close = float(panel[s].at[day, "close"])
-            plans[s] = decide_swing(g, rc, t["q"] * close / nav if t else 0.0)
-            j = decide_dip(g, rc, str(dip["day"].date()) if dip else None, (fill - dip["day"]).days if dip else 0)
-            o = float(panel[s].at[fill, "open"])
-            if plans[s].action == "EXIT":
-                sell((s, "trend"), t["q"], o, cost, fill, True)
-            elif plans[s].action == "TRIM":
-                sell((s, "trend"), t["q"] - plans[s].target_weight * nav / close, o, cost, fill, False)
-            if j.action == "EXIT":
-                sell((s, "dip"), dip["q"], o, cost, fill, True)
-            elif j.action == "BUY":
-                dips.append(j)
-        for s, d in plans.items():
-            if d.action == "BUY":
-                buy((s, "trend"), d.target_weight, d.vol_forecast, nav, day, fill)
-        for j in sorted(dips, key=lambda x: -(x.dip_prob or 0.0)):
-            if sum(k[1] == "dip" for k in pos) < int(rc.get("swing_dip_max_open", 1)):
-                buy((j.symbol, "dip"), j.target_weight, None, nav, day, fill)
+    prev = days[0]
+    for n, day in enumerate(days):
+        # 1. Orders decided earlier fill at this market's open: sales first, then trends, then dips.
+        for key in sorted((k for k in pending if day in bars[k[0]]), key=lambda k: pending[k]["rank"]):
+            o, px = pending.pop(key), float(bars[key[0]][day]["open"])
+            if o["kind"] != "BUY":
+                sell(key, pos[key]["q"] if o["kind"] == "EXIT" else o["q"], px, fee[key[0]], day, o["kind"] == "EXIT")
+                continue
+            spend = min(o["spend"], float(rc.get("swing_max_exposure", 0.95)) * o["nav"] - worth(prev), cash * 0.99)
+            if spend < 0.02 * o["nav"]:
+                continue
+            cash -= spend
+            pos[key] = {
+                "q": spend * (1.0 - fee[key[0]]) / px,
+                "cost": spend,
+                "back": 0.0,
+                "day": day,
+                "confidence": o["confidence"],
+                "target": profit_target(px, o["vol"], rc, key[0]) if key[1] == "trend" else None,
+            }
         for key, p in list(pos.items()):
-            if p["target"] and float(panel[key[0]].at[fill, "high"]) > p["target"] * 1.0005:
-                px = max(p["target"], float(panel[key[0]].at[fill, "open"]))
-                p["target"] = None
-                sell(key, p["q"] * part, px, maker, fill, False)
-        curve.append((fill, cash + worth(fill)))
+            b = bars[key[0]].get(day)
+            if b and p["target"] and float(b["high"]) > p["target"] * 1.0005:
+                px, p["target"] = max(p["target"], float(b["open"])), None
+                sell(key, p["q"] * part, px, maker[kind_of[key[0]].name], day, False)
+        if n:
+            curve.append((day, cash + worth(day)))
+        prev = day
+        if n == len(days) - 1:
+            break
+
+        # 2. Decide on the candles that closed today.
+        if day >= next_fit:
+            next_fit = day + pd.Timedelta(days=retrain_days)
+            ready.clear()
+            for study in studies.values():
+                bundle = study.bundle(day)
+                for s, k in study.inputs.items():
+                    if s not in bars:
+                        continue
+                    block = k.close.index[(k.close.index >= day) & (k.close.index < next_fit)]
+                    block = block[k.close.index.get_indexer(block) >= MIN_DAILY_BARS - 1]
+                    ready.update(((s, t), g) for t, g in zip(block, signals_for_days(s, k, block, bundle)))
+        nav, dips = cash + worth(day), []
+        for s in traded:
+            g = ready.get((s, day))
+            if g is None:
+                continue
+            t, dip = pos.get((s, "trend")), pos.get((s, "dip"))
+            close = float(bars[s][day]["close"])
+            d = decide_swing(g, rc, t["q"] * close / nav if t else 0.0)
+            index = panel[s].index
+            held = int(index.searchsorted(day) - index.searchsorted(dip["day"]) + 1) if dip else 0
+            j = decide_dip(g, rc, str(dip["day"].date()) if dip else None, held)
+            base = {"nav": nav, "vol": d.vol_forecast, "confidence": confidence_gap(d)}
+            if d.action == "EXIT":
+                pending[(s, "trend")] = {"kind": "EXIT", "rank": (0, 0.0)}
+            elif d.action == "TRIM":
+                pending[(s, "trend")] = {"kind": "TRIM", "rank": (0, 0.0), "q": t["q"] - d.target_weight * nav / close}
+            elif d.action == "BUY":
+                pending[(s, "trend")] = {"kind": "BUY", "rank": (1, 0.0), "spend": d.target_weight * nav, **base}
+            if j.action == "EXIT":
+                pending[(s, "dip")] = {"kind": "EXIT", "rank": (0, 0.0)}
+            elif j.action == "BUY":
+                dips.append((j, base))
+        open_dips = sum(k[1] == "dip" and pending.get(k, {}).get("kind") != "EXIT" for k in pos)
+        open_dips += sum(k[1] == "dip" and o["kind"] == "BUY" for k, o in pending.items())
+        for j, base in sorted(dips, key=lambda x: -(x[0].dip_prob or 0.0)):
+            if open_dips < int(rc.get("swing_dip_max_open", 1)):
+                open_dips += 1
+                pending[(j.symbol, "dip")] = {"kind": "BUY", "rank": (2, 0.0), "spend": j.target_weight * nav, **base}
+
     c = pd.Series(dict(curve))
     r = c.pct_change().fillna(c.iloc[0] - 1.0)
-    hold = pd.concat(
-        [panel[s]["close"].loc[start:end] / float(panel[s].at[days[0], "close"]) for s in panel if days[0] in panel[s].index],
-        axis=1,
-    ).mean(axis=1)
+    years = max((c.index[-1] - days[0]).days / 365.25, 1e-9)
+    first = [s for s in traded if panel[s].index[0] <= days[0]]
+    hold = pd.concat([pd.Series(last[s]).reindex(days) / float(last[s][days[0]]) for s in first], axis=1).mean(axis=1)
 
     def dd(x: pd.Series) -> float:
         return float((x / x.cummax().clip(lower=1.0) - 1.0).min())
@@ -296,9 +366,9 @@ def backtest(
         "curve": c,
         "trades": trades,
         "total_return": float(c.iloc[-1] - 1.0),
-        "annual_return": float(c.iloc[-1] ** (365.0 / len(c)) - 1.0),
+        "annual_return": float(c.iloc[-1] ** (1.0 / years) - 1.0),
         "max_drawdown": dd(c),
-        "sharpe": float(r.mean() / r.std() * 365.0**0.5) if r.std() > 0 else 0.0,
+        "sharpe": float(r.mean() / r.std() * (len(r) / years) ** 0.5) if r.std() > 0 else 0.0,
         "win_rate": float(np.mean([t["ret"] > 0 for t in trades])) if trades else 0.0,
         "hold_return": float(hold.iloc[-1] - 1.0),
         "hold_max_drawdown": dd(hold),

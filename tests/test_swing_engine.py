@@ -117,7 +117,7 @@ def paper(tmp_path, monkeypatch):
     persistence.reset_sim(10000, "BTC-USD", ["BTC-USD", "ETH-USD"])
     persistence.save_sim_state(running=True, runtime_config=clamp_runtime_config({"swing_limit_orders": False}))
     monkeypatch.setattr(runner.time, "time", lambda: NOW.timestamp())
-    monkeypatch.setattr(runner, "_get_model", lambda: None)
+    monkeypatch.setattr(runner, "_get_model", lambda _kind: None)
     monkeypatch.setattr(ExecutionModel, "apply_latency", lambda self: None)
     frames = {"BTC/USD": _daily(0.01, seed=1), "ETH/USD": _daily(-0.01, seed=2)}
     broken: set[str] = set()

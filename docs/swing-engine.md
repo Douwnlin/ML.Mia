@@ -1,5 +1,33 @@
 # Swing engine (paper trading)
 
+## The fixed mix
+
+| Crypto (24/7, Coinbase prices) | Funds (US market hours, Alpaca prices) |
+|---|---|
+| BTC, ETH, SOL, BNB, XRP | SPY (S&P 500), QQQ (Nasdaq 100), IWM (smaller US companies), GLD (gold), SLV (silver) |
+
+- **Why fixed:** letting ML confidence or trend strength pick from 26 markets did no better than random picks.
+- **Setup for funds:** put free Alpaca paper keys in `.env` as `ALPACA_API_KEY` and `ALPACA_API_SECRET`.
+  Without them, crypto keeps trading and `risk_warning` says what is missing.
+- **Sizing:** the risk budget is split over the selected markets. The ML risk forecast sets sizes only where it
+  beats plain 30-day volatility: crypto yes, funds no (tie or worse, 2018-2026). Every retrain re-checks this.
+- **Hours:** funds trade only in the regular session and on prices under 20 minutes old. Orders wait overnight.
+- **Confidence record:** each trade stores the ML win chance against the model's average. `swing_confidence_check`
+  in `runtime_config` compares confident with less confident trades. It needs 40 finished trend trades (about
+  9 months at the tested pace) and says `proven` only if chance explains the gap less than 5% of the time. It
+  never changes trades by itself; `swing_edge_gate: "veto"` does.
+
+Backtest after costs, January 2019 to February 2026 (end of the free metal price history):
+
+| | Return a year | Worst drop | Trades won | Months up |
+|---|---|---|---|---|
+| 10-market mix | +16.6% | -13.4% | 49% | 61% |
+
+- Losing year: 2022 (-8%). The confidence record over these 397 trend trades: no better than random.
+- 2025 to February 2026: +19%. Metals peaked near the end of that window and fell afterwards.
+- Fund costs assumed: 0.1% per side. Gold and silver used one price a day. The coins were picked with hindsight.
+- US funds like these are generally not sold to private investors in the EU; real money would need EU equivalents.
+
 Default engine in SIM mode. LIVE and SANDBOX do not use it. Set `swing_enabled: false` in the
 runtime config to go back to the short-term scalper.
 
@@ -66,12 +94,13 @@ Known limits:
 ## Use
 
 ```bash
-# five covered coins, then start
+# the fixed mix of ten, then start
 curl -X POST localhost:8000/sim/reset -H 'content-type: application/json' \
-  -d '{"starting_capital":10000,"symbols":["BTC-USD","ETH-USD","SOL-USD","BNB-USD","XRP-USD"],"max_pos_pct":0.02,"timeframe":"1m"}'
+  -d '{"starting_capital":10000,"symbols":["BTC-USD","ETH-USD","SOL-USD","BNB-USD","XRP-USD","SPY","QQQ","IWM","GLD","SLV"],"max_pos_pct":0.02,"timeframe":"1m"}'
 curl -X POST localhost:8000/sim/start
 
-python scripts/train_swing_model.py                      # retrain; keeps the old model if not better than baseline
+python scripts/train_swing_model.py                      # retrain crypto
+python scripts/train_swing_model.py --market fund        # retrain funds (needs Alpaca keys)
 python scripts/backtest_swing.py --end 2026-12-19        # walk-forward backtest
 ```
 

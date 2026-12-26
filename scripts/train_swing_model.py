@@ -1,9 +1,10 @@
 """
-Retrain the swing models and replace ml/swing_model.pkl — only if they still beat a plain baseline
-on the last year, which the check model never saw.
+Retrain the swing models. The ML risk forecast sets trade sizes only if it beats a plain baseline on
+the last year, which the check model never saw; otherwise the plain figure is used.
 
     python scripts/train_swing_model.py                  # daily candles from the exchange
     python scripts/train_swing_model.py --csv-dir data/  # BTC-USD.csv, ETH-USD.csv, …
+    python scripts/train_swing_model.py --market fund    # SPY, QQQ, IWM, GLD, SLV (needs Alpaca keys)
 """
 
 from __future__ import annotations
@@ -20,29 +21,44 @@ import pandas as pd
 os.environ.setdefault("OMP_NUM_THREADS", "1")  # tiny models: extra threads only slow them down
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from core.swing_engine import BTC, MODEL_PATH  # noqa: E402
-from core.swing_training import HOLDOUT_DAYS, fetch_panel, load_panel_csv, train_bundle, validate_vol  # noqa: E402
+from core.markets import CRYPTO, FUND, FUNDS  # noqa: E402
+from core.swing_engine import FUND_MODEL_PATH, MODEL_PATH  # noqa: E402
+from core.swing_training import (  # noqa: E402
+    HOLDOUT_DAYS,
+    fetch_fund_panel,
+    fetch_panel,
+    load_panel_csv,
+    ml_sizing_earned,
+    train_bundle,
+    validate_vol,
+)
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--csv-dir")
-    ap.add_argument("--out", default=str(MODEL_PATH))
+    ap.add_argument("--market", choices=("crypto", "fund"), default="crypto")
+    ap.add_argument("--out")
     args = ap.parse_args()
 
-    panel = load_panel_csv(args.csv_dir) if args.csv_dir else fetch_panel()
-    if BTC not in panel:
-        print("BTC-USD history is required")
+    kind = FUND if args.market == "fund" else CRYPTO
+    if args.csv_dir:
+        panel = load_panel_csv(args.csv_dir)
+    else:
+        panel = fetch_fund_panel() if kind is FUND else fetch_panel()
+    if kind.context not in panel:
+        print(f"{kind.context} history is required")
         return 1
     end = max(d.index[-1] for d in panel.values())
-    check = validate_vol(panel, end - pd.Timedelta(days=HOLDOUT_DAYS))
+    check = validate_vol(panel, end - pd.Timedelta(days=HOLDOUT_DAYS), kind=kind)
     print(f"Risk forecast error, last {HOLDOUT_DAYS} days: ML {check['ml']:.3f} vs baseline {check['naive']:.3f}")
-    if not check["ml_better"]:
-        print("Not better than the baseline: keeping the current model")
-        return 2
+    earned = ml_sizing_earned(check)
+    print("Trade sizes: " + ("ML forecast" if earned else "plain 30-day volatility (ML has not earned it)"))
 
-    bundle = {**train_bundle(panel), "holdout": {k: check[k] for k in ("ml", "naive")}}
-    out = Path(args.out)
+    bundle = {**train_bundle(panel, kind=kind), "size_with_ml": earned, "holdout": {k: check[k] for k in ("ml", "naive")}}
+    if kind is FUND:
+        bundle["symbols"] = sorted(FUNDS)
+    out = Path(args.out or (FUND_MODEL_PATH if kind is FUND else MODEL_PATH))
     out.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(delete=False, dir=out.parent, suffix=".tmp") as tmp:
         joblib.dump(bundle, tmp)

@@ -37,7 +37,9 @@ def build_vol_features(daily: pd.DataFrame, btc_daily: pd.DataFrame) -> pd.DataF
     for n in (5, 10, 30, 90):
         out[f"rv_{n}"] = _rv(r, n)
     for n in (10, 30):
-        out[f"park_{n}"] = np.log(np.sqrt(rng2.rolling(n).mean()).clip(lower=_FLOOR))
+        # Feeds with one price a day have no daily range: use the close-to-close figure instead.
+        park = np.log(np.sqrt(rng2.rolling(n).mean()).clip(lower=_FLOOR))
+        out[f"park_{n}"] = park.where(rng2.rolling(n).max() > 0, out[f"rv_{n}"])
     out["abs_ret_5"] = np.log(r.abs().rolling(5).max().clip(lower=_FLOOR))
     out["down_30"] = _rv(r.clip(upper=0.0), 30)
     btc = pd.DataFrame({"btc_rv_10": _rv(br, 10), "btc_rv_30": _rv(br, 30)})

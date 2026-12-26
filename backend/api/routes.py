@@ -36,6 +36,7 @@ from core.execution_timeframe import ALLOWED_EXECUTION_TIMEFRAMES, candle_timefr
 from core.restart_pipeline import restart_pipeline
 from core.runtime_health import get_runtime_health_snapshot
 from core.system_control import apply_control_action, get_control_state, get_system_state, toggle_safe_mode
+from core.markets import MAX_SYMBOLS
 from data.candles import load_ohlcv
 from core.scanner_runtime import run_scan_markets as run_scan_markets_core
 from data.coinbase_markets import top_performing_spot_markets
@@ -209,7 +210,7 @@ def set_assets(assets: list[str]) -> dict[str, object]:
     cleaned = [str(a).strip() for a in assets if str(a).strip()]
     if not cleaned:
         raise HTTPException(status_code=400, detail="At least one asset is required.")
-    selected = cleaned[:5]
+    selected = cleaned[:MAX_SYMBOLS]
     save_sim_state(symbols=selected)
     return {"status": "ok", "assets": selected}
 
@@ -337,11 +338,11 @@ def set_timeframe_endpoint(payload: dict) -> dict[str, object]:
 
 @router.post("/set-asset")
 def set_asset_endpoint(payload: dict) -> dict[str, object]:
-    """Set bot + chart symbol(s). Single symbol or up to 5 (same rule as /assets)."""
+    """Set bot + chart symbol(s). Single symbol or up to MAX_SYMBOLS (same rule as /assets)."""
     raw_assets = payload.get("assets")
     if isinstance(raw_assets, list) and len(raw_assets) > 0:
         cleaned: list[str] = []
-        for a in raw_assets[:5]:
+        for a in raw_assets[:MAX_SYMBOLS]:
             s = str(a).strip().replace("/", "-")
             if s:
                 cleaned.append(s)
