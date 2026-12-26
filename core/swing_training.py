@@ -10,9 +10,19 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from core.ml.dip_model import build_dip_features, dip_exit, dip_setup, fit_dip_model
 from core.ml.edge_model import build_edge_features, fit_edge_model
 from core.ml.risk_model import VOL_HORIZON, build_vol_features, fit_vol_model, predict_annual_vol, vol_labels
-from core.swing_engine import BTC, decide_swing, norm_symbol, trend_scores, trend_state
+from core.swing_engine import (
+    BTC,
+    compute_signals,
+    decide_dip,
+    decide_swing,
+    norm_symbol,
+    profit_target,
+    trend_scores,
+    trend_state,
+)
 
 DEFAULT_SYMBOLS = ("BTC-USD", "ETH-USD", "SOL-USD", "BNB-USD", "XRP-USD")
 HOLDOUT_DAYS = 365
@@ -83,14 +93,46 @@ def _edge_rows(panel: Panel, until: pd.Timestamp, cost: float) -> tuple[pd.DataF
     return pd.concat(xs), pd.concat(ys)
 
 
+def _dip_rows(panel: Panel, vol_model: dict[str, Any], until: pd.Timestamp, cost: float) -> tuple[pd.DataFrame, pd.Series]:
+    """Label: dip bought at the next open and sold by `dip_exit` — did it win after costs?"""
+    xs, ys = [], []
+    for d in panel.values():
+        vx = build_vol_features(d, panel[BTC])
+        vol = pd.Series(np.nan, index=d.index)
+        ok = vx.notna().all(axis=1)
+        if not ok.any():
+            continue
+        vol[ok] = predict_annual_vol(vol_model, vx[ok])
+        x = build_dip_features(d, panel[BTC], vol)
+        c, o = d["close"].to_numpy(float), d["open"].to_numpy(float)
+        ma10, ma100 = d["close"].rolling(10).mean().to_numpy(), d["close"].rolling(100).mean().to_numpy()
+        setup = dip_setup(d["close"], trend_state(trend_scores(d["close"]))) & x.notna().all(axis=1)
+        idx, win = [], []
+        for t in np.flatnonzero(setup.to_numpy()):
+            for k in range(t + 1, len(d) - 1):
+                # Bought on day t+1; judged at the close of day k, sold at the open of day k+1.
+                if dip_exit(c[k], ma10[k], ma100[k], k - t) is not None:
+                    if d.index[k + 1] < until:
+                        idx.append(t)
+                        win.append(float(o[k + 1] * (1 - cost) > o[t + 1] * (1 + cost)))
+                    break
+        xs.append(x.iloc[idx])
+        ys.append(pd.Series(win, index=d.index[idx]))
+    return pd.concat(xs), pd.concat(ys)
+
+
 def train_bundle(panel: Panel, until: pd.Timestamp | None = None, cost: float = 0.0057) -> dict[str, Any]:
-    """Fit both models using only outcomes known before `until`."""
+    """Fit all models using only outcomes known before `until`."""
     end = max(d.index[-1] for d in panel.values()) + pd.Timedelta(days=1)
     until = end if until is None else pd.Timestamp(until)
     vx, vy = _vol_rows(panel, until)
     ex, ey = _edge_rows(panel, until, cost)
+    vol = fit_vol_model(vx, vy)
+    dx, dy = _dip_rows(panel, vol, until, cost)
+    dips = {"dip": fit_dip_model(dx, dy), "dip_rows": int(len(dx))} if len(dx) >= 150 and dy.nunique() == 2 else {}
     return {
-        "vol": fit_vol_model(vx, vy),
+        **dips,
+        "vol": vol,
         "edge": fit_edge_model(ex, ey, "blend"),
         "edge_base_rate": float(ey.mean()),
         "symbols": sorted(panel),
@@ -146,58 +188,86 @@ def backtest(
     end: str,
     runtime_config: dict[str, Any],
     *,
-    cost: float = 0.0057,
+    cost: float = 0.0033,
+    train_cost: float = 0.0057,
     retrain_days: int = 90,
-    use_ml: bool = True,
 ) -> dict[str, Any]:
     """
-    Walk-forward replay of `decide_swing`: decide on a closed day, fill at the next open, pay `cost`
-    per side. Models are refitted every `retrain_days` on the past only.
+    Walk-forward replay of the live decisions: decide on a closed day, fill at the next open, pay `cost`
+    per side. Models are refitted every `retrain_days` on the past only. The default cost is what
+    limit-then-market orders averaged on hourly 2019-2024 data at EU entry-level fees.
     """
+    rc = runtime_config
     days = pd.date_range(start, end, freq="D")
-    cash, pos, curve, trades = 1.0, {}, [], []
+    maker, part = float(rc.get("exec_maker_fee_rate", 0.0025)), float(rc.get("swing_target_fraction", 0.5))
+    cash, curve, trades = 1.0, [], []
+    pos: dict[tuple[str, str], dict[str, Any]] = {}
     bundle, next_fit = None, days[0]
-    for day in days[:-1]:
-        fill_day = day + pd.Timedelta(days=1)
-        if use_ml and day >= next_fit:
-            bundle, next_fit = train_bundle(panel, until=day, cost=cost), day + pd.Timedelta(days=retrain_days)
-        live = [s for s, d in panel.items() if day in d.index and fill_day in d.index]
-        nav = cash + sum(p["q"] * float(panel[s].at[day, "close"]) for s, p in pos.items())
-        btc = panel[BTC].loc[:day].tail(299)
-        ds = {
-            s: decide_swing(
-                s,
-                panel[s].loc[:day].tail(299),
-                btc,
-                bundle=bundle,
-                runtime_config=runtime_config,
-                held_weight=pos[s]["q"] * float(panel[s].at[day, "close"]) / nav if s in pos else 0.0,
-                now=fill_day,
+
+    def sell(key: tuple[str, str], q: float, px: float, fee: float, day: pd.Timestamp, close_it: bool) -> None:
+        nonlocal cash
+        p, got = pos[key], q * px * (1.0 - fee)
+        cash, p["q"], p["back"] = cash + got, p["q"] - q, p["back"] + got
+        if close_it:
+            trades.append(
+                {"symbol": key[0], "kind": key[1], "opened": p["day"], "closed": day, "ret": p["back"] / p["cost"] - 1.0}
             )
-            for s in live
+            pos.pop(key)
+
+    def worth(day: pd.Timestamp) -> float:
+        return sum(p["q"] * float(panel[s].at[day, "close"]) for (s, _), p in pos.items())
+
+    def buy(key: tuple[str, str], weight: float, vol: float | None, nav: float, day: pd.Timestamp, fill: pd.Timestamp) -> None:
+        nonlocal cash
+        spend = min(weight * nav, float(rc.get("swing_max_exposure", 0.95)) * nav - worth(day), cash * 0.99)
+        if spend < 0.02 * nav:
+            return
+        px = float(panel[key[0]].at[fill, "open"])
+        cash -= spend
+        pos[key] = {
+            "q": spend * (1.0 - cost) / px,
+            "cost": spend,
+            "back": 0.0,
+            "day": fill,
+            "target": profit_target(px, vol, rc) if key[1] == "trend" else None,
         }
-        for s, d in ds.items():
-            if d.action not in ("EXIT", "TRIM"):
-                continue
-            p, px, close = pos[s], float(panel[s].at[fill_day, "open"]), float(panel[s].at[day, "close"])
-            q = p["q"] if d.action == "EXIT" else p["q"] - d.target_weight * nav / close
-            got = q * px * (1.0 - cost)
-            cash, p["q"], p["back"] = cash + got, p["q"] - q, p["back"] + got
-            if d.action == "EXIT":
-                trades.append({"symbol": s, "opened": p["day"], "closed": fill_day, "ret": p["back"] / p["cost"] - 1.0})
-                pos.pop(s)
-        for s, d in ds.items():
-            if d.action != "BUY":
-                continue
-            held = sum(p["q"] * float(panel[k].at[day, "close"]) for k, p in pos.items())
-            room = float(runtime_config.get("swing_max_exposure", 0.95)) * nav - held
-            spend = min(d.target_weight * nav, room, cash * 0.99)
-            if spend < 0.03 * nav:
-                continue
-            cash -= spend
-            q = spend * (1.0 - cost) / float(panel[s].at[fill_day, "open"])
-            pos[s] = {"q": q, "cost": spend, "back": 0.0, "day": fill_day}
-        curve.append((fill_day, cash + sum(p["q"] * float(panel[s].at[fill_day, "close"]) for s, p in pos.items())))
+
+    for day in days[:-1]:
+        fill = day + pd.Timedelta(days=1)
+        if day >= next_fit:
+            bundle, next_fit = train_bundle(panel, until=day, cost=train_cost), day + pd.Timedelta(days=retrain_days)
+        live = [s for s, d in panel.items() if day in d.index and fill in d.index]
+        nav = cash + worth(day)
+        btc = panel[BTC].loc[:day].tail(299)
+        sig = {s: compute_signals(s, panel[s].loc[:day].tail(299), btc, bundle=bundle, now=fill) for s in live}
+        dips = []
+        plans = {}
+        for s, g in sig.items():
+            t, dip = pos.get((s, "trend")), pos.get((s, "dip"))
+            close = float(panel[s].at[day, "close"])
+            plans[s] = decide_swing(g, rc, t["q"] * close / nav if t else 0.0)
+            j = decide_dip(g, rc, str(dip["day"].date()) if dip else None, (fill - dip["day"]).days if dip else 0)
+            o = float(panel[s].at[fill, "open"])
+            if plans[s].action == "EXIT":
+                sell((s, "trend"), t["q"], o, cost, fill, True)
+            elif plans[s].action == "TRIM":
+                sell((s, "trend"), t["q"] - plans[s].target_weight * nav / close, o, cost, fill, False)
+            if j.action == "EXIT":
+                sell((s, "dip"), dip["q"], o, cost, fill, True)
+            elif j.action == "BUY":
+                dips.append(j)
+        for s, d in plans.items():
+            if d.action == "BUY":
+                buy((s, "trend"), d.target_weight, d.vol_forecast, nav, day, fill)
+        for j in sorted(dips, key=lambda x: -(x.dip_prob or 0.0)):
+            if sum(k[1] == "dip" for k in pos) < int(rc.get("swing_dip_max_open", 1)):
+                buy((j.symbol, "dip"), j.target_weight, None, nav, day, fill)
+        for key, p in list(pos.items()):
+            if p["target"] and float(panel[key[0]].at[fill, "high"]) > p["target"] * 1.0005:
+                px = max(p["target"], float(panel[key[0]].at[fill, "open"]))
+                p["target"] = None
+                sell(key, p["q"] * part, px, maker, fill, False)
+        curve.append((fill, cash + worth(fill)))
     c = pd.Series(dict(curve))
     r = c.pct_change().fillna(c.iloc[0] - 1.0)
     hold = pd.concat(

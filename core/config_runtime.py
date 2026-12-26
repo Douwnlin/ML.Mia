@@ -220,6 +220,16 @@ def default_runtime_config() -> dict:
         "swing_max_weight": 0.35,
         "swing_max_exposure": 0.95,
         "swing_trim_ratio": 1.25,
+        # steady: trend + ML-picked dips + partial profit target (higher win rate); trend: trend only
+        "swing_profile": "steady",
+        "swing_target_moves": 0.75,
+        "swing_target_fraction": 0.5,
+        "swing_dip_min_prob": 0.75,
+        "swing_dip_max_open": 1,
+        # Rest a limit order at the lower maker fee; go to market if unfilled after the wait
+        "swing_limit_orders": True,
+        "swing_limit_wait_hours": 6.0,
+        "exec_maker_fee_rate": 0.0025,
         # shadow: ML direction score is only recorded; veto: it can block entries
         "swing_edge_gate": "shadow",
     }
@@ -574,5 +584,13 @@ def clamp_runtime_config(config: dict) -> dict:
     out["swing_max_weight"] = float(min(max(float(out.get("swing_max_weight", 0.35)), 0.02), 0.50))
     out["swing_max_exposure"] = float(min(max(float(out.get("swing_max_exposure", 0.95)), 0.05), 0.95))
     out["swing_trim_ratio"] = float(min(max(float(out.get("swing_trim_ratio", 1.25)), 1.05), 5.0))
+    out["swing_profile"] = "trend" if str(out.get("swing_profile", "steady")).lower() == "trend" else "steady"
+    out["swing_target_moves"] = float(min(max(float(out.get("swing_target_moves", 0.75)), 0.0), 10.0))
+    out["swing_target_fraction"] = float(min(max(float(out.get("swing_target_fraction", 0.5)), 0.1), 0.9))
+    out["swing_dip_min_prob"] = float(min(max(float(out.get("swing_dip_min_prob", 0.75)), 0.5), 0.99))
+    out["swing_dip_max_open"] = int(min(max(int(out.get("swing_dip_max_open", 1)), 0), 5))
+    out["swing_limit_orders"] = bool(out.get("swing_limit_orders", True))
+    out["swing_limit_wait_hours"] = float(min(max(float(out.get("swing_limit_wait_hours", 6.0)), 0.25), 20.0))
+    out["exec_maker_fee_rate"] = float(min(max(float(out.get("exec_maker_fee_rate", 0.0025)), 0.0), 0.02))
     out["swing_edge_gate"] = "veto" if str(out.get("swing_edge_gate", "shadow")).lower() == "veto" else "shadow"
     return out

@@ -7,9 +7,11 @@ Walk-forward backtest of the swing engine, after costs.
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from pathlib import Path
 
+os.environ.setdefault("OMP_NUM_THREADS", "1")  # tiny models: extra threads only slow them down
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from core.config_runtime import default_runtime_config  # noqa: E402
@@ -21,12 +23,13 @@ def main() -> int:
     ap.add_argument("--csv-dir")
     ap.add_argument("--start", default="2025-01-01")
     ap.add_argument("--end", required=True)
-    ap.add_argument("--cost", type=float, default=0.0057, help="fee + slippage per side")
+    ap.add_argument("--cost", type=float, default=0.0033, help="fee + slippage per side")
+    ap.add_argument("--profile", choices=("steady", "trend"), default="steady")
     args = ap.parse_args()
 
     panel = load_panel_csv(args.csv_dir) if args.csv_dir else fetch_panel()
-    r = backtest(panel, args.start, args.end, default_runtime_config(), cost=args.cost)
-    print(f"{args.start} to {args.end}, {args.cost:.2%} cost per side")
+    r = backtest(panel, args.start, args.end, {**default_runtime_config(), "swing_profile": args.profile}, cost=args.cost)
+    print(f"{args.start} to {args.end}, {args.profile} profile, {args.cost:.2%} cost per side")
     print(f"  MIA swing     {r['total_return']:+.1%} total, {r['annual_return']:+.1%} a year")
     print(f"  Worst drop    {r['max_drawdown']:.1%}   Sharpe {r['sharpe']:.2f}")
     print(f"  Trades        {len(r['trades'])}, {r['win_rate']:.0%} won")

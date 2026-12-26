@@ -17,6 +17,7 @@ from pathlib import Path
 import joblib
 import pandas as pd
 
+os.environ.setdefault("OMP_NUM_THREADS", "1")  # tiny models: extra threads only slow them down
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from core.swing_engine import BTC, MODEL_PATH  # noqa: E402

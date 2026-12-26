@@ -14,7 +14,17 @@ from core.execution_router import ExecutionRouter
 from core.oms import OrderManager
 from core.sim_exchange import SimPaperExchange
 from core.strategy_manager import get_strategy_performance, is_strategy_allowed
-from core.swing_engine import closed_daily_bars, decide_swing, target_weight, trend_scores, trend_state
+from core.ml.dip_model import dip_exit
+from core.swing_engine import (
+    Signals,
+    closed_daily_bars,
+    compute_signals,
+    decide_dip,
+    decide_swing,
+    target_weight,
+    trend_scores,
+    trend_state,
+)
 from core.swing_training import train_bundle
 
 NOW = pd.Timestamp("2026-06-01 00:05")
@@ -29,9 +39,7 @@ def _daily(drift: float, n: int = 299, seed: int = 1, start_price: float = 100.0
 
 def _decide(daily, held=0.0, bundle=None, **rc):
     cfg = {**default_runtime_config(), **rc}
-    return decide_swing(
-        "BTC-USD", daily, daily, bundle=bundle, runtime_config=cfg, held_weight=held, now=NOW
-    )
+    return decide_swing(compute_signals("BTC-USD", daily, daily, bundle=bundle, now=NOW), cfg, held)
 
 
 def test_buys_uptrend_and_skips_downtrend():
@@ -103,7 +111,7 @@ def paper(tmp_path, monkeypatch):
     monkeypatch.setattr(persistence, "DB_PATH", tmp_path / "t.db")
     persistence.init_db()
     persistence.reset_sim(10000, "BTC-USD", ["BTC-USD", "ETH-USD"])
-    persistence.save_sim_state(running=True)
+    persistence.save_sim_state(running=True, runtime_config=clamp_runtime_config({"swing_limit_orders": False}))
     monkeypatch.setattr(runner.time, "time", lambda: NOW.timestamp())
     monkeypatch.setattr(runner, "_get_model", lambda: None)
     monkeypatch.setattr(ExecutionModel, "apply_latency", lambda self: None)
@@ -165,9 +173,107 @@ def test_missing_price_for_held_coin_changes_nothing(paper):
 
 def test_paused_trading_blocks_entry(paper):
     cycle, *_ = paper
-    persistence.save_sim_state(runtime_config=clamp_runtime_config({"trading_enabled": False}))
+    persistence.save_sim_state(runtime_config=clamp_runtime_config({"trading_enabled": False, "swing_limit_orders": False}))
     cycle()
     assert persistence.load_sim_audit_trades() == []
+
+
+def _tape(monkeypatch, frames, clock):
+    """Minute candles that can move intraday while the daily history stays fixed."""
+    tape: list[tuple[float, float, float, float]] = []
+
+    def load(symbol, timeframe, limit):
+        d = frames[symbol]
+        if timeframe == "1d" or symbol != "BTC/USD":
+            return d.tail(limit).rename_axis("timestamp").reset_index()
+        rows = [(pd.Timestamp(t, unit="s"), c, h, lo, c, 1e6) for t, h, lo, c in tape]
+        return pd.DataFrame(rows, columns=["timestamp", "open", "high", "low", "close", "volume"])
+
+    monkeypatch.setattr(runner, "load_ohlcv", load)
+    monkeypatch.setattr(runner.time, "time", lambda: clock[0])
+    return tape
+
+
+def test_limit_order_waits_fills_on_trade_through_and_takes_partial_profit(paper, monkeypatch):
+    cycle, frames, _ = paper
+    persistence.save_sim_state(runtime_config=clamp_runtime_config({}))
+    clock = [NOW.timestamp()]
+    tape = _tape(monkeypatch, frames, clock)
+    px = float(frames["BTC/USD"]["close"].iloc[-1])
+    rc = lambda: persistence.load_sim_state()["runtime_config"]  # noqa: E731
+
+    tape.append((clock[0] - 60, px, px, px))
+    cycle()
+    assert rc()["swing_orders"]["BTC-USD"]["limit"] == pytest.approx(px) and not rc()["swing_positions"]
+
+    clock[0] += 120
+    tape.append((clock[0] - 60, px * 1.001, px, px))  # touched, not traded through
+    cycle()
+    assert not rc()["swing_positions"]
+
+    clock[0] += 120
+    tape.append((clock[0] - 60, px, px * 0.998, px))
+    cycle()
+    pos = rc()["swing_positions"]["BTC-USD"]
+    assert pos["entry"] == pytest.approx(px) and pos["take_profit"] > px
+    assert pos["entry_fee_remaining"] == pytest.approx(0.0025 * pos["quantity"] * px, rel=1e-6)
+
+    clock[0] += 120
+    top = pos["take_profit"] * 1.01
+    tape.append((clock[0] - 60, top, px, px))
+    cycle()
+    cycle()  # must not sell a second time
+    left = rc()["swing_positions"]["BTC-USD"]
+    assert left["quantity"] == pytest.approx(pos["quantity"] / 2, rel=1e-3) and left["take_profit"] is None
+    assert len(persistence.load_sim_trades()) == 1
+    assert rc()["swing_stats"]["positions"] == 0  # position still open: not a win yet
+
+
+def test_unfilled_limit_goes_to_market_at_taker_fee(paper, monkeypatch):
+    cycle, frames, _ = paper
+    persistence.save_sim_state(runtime_config=clamp_runtime_config({}))
+    clock = [NOW.timestamp()]
+    tape = _tape(monkeypatch, frames, clock)
+    px = float(frames["BTC/USD"]["close"].iloc[-1])
+    tape.append((clock[0] - 60, px, px, px))
+    cycle()
+    clock[0] += 6 * 3600 + 60
+    tape.append((clock[0] - 60, px * 1.02, px * 1.01, px * 1.02))
+    cycle()
+    pos = persistence.load_sim_state()["runtime_config"]["swing_positions"]["BTC-USD"]
+    assert pos["entry"] > px * 1.02
+    assert pos["entry_fee_remaining"] == pytest.approx(0.005 * pos["quantity"] * pos["entry"], rel=1e-6)
+
+
+def _dip_signal(**k):
+    base = dict(
+        bar_date="2026-05-31", trend_on=True, trend_score=0.67, vol=0.6, close=95.0, ma10=100.0, ma100=80.0, dip=True, dip_prob=0.8
+    )
+    return Signals("BTC-USD", **{**base, **k})
+
+
+def test_dip_needs_setup_score_and_steady_profile():
+    rc = default_runtime_config()
+    assert decide_dip(_dip_signal(), rc, None).action == "BUY"
+    assert decide_dip(_dip_signal(dip_prob=0.6), rc, None).action == "BLOCK"
+    assert decide_dip(_dip_signal(dip_prob=None), rc, None).action == "BLOCK"
+    assert decide_dip(_dip_signal(dip=False), rc, None).action == "WAIT"
+    assert decide_dip(_dip_signal(), {**rc, "swing_profile": "trend"}, None).action == "WAIT"
+
+
+def test_dip_exits():
+    rc = default_runtime_config()
+    assert dip_exit(101, 100, 80, 1) and dip_exit(95, 100, 80, 10) and dip_exit(77, 100, 80, 1)
+    assert dip_exit(95, 100, 80, 3) is None
+    # The day before the purchase must not trigger an exit.
+    assert decide_dip(_dip_signal(close=120.0), rc, "2026-06-01", 0).action == "HOLD"
+    assert decide_dip(_dip_signal(close=120.0), rc, "2026-05-31", 1).action == "EXIT"
+
+
+def test_win_rate_counts_positions_not_partial_sales():
+    row = lambda full, pnl: {"features_json": f'{{"full_position_close": {full}, "position_pnl": {pnl}}}'}  # noqa: E731
+    s = runner.closed_position_stats([row("false", 5), row("true", -3), row("false", 9), row("true", 4)])
+    assert (s["positions"], s["win_rate"], s["net_usd"]) == (2, 0.5, 1.0)
 
 
 def test_only_active_in_running_paper_mode():
