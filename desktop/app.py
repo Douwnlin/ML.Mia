@@ -216,11 +216,21 @@ def main() -> int:
     if "--live-account" in sys.argv:
         return run_live_account(base)
 
-    other = running_copy(base)
-    if other:
-        if show:
-            open_window(other, base)
-        return 0
+    # Two quick clicks start two programs. Only the one with the lock may trade; the other waits until
+    # the first is ready and shows its window.
+    lock = None
+    for _ in range(180):
+        lock = only_one(base, 0)
+        if lock:
+            break
+        other = running_copy(base)
+        if other:
+            if show:
+                open_window(other, base)
+            return 0
+        time.sleep(1)
+    if lock is None:
+        raise RuntimeError("Another copy of MIA is running but does not answer. Restart the computer.")
 
     from desktop import secrets_store, server
 
@@ -257,6 +267,7 @@ def main() -> int:
         (base / "running.json").unlink(missing_ok=True)
         web.should_exit = True
         time.sleep(0.3)
+        lock.close()
     return 0
 
 

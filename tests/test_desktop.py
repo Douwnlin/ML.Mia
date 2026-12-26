@@ -111,3 +111,27 @@ def test_one_program_per_live_account(folder):
     assert first and only_one(folder, 0) is None
     first.close()
     assert only_one(folder, 0)
+
+
+def test_two_quick_clicks_start_one_engine(tmp_path):
+    import os
+    import subprocess
+    import sys
+    import time
+    from pathlib import Path
+
+    app = Path(__file__).resolve().parents[1] / "desktop" / "app.py"
+    cmd = [sys.executable, str(app), "--no-window"]
+    env = {**os.environ, "MIA_DATA": str(tmp_path)}
+    both = [subprocess.Popen(cmd, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) for _ in range(2)]
+    try:
+        for _ in range(300):
+            ended = [x for x in both if x.poll() is not None]
+            if ended:
+                break
+            time.sleep(0.1)
+        assert len(ended) == 1 and ended[0].returncode == 0
+    finally:
+        for x in both:
+            x.kill()
+            x.wait()
