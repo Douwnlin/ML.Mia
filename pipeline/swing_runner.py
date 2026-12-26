@@ -1,15 +1,15 @@
 """
-Paper-trading cycle for the swing engine. Same tables, router and capital checks as `sim_runner`.
+Trading cycle for the swing engine. Same tables, router and capital checks as `sim_runner`.
 
 Positions and resting orders live in the `swing_book` table and change in one transaction with the
-balance and trade records, so a crash, restart or simultaneous settings change cannot lose a trade. SIM only: never
-places a real order.
+balance and trade records, so a crash, restart or simultaneous settings change cannot lose a trade.
 """
 
 from __future__ import annotations
 
 import json
 import time
+import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
@@ -25,6 +25,7 @@ from core.persistence import (
     load_sim_state,
     load_sim_trades,
     load_swing_book,
+    log_nav,
     save_sim_state,
     update_runtime_config,
 )
@@ -210,12 +211,13 @@ class _Book:
 
 @dataclass
 class _Desk:
-    """Paper execution: taker fills through ExecutionModel, resting fills at the limit price."""
+    """Paper fills go through ExecutionModel; with a `broker`, only confirmed exchange fills are booked."""
 
     execution: Any
     router: Any
     sim_ex: Any
     rc: dict
+    broker: Any = None  # execution.coinbase_live.CoinbaseLive in LIVE, None for paper
 
     def fee(self, symbol: str, notional: float, maker: bool) -> float:
         if is_fund(symbol):
@@ -245,6 +247,8 @@ def _buy_size(book: _Book, d: SwingDecision, rc: dict) -> tuple[float, str | Non
         size *= 0.5  # deep drawdown: keep trading, at half size
     size = min(size, float(rc.get("swing_max_exposure", 0.95)) * nav - held)
     spendable = cap["available_balance"] - book.pending_buys() - float(rc.get("capital_min_buffer_usd", 0.0))
+    if rc.get("_exchange_cash") is not None:
+        spendable = min(spendable, float(rc["_exchange_cash"]))
     size = min(size, spendable / (1.0 + float(rc["exec_fee_rate"])) * 0.995)
     if size < max(float(rc.get("sizing_min_trade_usd_sim", 10.0)), 0.02 * nav):
         return 0.0, f"Not enough free balance ({max(size, 0.0):.2f} USD left for this trade)"
@@ -266,27 +270,33 @@ def _audit(symbol: str, action: str, qty: float, fill: float, pnl: float | None,
     }
 
 
-def _fill_buy(book: _Book, key: str, order: dict, desk: _Desk, limit: float | None) -> str | None:
-    """Returns a problem, or None when filled. `limit` set → maker fill at that price."""
+def _fill_buy(
+    book: _Book, key: str, order: dict, desk: _Desk, limit: float | None, real: dict | None = None
+) -> str | None:
+    """Returns a problem, or None when filled. `limit` set → maker fill; `real` set → fill reported by the exchange."""
     symbol, size, maker = _symbol(key), float(order["size"]), limit is not None
-    fill = limit if maker else desk.price(book.prices[symbol].iloc[-1], order.get("vol"), "buy", size)
-    res = desk.route(
-        symbol,
-        "buy",
-        size / fill,
-        fill,
-        {
-            "available_balance": book.snapshot()["available_balance"],
-            "fee_usd": desk.fee(symbol, size, maker),
-            "min_buffer": float(desk.rc.get("capital_min_buffer_usd", 0.0)),
-            "min_trade_quantity": float(desk.rc.get("min_trade_quantity", 0.0)),
-        },
-    )
-    if str(res.get("status", "")).lower() != "filled":
-        return f"Order not filled: {res.get('reason') or res.get('status')}"
-    qty = float(res["size"])
-    notional = qty * fill
-    fee = desk.fee(symbol, notional, maker)
+    if real is not None:
+        fill, qty, fee = real["price"], real["qty"], real["fee"]
+        notional = qty * fill
+    else:
+        fill = limit if maker else desk.price(book.prices[symbol].iloc[-1], order.get("vol"), "buy", size)
+        res = desk.route(
+            symbol,
+            "buy",
+            size / fill,
+            fill,
+            {
+                "available_balance": book.snapshot()["available_balance"],
+                "fee_usd": desk.fee(symbol, size, maker),
+                "min_buffer": float(desk.rc.get("capital_min_buffer_usd", 0.0)),
+                "min_trade_quantity": float(desk.rc.get("min_trade_quantity", 0.0)),
+            },
+        )
+        if str(res.get("status", "")).lower() != "filled":
+            return f"Order not filled: {res.get('reason') or res.get('status')}"
+        qty = float(res["size"])
+        notional = qty * fill
+        fee = desk.fee(symbol, notional, maker)
     dip = key.endswith(DIP)
     book.positions[key] = {
         "timestamp": _now(),
@@ -335,27 +345,34 @@ def _fill_buy(book: _Book, key: str, order: dict, desk: _Desk, limit: float | No
     return None
 
 
-def _fill_sell(book: _Book, key: str, order: dict, desk: _Desk, limit: float | None) -> str | None:
+def _fill_sell(
+    book: _Book, key: str, order: dict, desk: _Desk, limit: float | None, real: dict | None = None
+) -> str | None:
     symbol, pos, maker = _symbol(key), book.positions[key], limit is not None
     full = order["kind"] == "EXIT"
     qty_open = float(pos["quantity"])
-    qty = qty_open if full else min(qty_open, float(order["quantity"]))
-    fill = limit if maker else desk.price(book.prices[symbol].iloc[-1], order.get("vol"), "sell", qty * book.price(key))
-    res = desk.route(
-        symbol,
-        "sell",
-        qty,
-        fill,
-        {"has_open_position": True, "max_sell_quantity": qty_open, "available_balance": 0.0},
-    )
-    if str(res.get("status", "")).lower() != "filled":
-        return f"Exit not filled: {res.get('reason') or res.get('status')}"
-    if not full:
-        qty = float(res["size"])
-    share = qty / qty_open
+    if real is not None:
+        qty, fill = min(qty_open, real["qty"]), real["price"]
+        # Sold in part only: the rest stays a position and is decided again next time.
+        full = full and desk.broker.is_dust(symbol, qty_open - qty, fill)
+    else:
+        qty = qty_open if full else min(qty_open, float(order["quantity"]))
+        fill = limit if maker else desk.price(book.prices[symbol].iloc[-1], order.get("vol"), "sell", qty * book.price(key))
+        res = desk.route(
+            symbol,
+            "sell",
+            qty,
+            fill,
+            {"has_open_position": True, "max_sell_quantity": qty_open, "available_balance": 0.0},
+        )
+        if str(res.get("status", "")).lower() != "filled":
+            return f"Exit not filled: {res.get('reason') or res.get('status')}"
+        if not full:
+            qty = float(res["size"])
+    share = 1.0 if full else qty / qty_open
     entry = float(pos["entry"])
     fee_in = float(pos["entry_fee_remaining"]) * share
-    fee_out = desk.fee(symbol, qty * fill, maker)
+    fee_out = real["fee"] if real is not None else desk.fee(symbol, qty * fill, maker)
     gross = (fill - entry) * qty
     pnl = gross - fee_in - fee_out
     booked = float(pos.get("booked_pnl", 0.0)) + pnl
@@ -374,7 +391,7 @@ def _fill_sell(book: _Book, key: str, order: dict, desk: _Desk, limit: float | N
         **exc,
         "duration_sec": time.time() - float(pos["opened_at_unix"]) if full else None,
         "market_regime": "TREND",
-        "execution_mode": "SIM",
+        "execution_mode": "LIVE" if desk.broker else "SIM",
         "features_json": json.dumps(
             {
                 "exit_reason": order["tag"],
@@ -423,8 +440,159 @@ def _fill_sell(book: _Book, key: str, order: dict, desk: _Desk, limit: float | N
     return None
 
 
-def _fill(book: _Book, key: str, order: dict, desk: _Desk, limit: float | None) -> str | None:
-    return (_fill_buy if order["kind"] == "BUY" else _fill_sell)(book, key, order, desk, limit)
+def _fill(
+    book: _Book, key: str, order: dict, desk: _Desk, limit: float | None, real: dict | None = None
+) -> str | None:
+    return (_fill_buy if order["kind"] == "BUY" else _fill_sell)(book, key, order, desk, limit, real)
+
+
+# ---- real orders -----------------------------------------------------------
+
+LIVE_SLIP = 0.01  # orders that must fill now accept at most this much worse than the last price
+
+
+def _live_submit(book: _Book, key: str, order: dict, desk: _Desk, limit: float, now_or_never: bool = False) -> str | None:
+    """Store the order first, then send it. A crash in between is repaired by `work_live_orders`."""
+    sym, buy = _symbol(key), order["kind"] == "BUY"
+    if order["kind"] == "EXIT":
+        want = float(book.positions[key]["quantity"])
+    else:
+        want = float(order["size"]) / limit if buy else float(order["quantity"])
+    problem = desk.broker.size_problem(sym, want, limit)
+    if problem and order["kind"] == "EXIT" and sym in desk.broker.products:
+        # Worth less than Coinbase's smallest order: close it in the books, the crumbs stay on Coinbase.
+        order = {**order, "reason": "Too small to sell on Coinbase"}
+        return _fill(book, key, order, desk, None, {"qty": want, "price": limit, "fee": 0.0})
+    if problem:
+        return problem
+    book.orders[key] = {
+        **order,
+        "limit": limit,
+        "base": desk.broker.round_qty(sym, want),
+        "stage": "now" if now_or_never else "limit",
+        "client_id": str(uuid.uuid4()),
+        "exchange_id": None,
+        "placed_unix": time.time(),
+        "fills": [],
+    }
+    book.commit()
+    _live_send(book, key, desk)
+    return None
+
+
+def _live_send(book: _Book, key: str, desk: _Desk) -> None:
+    from execution.coinbase_live import Rejected, Unclear
+
+    o = book.orders[key]
+    until = None
+    if o["stage"] == "limit":
+        until = float(o["placed_unix"]) + float(desk.rc["swing_limit_wait_hours"]) * 3600.0
+    try:
+        o["exchange_id"] = desk.broker.place(
+            o["client_id"], _symbol(key), "buy" if o["kind"] == "BUY" else "sell", o["base"], o["limit"], until
+        )
+        book.commit()
+    except Unclear as exc:
+        log_event(f"LIVE {o['kind']} {key}: {exc}; checking again", "WARNING")
+    except Rejected as exc:
+        log_event(f"LIVE {o['kind']} {key} refused: {exc}", "ERROR")
+        o["refused"] = str(exc)
+        _live_finish(book, key, o, desk)
+
+
+def _live_finish(book: _Book, key: str, o: dict, desk: _Desk) -> None:
+    """Book what the exchange really filled, across both stages of the order."""
+    qty = sum(f["qty"] for f in o["fills"])
+    if qty > 0:
+        real = {
+            "qty": qty,
+            "price": sum(f["qty"] * f["price"] for f in o["fills"]) / qty,
+            "fee": sum(f["fee"] for f in o["fills"]),
+        }
+        _fill(book, key, o, desk, None, real)
+        return
+    book.orders.pop(key, None)
+    book.commit()
+    log_step(
+        {
+            "time": _now(),
+            "symbol": _symbol(key),
+            "price": o["limit"],
+            "action": "BLOCK",
+            "reason": f"Coinbase refused the order: {o['refused']}" if o.get("refused") else "Order ended without a fill",
+        }
+    )
+
+
+def work_live_orders(book: _Book, desk: _Desk, *, wind_down: bool = False) -> None:
+    """
+    Follow every real order to its end. `wind_down`: MIA was stopped, so cancel what is still waiting and
+    start nothing new.
+    """
+    from execution.coinbase_live import Rejected, Unclear
+
+    for key in list(book.orders):
+        o = book.orders[key]
+        if not o.get("exchange_id"):
+            # Sent without a confirmed answer: the same ID returns the original order if it exists.
+            _live_send(book, key, desk)
+            if key not in book.orders or not o.get("exchange_id"):
+                continue
+        try:
+            st = desk.broker.order(o["exchange_id"])
+            if not st["done"]:
+                waited = time.time() - float(o["placed_unix"])
+                late = waited >= float(desk.rc["swing_limit_wait_hours"]) * 3600.0
+                paused = o["kind"] == "BUY" and not bool(desk.rc.get("trading_enabled", True))
+                hurry = o["kind"] != "BUY" and bool(desk.rc.get("live_sell_all"))
+                if wind_down or late or paused or hurry:
+                    desk.broker.cancel(o["exchange_id"])
+                    o["ended_by_mia"] = True
+                    book.commit()
+                continue
+        except (Unclear, Rejected) as exc:
+            log_event(f"LIVE order check {key}: {exc}", "WARNING")
+            continue
+        if st["qty"] > 0:
+            o["fills"].append({k: st[k] for k in ("qty", "price", "fee")})
+        rest = float(o["base"]) - st["qty"]
+        paused = o["kind"] == "BUY" and not bool(desk.rc.get("trading_enabled", True))
+        # Follow up at market only right after the wait. An order the user cancelled on Coinbase, or one that
+        # ended while MIA was closed, gets a fresh decision instead of a stale purchase.
+        ours = o.get("ended_by_mia") or st["status"] == "EXPIRED"
+        recent = time.time() - float(o["placed_unix"]) < float(desk.rc["swing_limit_wait_hours"]) * 3600.0 + 1800.0
+        retry = o["stage"] == "limit" and ours and recent and not (wind_down or paused)
+        if retry and _symbol(key) in book.prices:
+            last = book.price(key)
+            if not desk.broker.is_dust(_symbol(key), rest, last):
+                o.update(
+                    stage="now",
+                    base=desk.broker.round_qty(_symbol(key), rest),
+                    limit=last * (1.0 + LIVE_SLIP if o["kind"] == "BUY" else 1.0 - LIVE_SLIP),
+                    client_id=str(uuid.uuid4()),
+                    exchange_id=None,
+                )
+                book.commit()
+                _live_send(book, key, desk)
+                continue
+        _live_finish(book, key, o, desk)
+
+
+def _live_mismatch(book: _Book, desk: _Desk, balances: dict) -> str | None:
+    """Coins MIA recorded but Coinbase does not hold, for example after a manual sale."""
+    need: dict[str, float] = {}
+    for key, p in book.positions.items():
+        need[_symbol(key)] = need.get(_symbol(key), 0.0) + float(p["quantity"])
+    busy = {_symbol(k) for k in book.orders}
+    for sym, qty in need.items():
+        have = balances.get(sym.split("-")[0], {"available": 0.0, "hold": 0.0})
+        if sym not in busy and have["available"] + have["hold"] < qty * 0.999:
+            coin = sym.split("-")[0]
+            return (
+                f"Coinbase holds {have['available'] + have['hold']:.6g} {coin}, but MIA recorded {qty:.6g}. "
+                "MIA has paused so it cannot sell the wrong amount."
+            )
+    return None
 
 
 def _range_since(book: _Book, key: str, since_unix: float) -> tuple[float, float]:
@@ -438,6 +606,9 @@ def _range_since(book: _Book, key: str, since_unix: float) -> tuple[float, float
 
 def _work_orders(book: _Book, desk: _Desk) -> None:
     """Fill resting orders the market traded through; send the rest to market once the wait is over."""
+    if desk.broker is not None:
+        work_live_orders(book, desk)
+        return
     for key, o in list(book.orders.items()):
         orphan = o["kind"] != "BUY" and key not in book.positions
         paused = o["kind"] == "BUY" and not bool(desk.rc.get("trading_enabled", True))
@@ -465,7 +636,10 @@ def _work_targets(book: _Book, desk: _Desk) -> None:
         target = pos.get("take_profit")
         if not target or key in book.orders or not book.is_open(key):
             continue
-        _, high = _range_since(book, key, float(pos["opened_at_unix"]))
+        if desk.broker is not None:
+            high = book.price(key)  # sell only when the target price is really there now
+        else:
+            _, high = _range_since(book, key, float(pos["opened_at_unix"]))
         if high > float(target) * (1.0 + THROUGH):
             part = float(desk.rc["swing_target_fraction"])
             order = {
@@ -475,7 +649,14 @@ def _work_targets(book: _Book, desk: _Desk) -> None:
                 "reason": f"Profit target reached: {part:.0%} sold, rest keeps running",
                 "bar_date": pos["last_trim_bar"],
             }
-            problem = _fill(book, key, order, desk, float(target))
+            if desk.broker is not None:
+                order.update(vol=pos.get("vol_forecast"), confidence=pos.get("confidence"))
+                problem = _live_submit(book, key, order, desk, float(target))
+                if problem:  # half is too small to sell: let the whole position run
+                    pos["take_profit"] = None
+                    book.commit()
+            else:
+                problem = _fill(book, key, order, desk, float(target))
             if problem:
                 log_event(f"swing target {key}: {problem}", "WARNING")
 
@@ -494,6 +675,10 @@ def _submit(book: _Book, key: str, d: SwingDecision, kind: str, tag: str, desk: 
         "dip_prob": d.dip_prob,
         **qty,
     }
+    if desk.broker is not None:
+        urgent = tag == "sell_all"
+        limit = book.price(key) * (1.0 - LIVE_SLIP if urgent else 1.0)
+        return _live_submit(book, key, order, desk, limit, now_or_never=urgent)
     if not bool(desk.rc.get("swing_limit_orders", True)):
         return _fill(book, key, order, desk, None)
     book.orders[key] = {**order, "limit": book.price(key), "placed_unix": time.time()}
@@ -622,7 +807,17 @@ def _open_rows(book: _Book) -> list[dict]:
 
 
 @traced("swing_cycle")
-def run_swing_cycle(state: dict, *, execution: Any, router: Any, sim_ex: Any, alerts: Any) -> dict[str, Any]:
+def run_swing_cycle(
+    state: dict,
+    *,
+    execution: Any,
+    router: Any,
+    sim_ex: Any,
+    alerts: Any,
+    broker: Any = None,
+    sell_all: bool = False,
+) -> dict[str, Any]:
+    """One decision round. Paper by default; with `broker`, orders are real and in the broker's currency."""
     rc = clamp_runtime_config(state.get("runtime_config") or {})
     stored = load_swing_book()
     if not stored["positions"] and (rc.get("swing_positions") or rc.get("swing_orders")):
@@ -650,7 +845,8 @@ def run_swing_cycle(state: dict, *, execution: Any, router: Any, sim_ex: Any, al
             warnings.append(f"{sym} daily: {exc}")
     for sym in symbols:
         try:
-            df = load_ohlcv(symbol=sym.replace("-", "/"), timeframe=timeframe, limit=300)
+            pair = sym.replace("-", "/") if broker is None else f"{sym.split('-')[0]}/{broker.quote}"
+            df = load_ohlcv(symbol=pair, timeframe=timeframe, limit=300)
             bad = _price_problem(df, daily.get(sym))
         except Exception as exc:
             bad = str(exc)
@@ -674,8 +870,24 @@ def run_swing_cycle(state: dict, *, execution: Any, router: Any, sim_ex: Any, al
     drawdown = max(0.0, 1.0 - nav0 / peak) if peak > 0 else 0.0
     rc["_drawdown"] = drawdown
 
-    desk = _Desk(execution, router, sim_ex, rc)
+    if sell_all:
+        rc["trading_enabled"] = False  # also cancels purchases that are still waiting
+    desk = _Desk(execution, router, sim_ex, rc, broker)
     _work_orders(book, desk)
+    if broker is not None:
+        balances = broker.balances()
+        rc["_exchange_cash"] = balances.get(broker.quote, {}).get("available", 0.0)
+        mismatch = _live_mismatch(book, desk, balances)
+        if mismatch:
+            save_sim_state(risk_warning=mismatch, updated_at=_now())
+            return {"ok": False, "reason": mismatch}
+        floor = float(state.get("starting_capital") or 0.0) * (1.0 - float(rc.get("live_max_loss", 0.2)))
+        if rc.get("live_loss_stop") or nav0 - withdrawn < floor:
+            if not rc.get("live_loss_stop"):
+                update_runtime_config(lambda c: {**c, "live_loss_stop": True})
+                alerts.alert("CRITICAL", "LIVE loss limit reached: no new purchases")
+            rc["trading_enabled"] = False
+            warnings.append("Loss limit reached. MIA buys nothing new and only manages what it holds.")
     _work_targets(book, desk)
 
     models = {k: _get_model(k) for k in {x.name for x in kinds.values()}}
@@ -692,6 +904,10 @@ def run_swing_cycle(state: dict, *, execution: Any, router: Any, sim_ex: Any, al
             opened = pd.Timestamp(float(book.positions[sym + DIP]["opened_at_unix"]), unit="s").normalize()
         held_bars = 0 if opened is None or sym not in daily else int((daily[sym].index >= opened).sum())
         decisions[sym + DIP] = decide_dip(sig, rc, None if opened is None else str(opened.date()), held_bars)
+
+    if sell_all:
+        for key, d in decisions.items():
+            d.action, d.reason = ("EXIT", "You chose to sell everything") if key in book.positions else ("WAIT", "Selling everything")
 
     # Sells first, so freed cash is available; then trends; then the best-scored dips.
     rank = {"EXIT": 0, "TRIM": 0}
@@ -711,7 +927,8 @@ def run_swing_cycle(state: dict, *, execution: Any, router: Any, sim_ex: Any, al
             continue
         problem: str | None = None
         if d.action == "EXIT":
-            problem = _submit(book, key, d, "EXIT", "dip_exit" if key.endswith(DIP) else "trend_end", desk)
+            tag = "sell_all" if sell_all else "dip_exit" if key.endswith(DIP) else "trend_end"
+            problem = _submit(book, key, d, "EXIT", tag, desk)
         elif d.action == "TRIM":
             if book.positions[key].get("last_trim_bar") == d.bar_date:
                 d.action, d.reason = "HOLD", "Trend intact (already trimmed today)"
@@ -796,5 +1013,6 @@ def run_swing_cycle(state: dict, *, execution: Any, router: Any, sim_ex: Any, al
         },
         failsafe_snapshot={"errors": len(warnings), "status": "RUNNING", "reason": ""},
     )
+    log_nav(time.time(), nav)
     record_heartbeat("swing_cycle")
     return {"ok": True, "nav": nav, "decisions": decisions}

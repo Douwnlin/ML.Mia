@@ -28,6 +28,7 @@ def init_db():
     )
     """)
     c.execute("INSERT OR IGNORE INTO swing_book (id) VALUES (1)")
+    c.execute("CREATE TABLE IF NOT EXISTS nav_history (unix INTEGER PRIMARY KEY, nav REAL NOT NULL, base REAL NOT NULL)")
 
     c.execute("""
     CREATE TABLE IF NOT EXISTS trades (
@@ -992,6 +993,29 @@ class SwingBookChanged(RuntimeError):
     """The paper account was reset while a cycle was running."""
 
 
+def log_nav(unix: float, nav: float, every: int = 900) -> None:
+    """Portfolio value over time, one point per `every` seconds, with the money paid in so far."""
+    slot = int(unix // every * every)
+    conn = get_conn()
+    try:
+        conn.execute(
+            "INSERT OR REPLACE INTO nav_history (unix, nav, base) SELECT ?, ?, starting_capital FROM sim_state WHERE id = 1",
+            (slot, round2(nav)),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def load_nav_history(limit: int = 20000) -> list[dict]:
+    conn = get_conn()
+    try:
+        rows = conn.execute("SELECT unix, nav, base FROM nav_history ORDER BY unix DESC LIMIT ?", (limit,)).fetchall()
+    finally:
+        conn.close()
+    return [{"time": r[0], "nav": r[1], "base": r[2]} for r in reversed(rows)]
+
+
 def load_swing_book() -> dict:
     conn = get_conn()
     try:
@@ -1314,6 +1338,8 @@ def reset_sim(starting_capital=10000, symbol="BTC-USD", symbols=None, max_pos_pc
         pass
     c.execute("DELETE FROM meta_memory")
     c.execute("UPDATE swing_book SET epoch = epoch + 1, positions = '{}', orders = '{}' WHERE id = 1")
+    c.execute("DELETE FROM nav_history")
+    c.execute("DELETE FROM replay_steps")
     conn.commit()
     conn.close()
     save_sim_state(

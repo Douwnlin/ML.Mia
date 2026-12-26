@@ -1,4 +1,4 @@
-# Swing engine (paper trading)
+# Swing engine
 
 ## The fixed mix
 
@@ -106,3 +106,25 @@ python scripts/backtest_swing.py --end 2026-12-19        # walk-forward backtest
 
 `/sim/reset` clears paper trades and balance. Retrain about every 90 days. Per-coin decisions are in
 `/sim/state` → `runtime_config.swing_snapshot`.
+
+## Windows app
+
+`desktop/` holds the window, its local server and the installer build. `python3 desktop/windows/build.py <work folder>`
+on Linux makes `MIA-Setup.exe` (needs nsis, mingw-w64, zstd, librsvg2-bin). Data lives in `%LOCALAPPDATA%\MIA`.
+
+The switch in the header chooses the account. The two run as separate processes with separate databases:
+
+- **SIM**: paper money, all ten markets.
+- **LIVE**: real money on Coinbase, crypto only. Off until the user enters a key, sets a limit and types LIVE.
+
+## LIVE
+
+- Keys with transfer permission are refused. Keys are encrypted for the Windows user.
+- MIA uses at most the chosen limit and ignores every other coin on the account.
+- Every order has a fixed ID that is saved before it is sent, so a lost answer is looked up, never sent twice.
+- Limit orders end at Coinbase by themselves; the follow-up order accepts at most 1% worse than the last price.
+- After losing the chosen share of the limit, MIA buys nothing until the user starts it again. It still sells.
+- If coins are missing on Coinbase, or an order is refused, MIA pauses or reports it instead of guessing.
+- Nothing is watched or sold while MIA is closed or the computer sleeps.
+
+Tested with a simulated Coinbase (`tests/test_live.py`). It has not yet placed a real order.

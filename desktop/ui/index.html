@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<meta name="mia" content="{{token}}">
+<title>MIA</title>
+<link rel="icon" href="/ui/icon.svg">
+<link rel="stylesheet" href="/ui/app.css">
+</head>
+<body>
+<header>
+  <img src="/ui/icon.svg" alt="" width="34" height="34">
+  <div id="modes" role="group" aria-label="Account"><button data-mode="sim">SIM</button><button data-mode="live">LIVE</button></div>
+  <nav aria-label="Views">
+    <button data-view="today" aria-current="page">Today</button>
+    <button data-view="trades">Trades</button>
+    <button data-view="settings">Settings</button>
+  </nav>
+  <p id="status" role="status">Starting MIA</p>
+  <button id="power" class="main" hidden></button>
+</header>
+<p id="notice" role="alert" hidden></p>
+
+<p id="realmoney" hidden></p>
+<main>
+  <section id="setup" hidden>
+    <h1>Trade with real money</h1>
+    <div class="facts">
+      <p><b>MIA has not proven itself yet.</b> In tests on past prices it lost money in some years, and it has no track record with real orders. Only use money you can afford to lose.</p>
+      <p>LIVE trades MIA's coins on your Coinbase account. Stocks, gold and silver stay in SIM. MIA only ever uses the amount you allow here and leaves everything else on Coinbase alone.</p>
+    </div>
+    <form id="liveform" autocomplete="off">
+      <fieldset><legend>Your Coinbase key</legend>
+        <p class="quiet">At Coinbase, create an API key (type ECDSA) with View and Trade permission. Leave Transfer off: MIA refuses keys that can move money out. The key is encrypted on this computer.</p>
+        <label>Key name<input id="lk" placeholder="organizations/…/apiKeys/…" autocomplete="off" spellcheck="false" required></label>
+        <label>Private key<textarea id="ls" rows="4" placeholder="-----BEGIN EC PRIVATE KEY-----" autocomplete="off" spellcheck="false" required></textarea></label>
+        <label>Currency<select id="lq"><option>EUR</option><option>USDC</option><option>USD</option><option>GBP</option></select></label>
+        <div class="row"><button type="button" id="lcheck">Check key</button><span id="lresult" role="status"></span></div>
+      </fieldset>
+      <fieldset id="lmoney" hidden><legend>Your limits</legend>
+        <label>MIA may use at most<input id="lb" type="number" min="20" step="1" required></label>
+        <label>Stop buying after losing<select id="ll"><option value="0.1">10% of it</option><option value="0.2" selected>20% of it</option><option value="0.3">30% of it</option></select></label>
+        <p class="quiet">With less than about 100, some trades fall below Coinbase's smallest order and are skipped.</p>
+        <div class="row"><button class="main">Save LIVE account</button></div>
+        <p class="quiet" style="margin-top:10px">Saving does not start trading. You start it yourself on the next screen.</p>
+      </fieldset>
+    </form>
+  </section>
+  <section id="today">
+    <div class="balance">
+      <div>
+        <h1 id="nav">&nbsp;</h1>
+        <p id="navline"></p>
+        <p class="quiet" id="navmore"></p>
+      </div>
+      <figure><svg id="equity" role="img" aria-label="Paper balance over time"></svg><figcaption id="equitynote" class="quiet"></figcaption></figure>
+    </div>
+
+    <div class="columns">
+      <section aria-labelledby="mk">
+        <h2 id="mk">How close each market is to a trade</h2>
+        <p class="quiet">MIA buys a trend when the price closes above all three of its averages (20, 50 and 100 days). Click a market to see its chart.</p>
+        <div id="board" role="list"></div>
+        <p class="key"><span class="dot crypto"></span>Crypto <span id="fundkey"><span class="dot fund"></span>Stocks and metals </span><span class="dot ring"></span>Held by MIA</p>
+      </section>
+      <div>
+        <section aria-labelledby="ps"><h2 id="ps">Open positions</h2><div id="positions"></div></section>
+        <section aria-labelledby="ac"><h2 id="ac">What MIA did</h2><ol id="events"></ol></section>
+      </div>
+    </div>
+  </section>
+
+  <section id="trades" hidden>
+    <h1>Finished trades</h1>
+    <p id="tradeline"></p>
+    <div class="scroll"><table><thead><tr><th>Sold</th><th>Bought</th><th>Market</th><th>Why it sold</th><th class="n">Buy price</th><th class="n">Sell price</th><th class="n">Fees</th><th class="n">Result</th></tr></thead><tbody id="rows"></tbody></table></div>
+    <h2>Does the ML's confidence pay off?</h2>
+    <p id="confidence"></p>
+  </section>
+
+  <section id="settings" hidden>
+    <h1>Settings</h1>
+    <fieldset><legend>Markets</legend><p class="quiet">The risk budget is split over the markets you select. A market you remove stays until MIA has sold it.</p><div id="picks"></div></fieldset>
+    <fieldset><legend>Trading style</legend>
+      <label class="line"><input type="radio" name="profile" value="steady"><span><b>Steady</b> Takes half the profit early and adds short dip trades. Wins more often.</span></label>
+      <label class="line"><input type="radio" name="profile" value="trend"><span><b>Trend</b> Lets profits run. Fewer wins, larger ones.</span></label>
+    </fieldset>
+    <fieldset id="livebox" hidden><legend>LIVE account</legend>
+      <p id="livestate"></p>
+      <form id="limitform"><label>MIA may use at most<input id="newlimit" type="number" min="20" step="1" required></label><button>Change limit</button></form>
+      <div class="row"><button id="sellall">Sell everything and stop</button><button id="forgetlive" class="plain">Remove Coinbase key</button></div>
+    </fieldset>
+    <fieldset id="feedbox"><legend>Stock and metal prices</legend>
+      <p id="keystate"></p>
+      <form id="keyform" autocomplete="off">
+        <label>Alpaca key ID<input id="k1" autocomplete="off" spellcheck="false"></label>
+        <label>Alpaca secret key<input id="k2" type="password" autocomplete="off"></label>
+        <button>Save keys</button>
+      </form>
+      <button id="forget" class="plain" hidden>Remove keys</button>
+    </fieldset>
+    <fieldset id="paperbox"><legend>Paper account</legend>
+      <form id="resetform"><label>Starting balance in US dollars<input id="amount" type="number" min="100" max="10000000" step="100" value="10000"></label><button>Start over</button></form>
+      <p class="quiet">Starting over deletes all paper trades and history.</p>
+    </fieldset>
+    <fieldset><legend>This program</legend>
+      <label class="line" id="bootline"><input type="checkbox" id="boot"><span>Open MIA when I sign in to Windows</span></label>
+      <p class="quiet">MIA trades only while it is open and the computer is awake. Closing the window closes MIA. Positions are saved.</p>
+      <button id="quit" class="plain">Quit MIA</button> <span class="quiet" id="version"></span>
+    </fieldset>
+  </section>
+</main>
+
+<dialog id="market" aria-labelledby="mname">
+  <form method="dialog"><h2 id="mname"></h2><button aria-label="Close">Close</button></form>
+  <p id="mreason"></p>
+  <figure><svg id="chart" role="img"></svg></figure>
+  <p class="quiet" id="mnote"></p>
+</dialog>
+<dialog id="ask"><p id="asktext"></p><label id="typeline" hidden><span></span><input id="typed" autocomplete="off"></label><form method="dialog"><button value="no">Cancel</button><button value="yes" class="main" id="askyes"></button></form></dialog>
+<div id="tip" hidden></div>
+<script src="/ui/app.js"></script>
+</body>
+</html>

@@ -235,6 +235,9 @@ def default_runtime_config() -> dict:
         "exec_maker_fee_rate": 0.0025,
         # shadow: ML confidence is only recorded (see swing_confidence_check); veto: it can block entries
         "swing_edge_gate": "shadow",
+        # LIVE account: stop buying once this share of the spending limit is lost
+        "live_max_loss": 0.20,
+        "live_loss_stop": False,
     }
 
 
@@ -584,6 +587,8 @@ def clamp_runtime_config(config: dict) -> dict:
     out["swing_enabled"] = bool(out.get("swing_enabled", True))
     out["swing_target_vol"] = float(min(max(float(out.get("swing_target_vol", 0.15)), 0.02), 0.40))
     out["swing_slots"] = int(min(max(int(out.get("swing_slots", 0)), 0), 20))
+    out["live_max_loss"] = float(min(max(float(out.get("live_max_loss", 0.20)), 0.02), 0.90))
+    out["live_loss_stop"] = bool(out.get("live_loss_stop", False))
     out["fund_fee_rate"] = float(min(max(float(out.get("fund_fee_rate", 0.001)), 0.0), 0.02))
     out["swing_max_weight"] = float(min(max(float(out.get("swing_max_weight", 0.35)), 0.02), 0.50))
     out["swing_max_exposure"] = float(min(max(float(out.get("swing_max_exposure", 0.95)), 0.05), 0.95))

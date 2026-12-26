@@ -1,0 +1,73 @@
+Unicode true
+SetCompressor /SOLID lzma
+SetCompressorDictSize 64
+Name "MIA"
+OutFile "${OUT}"
+InstallDir "$LOCALAPPDATA\Programs\MIA"
+RequestExecutionLevel user
+!include "MUI2.nsh"
+!define MUI_ICON "${ICON}"
+!define MUI_UNICON "${ICON}"
+!define MUI_WELCOMEPAGE_TITLE "Install MIA"
+!define MUI_WELCOMEPAGE_TEXT "MIA watches ten markets and trades them with paper money (SIM). It trades real money only if you set up LIVE yourself with your own Coinbase key.$\r$\n$\r$\nNo administrator rights are needed."
+!define MUI_FINISHPAGE_RUN "$INSTDIR\MIA.exe"
+!define MUI_FINISHPAGE_RUN_TEXT "Open MIA"
+!insertmacro MUI_PAGE_WELCOME
+!insertmacro MUI_PAGE_INSTFILES
+!insertmacro MUI_PAGE_FINISH
+!insertmacro MUI_UNPAGE_CONFIRM
+!insertmacro MUI_UNPAGE_INSTFILES
+!insertmacro MUI_LANGUAGE "English"
+VIProductVersion "${VER}.0"
+VIAddVersionKey "ProductName" "MIA"
+VIAddVersionKey "FileDescription" "MIA installer"
+VIAddVersionKey "FileVersion" "${VER}"
+VIAddVersionKey "ProductVersion" "${VER}"
+VIAddVersionKey "LegalCopyright" ""
+!define KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\MIA"
+
+!macro CheckClosed un
+Function ${un}CheckClosed
+  IfFileExists "$LOCALAPPDATA\MIA\running.json" 0 done
+  IfSilent done
+  MessageBox MB_OKCANCEL|MB_ICONINFORMATION "If MIA is open, close its window first, then choose OK." IDOK done
+  Abort
+  done:
+FunctionEnd
+!macroend
+!insertmacro CheckClosed ""
+!insertmacro CheckClosed "un."
+
+Section
+  Call CheckClosed
+  RMDir /r "$INSTDIR\app"
+  RMDir /r "$INSTDIR\python"
+  SetOutPath "$INSTDIR"
+  File /r "${SRC}\*"
+  CreateShortcut "$SMPROGRAMS\MIA.lnk" "$INSTDIR\MIA.exe"
+  CreateShortcut "$DESKTOP\MIA.lnk" "$INSTDIR\MIA.exe"
+  WriteUninstaller "$INSTDIR\Uninstall.exe"
+  WriteRegStr HKCU "${KEY}" "DisplayName" "MIA"
+  WriteRegStr HKCU "${KEY}" "DisplayIcon" "$INSTDIR\MIA.exe"
+  WriteRegStr HKCU "${KEY}" "DisplayVersion" "${VER}"
+  WriteRegStr HKCU "${KEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
+  WriteRegDWORD HKCU "${KEY}" "NoModify" 1
+  WriteRegDWORD HKCU "${KEY}" "NoRepair" 1
+SectionEnd
+
+Section "Uninstall"
+  Call un.CheckClosed
+  RMDir /r "$INSTDIR\app"
+  RMDir /r "$INSTDIR\python"
+  RMDir /r "$INSTDIR\licenses"
+  Delete "$INSTDIR\MIA.exe"
+  Delete "$INSTDIR\Uninstall.exe"
+  RMDir "$INSTDIR"
+  Delete "$SMPROGRAMS\MIA.lnk"
+  Delete "$DESKTOP\MIA.lnk"
+  DeleteRegKey HKCU "${KEY}"
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "MIA"
+  MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "Also delete MIA's records, settings and saved keys? Coins that MIA bought in LIVE stay in your Coinbase account, and without the records MIA cannot sell them later." /SD IDNO IDNO keep
+  RMDir /r "$LOCALAPPDATA\MIA"
+  keep:
+SectionEnd

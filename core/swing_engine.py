@@ -53,6 +53,7 @@ class SwingDecision:
     sizing_source: str = ""
     bar_date: str = ""
     dip_prob: float | None = None
+    trend_gap: float | None = None  # price vs its highest trend average; above 0 = a trend trade is on
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -138,6 +139,7 @@ class Signals:
     dip_prob: float | None = None
     covered: bool = True
     bars_per_year: float = 365.0
+    trend_gap: float | None = None
 
 
 class CoinInputs:
@@ -149,6 +151,8 @@ class CoinInputs:
         self.close = c
         self.scores = trend_scores(c)
         self.state = trend_state(self.scores)
+        tops = pd.concat([c.rolling(n).mean() for n in TREND_WINDOWS], axis=1).max(axis=1, skipna=False)
+        self.trend_gap = c / tops - 1.0
         self.ma10, self.ma100 = c.rolling(10).mean(), c.rolling(100).mean()
         self.dip = dip_setup(c, self.state)
         self.trailing_vol = np.log(c).diff().rolling(30).std() * math.sqrt(365.0)
@@ -226,6 +230,7 @@ def signals_for_days(
                 dip_prob=round(p, 4) if math.isfinite(p) else None,
                 covered=covered,
                 bars_per_year=kind.bars_per_year,
+                trend_gap=round(float(inputs.trend_gap.at[day]), 5),
             )
         )
     return out
@@ -266,6 +271,7 @@ def _base_decision(sig: Signals, runtime_config: dict[str, Any], held: bool) -> 
         sizing_source=sig.sizing_source,
         bar_date=sig.bar_date,
         dip_prob=sig.dip_prob,
+        trend_gap=sig.trend_gap,
     )
 
 
