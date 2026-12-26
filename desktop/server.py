@@ -7,28 +7,34 @@ separate databases. LIVE starts only after the user has saved a key, set a limit
 
 from __future__ import annotations
 
+import asyncio
+import json
 import os
 import secrets
+import sqlite3
 import threading
-import traceback
 import time
+import traceback
 from pathlib import Path
 
 import pandas as pd
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from core import persistence as db
+from core import wake
 from core.config_runtime import clamp_runtime_config
 from core.markets import CRYPTO_MIX, FIXED_MIX, FUNDS, in_trading_hours, is_fund
 from core.swing_engine import TREND_WINDOWS
 from desktop import live_account, secrets_store, startup
+from desktop.updater import UpdateError
 from pipeline import swing_runner
 
 UI = Path(__file__).with_name("ui")
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 NAMES = {
     "BTC-USD": "Bitcoin",
     "ETH-USD": "Ethereum",
@@ -38,6 +44,8 @@ NAMES = {
     **FUNDS,
 }
 EVENTS = ("BUY", "EXIT", "BLOCK")
+PRICE_FEED = "wss://advanced-trade-ws.coinbase.com"  # Coinbase's public feed; the window listens to it directly
+QUIET = ("/api/quit", "/api/switch", "/api/live/check", "/api/update")  # nothing for the trading loop to do
 
 
 class ResetBody(BaseModel):
@@ -57,6 +65,11 @@ class KeysBody(BaseModel):
 
 def _iso() -> str:
     return pd.Timestamp.now(tz="UTC").isoformat()
+
+
+class UpdateBody(BaseModel):
+    key: str | None = Field(default=None, min_length=20, max_length=300)
+    auto: bool | None = None
 
 
 class StartBody(BaseModel):
@@ -85,7 +98,7 @@ def keep_running(loop, pause: float = 15.0) -> None:
         except Exception:
             traceback.print_exc()
             print("The trading loop stopped; starting it again", flush=True)
-            time.sleep(pause)
+            wake.wait(pause)
 
 
 def start_engine() -> threading.Thread:
@@ -96,7 +109,22 @@ def start_engine() -> threading.Thread:
     return thread
 
 
-def _overview(engine: threading.Thread | None, live: bool) -> dict:
+def _events(limit: int = 40) -> list[dict]:
+    """The latest buys, sales and skipped trades, newest first."""
+    conn = db.get_conn()
+    try:
+        rows = conn.execute(
+            "SELECT payload FROM replay_steps WHERE json_extract(payload, '$.action') IN (?, ?, ?)"
+            " ORDER BY id DESC LIMIT ?",
+            (*EVENTS, limit),
+        ).fetchall()
+    finally:
+        conn.close()
+    keep = ("time", "action", "symbol", "price", "reason", "pnl", "size")
+    return [{k: e.get(k) for k in keep} for e in (json.loads(r[0]) for r in rows)]
+
+
+def _overview(engine: threading.Thread | None, live: bool, updater=None) -> dict:
     s = db.load_sim_state()
     rc = s.get("runtime_config") or {}
     snap = rc.get("swing_snapshot") or {}
@@ -119,6 +147,7 @@ def _overview(engine: threading.Thread | None, live: bool) -> dict:
                 "held": sym in held,
                 "order": (resting.get(sym) or {}).get("kind"),
                 "gap": d.get("trend_gap"),
+                "line": d.get("trend_line"),
                 "vol": d.get("vol_forecast"),
                 "confidence": None
                 if d.get("edge_prob") is None
@@ -130,11 +159,6 @@ def _overview(engine: threading.Thread | None, live: bool) -> dict:
         )
     nav = float(rc.get("swing_nav") or s.get("equity") or 0.0)
     base = float(s.get("starting_capital") or 0.0)
-    events = [
-        {k: e.get(k) for k in ("time", "action", "symbol", "price", "reason", "pnl", "size")}
-        for e in db.load_replay_steps(5000)
-        if e.get("action") in EVENTS
-    ][-40:]
     updated = pd.Timestamp(s["updated_at"]).timestamp() if s.get("updated_at") else 0
     return {
         "version": VERSION,
@@ -151,7 +175,8 @@ def _overview(engine: threading.Thread | None, live: bool) -> dict:
         "invested": s.get("current_exposure") or 0.0,
         "markets": markets,
         "positions": rc.get("sim_open_positions_snapshot") or [] if held else [],
-        "events": list(reversed(events)),
+        "events": _events(),
+        "update": updater.state() if updater else None,
         "stats": rc.get("swing_stats"),
         "confidence_check": rc.get("swing_confidence_check"),
         "warning": s.get("risk_warning") or "",
@@ -180,7 +205,12 @@ def _thin(rows: list[dict], keep: int = 600) -> list[dict]:
 
 
 def create_app(
-    token: str | None = None, engine: threading.Thread | None = None, on_quit=None, live: bool = False, other=None
+    token: str | None = None,
+    engine: threading.Thread | None = None,
+    on_quit=None,
+    live: bool = False,
+    other=None,
+    updater=None,
 ) -> FastAPI:
     """`other` returns the address of the server for the other account, starting it when needed."""
     token = token or secrets.token_urlsafe(24)
@@ -198,9 +228,13 @@ def create_app(
         ):
             return JSONResponse({"detail": "Not allowed"}, status_code=403)
         res = await call_next(request)
+        if request.method != "GET" and res.status_code < 400 and request.url.path not in QUIET:
+            wake.now()  # the trading loop reacts at once instead of at its next check
         res.headers["Cache-Control"] = "no-store"
         res.headers["X-Frame-Options"] = "DENY"
-        res.headers["Content-Security-Policy"] = "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'"
+        res.headers["Content-Security-Policy"] = (
+            f"default-src 'self'; connect-src 'self' {PRICE_FEED}; img-src 'self' data:; style-src 'self' 'unsafe-inline'"
+        )
         return res
 
     @app.get("/")
@@ -213,7 +247,52 @@ def create_app(
 
     @app.get("/api/overview")
     def overview() -> dict:
-        return _overview(engine, live)
+        return _overview(engine, live, updater)
+
+    @app.get("/api/stream")
+    async def stream() -> StreamingResponse:
+        """One line of JSON whenever something was saved, at the latest every 10 seconds."""
+
+        async def lines():
+            # data_version changes when another connection commits. Reading it costs microseconds.
+            conn = sqlite3.connect(db.DB_PATH, check_same_thread=False)
+            try:
+                seen, sent, note = None, 0.0, None
+                while True:
+                    version = conn.execute("PRAGMA data_version").fetchone()[0]
+                    update = (updater.message, updater.ready.is_set()) if updater else None
+                    if version != seen or update != note or time.monotonic() - sent > 10:
+                        await asyncio.sleep(0.03)  # let commits that belong together arrive together
+                        seen, note = conn.execute("PRAGMA data_version").fetchone()[0], update
+                        data = await run_in_threadpool(_overview, engine, live, updater)
+                        sent = time.monotonic()
+                        yield json.dumps(data, default=str) + "\n"
+                    await asyncio.sleep(0.05)
+            finally:
+                conn.close()
+
+        return StreamingResponse(lines(), media_type="application/x-ndjson")
+
+    @app.post("/api/update")
+    def update(body: UpdateBody | None = None) -> dict:
+        """Saves the update settings, or checks for a new version when nothing is given."""
+        if not updater or not updater.available():
+            raise HTTPException(400, "Updates work in the installed Windows app only.")
+        if body and body.auto is not None:
+            updater.set_auto(body.auto)
+            return {"ok": True}
+        if body and body.key:
+            try:
+                updater.save_token(body.key.strip())
+            except (OSError, UpdateError) as exc:
+                raise HTTPException(400, str(exc)) from exc
+        return {"message": updater.check()}
+
+    @app.delete("/api/update")
+    def forget_update_key() -> dict:
+        if updater:
+            updater.forget()
+        return {"ok": True}
 
     @app.post("/api/switch")
     def switch() -> dict:

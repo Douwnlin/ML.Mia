@@ -54,6 +54,7 @@ class SwingDecision:
     bar_date: str = ""
     dip_prob: float | None = None
     trend_gap: float | None = None  # price vs its highest trend average; above 0 = a trend trade is on
+    trend_line: float | None = None  # that highest average as a price
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -140,6 +141,7 @@ class Signals:
     covered: bool = True
     bars_per_year: float = 365.0
     trend_gap: float | None = None
+    trend_line: float | None = None
 
 
 class CoinInputs:
@@ -152,6 +154,7 @@ class CoinInputs:
         self.scores = trend_scores(c)
         self.state = trend_state(self.scores)
         tops = pd.concat([c.rolling(n).mean() for n in TREND_WINDOWS], axis=1).max(axis=1, skipna=False)
+        self.trend_line = tops
         self.trend_gap = c / tops - 1.0
         self.ma10, self.ma100 = c.rolling(10).mean(), c.rolling(100).mean()
         self.dip = dip_setup(c, self.state)
@@ -231,6 +234,7 @@ def signals_for_days(
                 covered=covered,
                 bars_per_year=kind.bars_per_year,
                 trend_gap=round(float(inputs.trend_gap.at[day]), 5),
+                trend_line=float(inputs.trend_line.at[day]),
             )
         )
     return out
@@ -272,6 +276,7 @@ def _base_decision(sig: Signals, runtime_config: dict[str, Any], held: bool) -> 
         bar_date=sig.bar_date,
         dip_prob=sig.dip_prob,
         trend_gap=sig.trend_gap,
+        trend_line=sig.trend_line,
     )
 
 

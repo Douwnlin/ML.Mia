@@ -93,3 +93,5 @@ textarea,select{font:inherit;color:var(--ink);background:var(--ground);border:1p
 textarea{font-family:Consolas,monospace;font-size:13px;resize:vertical}select{width:210px}#lk{width:100%!important}
 .row{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:12px}
 #typeline{display:grid;gap:6px;margin-top:14px}
+.market b{line-height:1.2}.market{min-height:46px;height:auto;padding:3px 0}.market small{display:block;margin-top:1px;font-size:12.5px;font-weight:400;color:var(--soft)}
+#feed{margin-top:8px}

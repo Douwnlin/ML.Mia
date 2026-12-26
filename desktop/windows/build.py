@@ -158,6 +158,20 @@ def libraries(work: Path, site: Path) -> None:
         f.unlink()
 
 
+def copy_app(app: Path, version: str) -> None:
+    """MIA's own files: what the installer puts beside Python and what an update brings."""
+    sys.path.insert(0, str(ROOT))
+    from desktop.boot import NATIVE
+
+    tracked = subprocess.run(["git", "ls-files", "-co", "--exclude-standard", *CODE], cwd=ROOT, check=True, capture_output=True, text=True)
+    kinds = (".py", ".pkl", ".json", ".css", ".js", ".html", ".svg", ".woff2", ".txt")
+    for name in tracked.stdout.split():
+        if name.endswith(kinds) and not name.startswith(("desktop/windows/", "desktop/release/")):
+            (app / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(ROOT / name, app / name)
+    (app / "version.json").write_text(json.dumps({"version": version, "native": NATIVE}))
+
+
 def main() -> int:
     work = Path(sys.argv[1]).resolve()
     work.mkdir(parents=True, exist_ok=True)
@@ -170,15 +184,8 @@ def main() -> int:
     conda_python(work, py, licenses)
     libraries(work, py / "Lib" / "site-packages")
 
-    tracked = subprocess.run(["git", "ls-files", "-co", "--exclude-standard", *CODE], cwd=ROOT, check=True, capture_output=True, text=True)
-    for name in tracked.stdout.split():
-        if name.endswith((".py", ".pkl", ".json", ".css", ".js", ".html", ".svg", ".woff2", ".txt")) and "/windows/" not in name:
-            (app / name).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy(ROOT / name, app / name)
-    (app / "mia_start.py").write_text(
-        "import sys\nfrom pathlib import Path\n\nsys.path.insert(0, str(Path(__file__).parent))\n"
-        "from desktop.app import start\n\nraise SystemExit(start())\n"
-    )
+    copy_app(app, version)
+    shutil.copy(ROOT / "desktop/boot.py", app / "mia_start.py")
 
     from PIL import Image
 

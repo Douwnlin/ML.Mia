@@ -7,9 +7,9 @@ orders and keeps the coins; "sell everything" closes all positions first and the
 
 from __future__ import annotations
 
-import time
 from typing import Any, Callable
 
+from core import wake
 from core.config_runtime import clamp_runtime_config
 from core.execution import ExecutionModel
 from core.logger import log_event
@@ -66,4 +66,4 @@ def run_live_loop(connect: Callable[[], Any | None], poll_seconds: float = 20.0)
             log_event(f"LIVE round failed: {exc}", "ERROR")
             save_sim_state(risk_warning=f"Last check failed: {str(exc)[:200]}")
             wait += swing_backoff(False, alerts, str(exc))
-        time.sleep(wait)
+        wake.wait(wait)

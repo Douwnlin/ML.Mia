@@ -128,3 +128,13 @@ The switch in the header chooses the account. The two run as separate processes 
 - Nothing is watched or sold while MIA is closed or the computer sleeps.
 
 Tested with a simulated Coinbase (`tests/test_live.py`). It has not yet placed a real order.
+
+## Live screen and automatic updates
+
+- The window gets coin prices straight from Coinbase's public WebSocket feed. The engine's own news (trades, balance,
+  settings) is pushed over `/api/stream` as soon as it is saved. Buttons wake the trading loop (`core/wake.py`).
+- The screen is live; decisions still follow daily closes and the engine's regular checks.
+- Releasing an update: raise `VERSION` in `desktop/server.py`, run the tests, run `python3 desktop/windows/release.py`,
+  commit and push `desktop/release` to `paper-trading-hardening`. Installed copies look there every 15 minutes with the
+  user's read-only GitHub key, check the checksum, and restart into the new version in the same window.
+- A version that does not start is dropped and the previous one comes back.

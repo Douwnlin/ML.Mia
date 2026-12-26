@@ -63,6 +63,7 @@
         <p class="quiet">MIA buys a trend when the price closes above all three of its averages (20, 50 and 100 days). Click a market to see its chart.</p>
         <div id="board" role="list"></div>
         <p class="key"><span class="dot crypto"></span>Crypto <span id="fundkey"><span class="dot fund"></span>Stocks and metals </span><span class="dot ring"></span>Held by MIA</p>
+        <p class="quiet" id="feed" role="status"></p>
       </section>
       <div>
         <section aria-labelledby="ps"><h2 id="ps">Open positions</h2><div id="positions"></div></section>
@@ -103,6 +104,12 @@
     <fieldset id="paperbox"><legend>Paper account</legend>
       <form id="resetform"><label>Starting balance in US dollars<input id="amount" type="number" min="100" max="10000000" step="100" value="10000"></label><button>Start over</button></form>
       <p class="quiet">Starting over deletes all paper trades and history.</p>
+    </fieldset>
+    <fieldset id="updatebox" hidden><legend>Updates</legend>
+      <p id="updatestate" role="status"></p>
+      <label class="line" id="updateon"><input type="checkbox" id="updateauto"><span>Install updates automatically. MIA restarts by itself and keeps its window, account and settings.</span></label>
+      <form id="updateform" autocomplete="off"><label>GitHub key<input id="uk" type="password" autocomplete="off" required></label><button>Save key</button></form>
+      <div class="row"><button id="updatenow">Check now</button><button id="updateforget" class="plain">Remove key</button></div>
     </fieldset>
     <fieldset><legend>This program</legend>
       <label class="line" id="bootline"><input type="checkbox" id="boot"><span>Open MIA when I sign in to Windows</span></label>

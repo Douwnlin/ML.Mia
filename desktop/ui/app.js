@@ -85,6 +85,9 @@ function showBalance(s) {
   if (s.mode === "live" && !s.base) return;
   $("navline").replaceChildren(el("b", {class: tone(Math.round(gain * 100))}, signed(gain)), ` (${pct(s.base ? gain / s.base : 0)}) ${s.mode === "live" ? "on the" : "since you started with"} ${usd(s.base, 0)}${s.mode === "live" ? " MIA may use" : ""}`);
   $("navmore").textContent = `${usd(s.invested, 0)} invested. ` + (s.drawdown > 0.0005 ? `${pct(s.drawdown).slice(1)} below its best level.` : "At its best level.");
+}
+
+function showCurve(s) {
   const box = $("equity"), h = s.history;
   box.replaceChildren();
   $("equitynote").textContent = h.length < 3 ? "The balance curve appears here once MIA has run for about an hour." : "";
@@ -131,25 +134,34 @@ function showBoard(s) {
     board.style.setProperty("--buy", at(0) + "%");
   }
   const list = [...s.markets].sort((a, b) => (b.gap ?? -9) - (a.gap ?? -9)), rows = new Map([...board.querySelectorAll(".market")].map(r => [r.dataset.id, r]));
+  const order = [];
   for (const m of list) {
     let r = rows.get(m.symbol);
     if (!r) {
-      r = el("button", {class: "market", type: "button"}, el("b", {}, m.name), el("span", {class: "track"}, el("i", {class: m.kind}), el("u", {class: m.kind})), el("em"));
+      r = el("button", {class: "market", type: "button"}, el("b", {}, m.name, el("small")), el("span", {class: "track"}, el("i", {class: m.kind}), el("u", {class: m.kind})), el("em"));
       r.dataset.id = m.symbol; r.onclick = () => openMarket(m.symbol);
     }
     rows.delete(m.symbol);
+    r.querySelector("small").textContent = m.price ? price(m.price, "USD") : "";
     const [bar, dot] = r.querySelectorAll("i,u"), em = r.querySelector("em"), known = m.gap != null, g = m.gap ?? 0;
     bar.hidden = dot.hidden = !known;
     dot.style.left = at(g) + "%"; bar.style.left = Math.min(at(g), at(0)) + "%"; bar.style.width = Math.abs(at(g) - at(0)) + "%";
     dot.classList.toggle("held", m.held);
-    em.textContent = m.order ? `${m.order === "BUY" ? "Buy" : "Sell"} order waiting` : m.held ? "Held by MIA" : !known ? (m.kind === "fund" && !s.settings.keys ? "Needs price keys" : "No price yet") : g > 0 ? (m.open ? "Trend is on" : "Buys when market opens") : `Needs ${pct(1 / (1 + g) - 1)}`;
+    em.textContent = m.order ? `${m.order === "BUY" ? "Buy" : "Sell"} order waiting` : m.held ? "Held by MIA" : !known ? (m.kind === "fund" && !s.settings.keys ? "Needs price keys" : "No price yet") : g > 0 ? (!m.confirmed ? "Above, waits for the daily close" : m.open ? "Trend is on" : "Buys when market opens") : `Needs ${pct(1 / (1 + g) - 1)}`;
     em.classList.toggle("near", m.held || !!m.order || g > -.03 && known);
-    board.append(r);
+    order.push(r);
   }
   rows.forEach(r => r.remove());
+  // Moving a row while the pointer is on the board would make it jump away from the click.
+  const now = [...board.querySelectorAll(".market")];
+  if (order.some((r, i) => r !== now[i]) && (now.length !== order.length || !board.matches(":hover"))) board.append(...order);
 }
 
+let positionsText = "";
 function showPositions(s) {
+  const text = JSON.stringify([s.currency, s.positions.map(p => [p.position_id, p.strategy, p.take_profit, p.current_value_usd.toFixed(2), p.unrealized_pnl.toFixed(2)])]);
+  if (text === positionsText) return;
+  positionsText = text;
   $("positions").replaceChildren(...(s.positions.length ? s.positions.map(p => {
     const name = s.settings.all_markets.find(m => m.symbol === p.symbol)?.name ?? p.symbol, ret = p.unrealized_pnl / p.invested_amount;
     return el("div", {class: "pos"}, el("b", {}, name + (p.strategy === "SWING_DIP" ? ", dip trade" : "")), el("b", {class: tone(p.unrealized_pnl)}, `${signed(p.unrealized_pnl)} (${pct(ret)})`),
@@ -194,6 +206,11 @@ function showSettings(s) {
   $("keyform").hidden = f.keys; $("forget").hidden = !f.keys;
   $("bootline").hidden = !f.can_start_with_windows; $("boot").checked = f.start_with_windows;
   $("version").textContent = "Version " + s.version;
+  const u = s.update; $("updatebox").hidden = !u?.available;
+  if (u) {
+    $("updatestate").textContent = !u.key ? "MIA's code is private, so it needs its own key to fetch updates. On github.com open Settings, Developer settings, Fine-grained tokens. Allow only the repository ML.Mia and only Contents: Read-only." : u.message || (u.auto ? "MIA looks for updates every 15 minutes." : "Automatic updates are off.");
+    $("updateform").hidden = u.key; $("updateauto").checked = u.auto; $("updateon").hidden = $("updatenow").hidden = $("updateforget").hidden = !u.key;
+  }
 }
 
 async function openMarket(symbol) {
@@ -229,18 +246,104 @@ async function openMarket(symbol) {
   $("mnote").textContent = (shown ? "Triangles mark MIA's buys (pointing up) and sales (pointing down). " : "MIA has not traded this market in the last months. ") + (m.vol ? `Expected swing over a year: about ${Math.round(m.vol * 100)}%.` : "");
 }
 
-async function refresh() {
-  try { state = await api("overview"); lost = 0; }
-  catch { if (++lost > 2) { $("status").textContent = "MIA is closed. Open it again from the Start menu."; $("power").hidden = true; } return; }
-  showMode(state); showStatus(state); showBalance(state); showBoard(state); showPositions(state); showEvents(state); showSettings(state);
-  if (!$("trades").hidden) await showTrades();
+// ---- live prices: straight from Coinbase's public feed to this window
+const ticks = new Map();
+let feed = null, feedKey = "", feedWait = 500, feedSeen = 0;
+const quoted = (sym, cur) => sym.split("-")[0] + "-" + cur;
+function tick(sym, cur) {
+  const t = ticks.get(quoted(sym, cur)) ?? (cur === "USDC" ? ticks.get(quoted(sym, "USD")) : null);
+  return t && Date.now() - feedSeen < 15000 ? t : null;
+}
+function listen() {
+  const coins = state.markets.filter(m => m.kind === "crypto").map(m => m.symbol);
+  const want = [...new Set(coins.flatMap(c => [quoted(c, "USD"), quoted(c, state.currency)]))].sort(), key = want.join();
+  if (key === feedKey && feed) return;
+  feedKey = key; feed?.close(); feed = null;
+  if (!want.length) return;
+  const ws = feed = new WebSocket("wss://advanced-trade-ws.coinbase.com");
+  ws.onopen = () => {
+    ws.send(JSON.stringify({type: "subscribe", channel: "heartbeats"}));
+    // One message each, so that a pair Coinbase does not know cannot block the others.
+    for (const id of want) ws.send(JSON.stringify({type: "subscribe", channel: "ticker", product_ids: [id]}));
+  };
+  ws.onmessage = e => {
+    let m; try { m = JSON.parse(e.data); } catch { return; }
+    feedSeen = Date.now(); feedWait = 500;
+    if (m.channel !== "ticker") return;
+    for (const ev of m.events ?? []) for (const t of ev.tickers ?? []) if (+t.price > 0) ticks.set(t.product_id, +t.price);
+    paint();
+  };
+  ws.onclose = () => { if (feed !== ws) return; feed = null; setTimeout(() => !feed && state && listen(), feedWait); feedWait = Math.min(feedWait * 2, 15000); };
+}
+setInterval(() => { if (feed && feed.readyState === 1 && Date.now() - feedSeen > 15000 && feedSeen) { feedSeen = 0; feed.close(); } }, 5000);
+
+// The engine's last numbers, moved to the price of this moment. Trading decisions stay with the engine.
+function withLivePrices(s) {
+  let change = 0;
+  const positions = s.positions.map(p => {
+    const now = tick(p.symbol, s.currency);
+    if (!now || !p.mark_price) return p;
+    const value = p.current_value_usd * now / p.mark_price, diff = value - p.current_value_usd;
+    change += diff;
+    return {...p, mark_price: now, current_value_usd: value, unrealized_pnl: p.unrealized_pnl + diff};
+  });
+  const markets = s.markets.map(m => {
+    const now = m.kind === "crypto" ? tick(m.symbol, "USD") : null, last = m.line && m.gap != null ? m.line * (1 + m.gap) : null;
+    return {...m, confirmed: m.gap > 0, price: now ?? last, gap: now && m.line ? now / m.line - 1 : m.gap};
+  });
+  return {...s, positions, markets, nav: s.nav + change, invested: s.invested + change};
+}
+let painting = false;
+function paint() {
+  if (painting || !state) return;
+  painting = true;
+  requestAnimationFrame(() => { painting = false; const s = withLivePrices(state); showBalance(s); showBoard(s); showPositions(s); $("feed").textContent = ticks.size && Date.now() - feedSeen < 15000 ? "Coin prices are live from Coinbase." : "Waiting for live coin prices. MIA keeps checking them by itself."; });
+}
+
+// ---- news from the engine: pushed the moment it saves something
+function busy() { return !!document.querySelector("dialog[open]") || ["lk", "ls", "k1", "k2", "uk"].some(id => $(id).value); }
+function take(s) {
+  lost = 0;
+  if (state && s.version !== state.version && !busy()) return location.reload();  // an update brought new screens
+  state = s;
+  showMode(s); showStatus(s); showCurve(s); showEvents(s); showSettings(s); listen(); paint();
+}
+const refresh = async () => { take(await api("overview")); if (!$("trades").hidden) await showTrades(); };
+async function follow() {
+  let trades = "";
+  for (;;) {
+    try {
+      const r = await fetch("/api/stream", {headers: {"X-MIA": token}});
+      if (!r.ok) throw new Error();
+      const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
+      let rest = "";
+      for (;;) {
+        const {done, value} = await reader.read();
+        if (done) break;
+        const lines = (rest + value).split("\n"); rest = lines.pop();
+        const last = lines.filter(Boolean).at(-1);
+        if (!last) continue;
+        take(JSON.parse(last));
+        const seen = JSON.stringify([state.stats, state.events[0]?.time]);
+        if (seen !== trades && !$("trades").hidden) showTrades().catch(() => {});
+        trades = seen;
+      }
+    } catch {}
+    lost ||= Date.now();
+    const wait = Date.now() - lost;
+    if (wait > 1500) $("status").textContent = wait < 60000 ? (state?.update?.installing ? "Installing the update" : "Reconnecting to MIA") : "MIA is closed. Open it again from the Start menu.";
+    if (wait > 60000) $("power").hidden = true;
+    await new Promise(r => setTimeout(r, wait < 60000 ? 250 : 3000));
+  }
 }
 document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
   document.querySelectorAll("nav button").forEach(x => x === b ? x.setAttribute("aria-current", "page") : x.removeAttribute("aria-current"));
   for (const v of ["today", "trades", "settings"]) $(v).hidden = v !== b.dataset.view;
-  refresh();
+  if (b.dataset.view === "trades") showTrades().catch(x => notice(x.message));
+  if (state) { showCurve(state); paint(); }
 });
 $("power").onclick = act(async () => {
+  if (!state) return;
   if (state.mode !== "live") return api(state.running ? "stop" : "start", "POST");
   if (state.running) {
     if (await ask("Stop LIVE trading? Waiting orders are cancelled. Coins MIA holds stay on Coinbase and are no longer watched.", "Stop MIA")) await api("stop", "POST");
@@ -270,6 +373,10 @@ $("keyform").onsubmit = act(async () => { await api("keys", "POST", {key: $("k1"
 $("forget").onclick = act(async () => { if (await ask("Remove the price keys? Stocks, gold and silver will no longer be watched, including any MIA holds.", "Remove keys")) await api("keys", "DELETE"); });
 $("resetform").onsubmit = act(async () => { const v = +$("amount").value; if (await ask(`Start over with ${usd(v, 0)}? All paper trades and history will be deleted.`, "Start over")) await api("reset", "POST", {balance: v}); });
 $("boot").onchange = act(e => api("settings", "POST", {start_with_windows: e.target.checked}));
+$("updateform").onsubmit = act(async () => { const r = await api("update", "POST", {key: $("uk").value.trim()}); $("updateform").reset(); notice(r.message); });
+$("updateauto").onchange = act(e => api("update", "POST", {auto: e.target.checked}));
+$("updatenow").onclick = act(async () => { $("updatestate").textContent = "Looking for a new version"; await api("update", "POST"); });
+$("updateforget").onclick = act(async () => { if (await ask("Remove the update key? MIA stays on this version until you add a key again.", "Remove key")) await api("update", "DELETE"); });
 $("quit").onclick = act(async () => { if (await ask("Quit MIA? It stops trading until you open it again.", "Quit MIA")) { await api("quit", "POST"); window.close(); } });
-addEventListener("resize", () => state && showBalance(state));
-refresh(); setInterval(refresh, 5000);
+addEventListener("resize", () => state && showCurve(state));
+follow();

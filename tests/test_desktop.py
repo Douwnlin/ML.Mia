@@ -147,3 +147,85 @@ def test_trading_loop_starts_again_after_an_error():
 
     server.keep_running(loop, pause=0)
     assert len(calls) == 3
+
+
+def test_stream_pushes_a_change_at_once(folder):
+    import threading
+    import time
+
+    import httpx
+    import uvicorn
+
+    server.prepare_account()
+    web = uvicorn.Server(uvicorn.Config(server.create_app("tok"), port=0, log_config=None))
+    threading.Thread(target=web.run, daemon=True).start()
+    while not web.started:
+        time.sleep(0.02)
+    url = f"http://127.0.0.1:{web.servers[0].sockets[0].getsockname()[1]}"
+    with httpx.stream("GET", url + "/api/stream", headers={"X-MIA": "tok"}, timeout=5, trust_env=False) as r:
+        lines = r.iter_lines()
+        assert json.loads(next(lines))["running"] is True
+        began = time.monotonic()
+        p.save_sim_state(running=False)
+        assert json.loads(next(lines))["running"] is False
+        assert time.monotonic() - began < 0.5
+    web.should_exit = web.force_exit = True
+
+
+def test_a_button_wakes_the_trading_loop(folder):
+    import threading
+    import time
+
+    from core import wake
+
+    server.prepare_account()
+    wake._bell.clear()
+    done = threading.Event()
+    threading.Thread(target=lambda: (wake.wait(20), done.set()), daemon=True).start()
+    time.sleep(0.05)
+    _client().post("/api/stop")
+    assert done.wait(1)
+
+
+def _package(version, extra=None):
+    import hashlib
+    import io
+    import zipfile
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("version.json", json.dumps({"version": version, "native": 1}))
+        z.writestr("desktop/app.py", "")
+        for name in extra or ():
+            z.writestr(name, "x")
+    data = buf.getvalue()
+    return data, {"version": version, "native": 1, "sha256": hashlib.sha256(data).hexdigest()}
+
+
+@pytest.mark.parametrize("case", ["good", "damaged", "old", "escape", "exe", "native"])
+def test_updates(folder, monkeypatch, case):
+    from desktop import boot, updater
+
+    data, meta = _package("0.9.0" if case == "old" else "9.0.0", {"escape": ["../evil.py"], "exe": ["run.exe"]}.get(case))
+    meta["native"] = 99 if case == "native" else 1
+    if case == "damaged":
+        data += b"x"
+    monkeypatch.setattr(updater, "fetch", lambda name, token: json.dumps(meta).encode() if name == "update.json" else data)
+    u = updater.Updater("1.0.0", folder)
+    assert u.check() == "Save an update key first."
+    u.save_token("github_pat_x")
+    u.check()
+    assert u.ready.is_set() == (case == "good")
+    assert "github_pat_x" not in json.dumps(u.state())
+    assert not (folder / "evil.py").exists()
+    here = folder / "installed"
+    here.mkdir()
+    (here / "version.json").write_text('{"version": "1.0.0"}')
+    if case != "good":
+        assert boot.pick(here, folder) == here
+        return
+    new = folder / "updates" / "9.0.0"
+    assert [boot.pick(here, folder) for _ in range(4)] == [new, new, new, here]  # three failed starts, then back
+    assert "went back" in updater.Updater("1.0.0", folder).check()
+    updater.Updater("9.0.0", folder).started_well()
+    assert boot.pick(here, folder) == new

@@ -6,6 +6,7 @@ from typing import Any
 
 import pandas as pd
 
+from core import wake
 from core.capital_guard import can_execute_buy, capital_snapshot, clamp_notional_to_spendable
 from core.auto_adjust import auto_adjuster
 from core.auto_response import AutoResponseEngine
@@ -391,7 +392,7 @@ def run_sim_loop(poll_seconds=20):
                 s = load_sim_state()
                 runtime_config = clamp_runtime_config(s.get("runtime_config", runtime_config))
             else:
-                time.sleep(5)
+                wake.wait(5)
                 continue
         sim_on = bool(s.get("running"))
         live_on = bool(runtime_config.get("live_session_running", False))
@@ -413,10 +414,10 @@ def run_sim_loop(poll_seconds=20):
             except Exception as exc:
                 log_event(f"swing cycle failed: {exc}", "ERROR")
                 _wait_extra = swing_backoff(False, alerts, str(exc))
-            time.sleep(poll_seconds + _wait_extra)
+            wake.wait(poll_seconds + _wait_extra)
             continue
         if not sim_on and not live_on:
-            time.sleep(2)
+            wake.wait(2)
             continue
         cooldown_engine.per_symbol_cooldown_sec = int(runtime_config.get("cooldown", 150))
 
@@ -425,7 +426,7 @@ def run_sim_loop(poll_seconds=20):
             if s.get("symbol"):
                 symbols = [s["symbol"]]
             else:
-                time.sleep(2)
+                wake.wait(2)
                 continue
         timeframe_setting = normalize_execution_timeframe(s.get("timeframe"))
         execution_mode = str(s.get("execution_mode", "SIM") or "SIM").upper()
@@ -660,12 +661,12 @@ def run_sim_loop(poll_seconds=20):
                     seed_df = candidate_df
                     break
             if seed_df is None:
-                time.sleep(poll_seconds)
+                wake.wait(poll_seconds)
                 continue
             seed_df = engine.compute(seed_df)
             seed_df = apply_scenario_labels(seed_df)
             if seed_df is None or seed_df.empty:
-                time.sleep(poll_seconds)
+                wake.wait(poll_seconds)
                 continue
             model = _load_or_train_model(seed_df)
 
@@ -2620,7 +2621,7 @@ def run_sim_loop(poll_seconds=20):
                     "auto_response_snapshot": auto_response_snapshot,
                 },
             )
-            time.sleep(2)
+            wake.wait(2)
             continue
         sync_failsafe_clear_nonce(load_sim_state())
         if last_failsafe_errors_clear_nonce is not None:
@@ -2680,7 +2681,7 @@ def run_sim_loop(poll_seconds=20):
                 **_persist_common,
             )
         prev_iter_drawdown = float(drawdown)
-        time.sleep(poll_seconds)
+        wake.wait(poll_seconds)
 
 
 if __name__ == "__main__":
