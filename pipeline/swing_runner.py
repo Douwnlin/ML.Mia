@@ -1,7 +1,8 @@
 """
 Paper-trading cycle for the swing engine. Same tables, router and capital checks as `sim_runner`.
 
-Positions live in `runtime_config["swing_positions"]`, so they survive a restart. SIM only: never
+Positions and resting orders live in the `swing_book` table and change in one transaction with the
+balance and trade records, so a crash, restart or simultaneous settings change cannot lose a trade. SIM only: never
 places a real order.
 """
 
@@ -19,11 +20,13 @@ from core.capital_guard import capital_snapshot
 from core.config_runtime import clamp_runtime_config
 from core.logger import log_event
 from core.persistence import (
-    insert_sim_audit_trade,
-    insert_sim_trade,
+    SwingBookChanged,
+    commit_swing_book,
     load_sim_state,
     load_sim_trades,
+    load_swing_book,
     save_sim_state,
+    update_runtime_config,
 )
 from core.position_management import excursion_metrics_at_close, new_position_id, update_price_excursion
 from core.replay import log_step
@@ -49,6 +52,10 @@ DIP_STRATEGY = "SWING_DIP"
 DIP = "#DIP"
 THROUGH = 0.0005  # a resting order fills only when price trades this far beyond it
 CHECK_LOG_SEC = 900.0
+MODEL_STALE_DAYS = 180
+MAX_PRICE_JUMP = 0.5  # live price this far from the last daily close means a bad feed, not a trade
+DIP_REVIEW = 8  # finished dip trades needed before they can be benched
+DIP_BENCH_DAYS = 90
 
 # Scalper-only paths that stay quiet while the swing engine trades (health shows IDLE, not OFFLINE).
 SCALPER_FUNCTIONS = (
@@ -72,6 +79,8 @@ _model_mtime: float | None = None
 _daily_cache: dict[str, tuple[str, pd.DataFrame]] = {}
 _last_note: dict[str, tuple[str, float]] = {}
 _signal_cache: dict[str, tuple[tuple, Signals]] = {}
+_stats_cache: dict[str, Any] = {}
+_failures = {"count": 0}
 
 
 def _now() -> str:
@@ -111,6 +120,7 @@ def reset_caches() -> None:
     _daily_cache.clear()
     _last_note.clear()
     _signal_cache.clear()
+    _stats_cache.clear()
 
 
 def _signals(symbol: str, daily: pd.DataFrame | None, btc: pd.DataFrame | None, model: Any, now: pd.Timestamp) -> Signals:
@@ -119,7 +129,12 @@ def _signals(symbol: str, daily: pd.DataFrame | None, btc: pd.DataFrame | None, 
     key = (last(daily), last(btc), id(model), now.date())
     hit = _signal_cache.get(symbol)
     if hit is None or hit[0] != key:
-        hit = (key, compute_signals(symbol, daily, btc, bundle=model, now=now))
+        try:
+            sig = compute_signals(symbol, daily, btc, bundle=model, now=now)
+        except Exception as exc:  # one broken coin must not stop the others
+            log_event(f"swing signals {symbol}: {exc}", "ERROR")
+            return Signals(symbol, problem="Signals unavailable")
+        hit = (key, sig)
         _signal_cache[symbol] = hit
     return hit[1]
 
@@ -156,15 +171,12 @@ class _Book:
     Keys: "BTC-USD" is the trend position, "BTC-USD#DIP" the dip position in the same coin.
     """
 
-    def __init__(self, state: dict, runtime_config: dict, prices: dict[str, pd.DataFrame]):
+    def __init__(self, state: dict, stored: dict, prices: dict[str, pd.DataFrame]):
         self.equity = float(state.get("equity", 0.0) or 0.0)
         self.gain_pot = float(state.get("gain_pot", 0.0) or 0.0)
-        self.positions: dict[str, dict] = {
-            k: dict(v) for k, v in (runtime_config.get("swing_positions") or {}).items() if isinstance(v, dict)
-        }
-        self.orders: dict[str, dict] = {
-            k: dict(v) for k, v in (runtime_config.get("swing_orders") or {}).items() if isinstance(v, dict)
-        }
+        self.epoch = int(stored["epoch"])
+        self.positions: dict[str, dict] = stored["positions"]
+        self.orders: dict[str, dict] = stored["orders"]
         self.prices = prices
 
     def price(self, key: str) -> float:
@@ -182,12 +194,9 @@ class _Book:
     def pending_buys(self) -> float:
         return sum(float(o["size"]) for o in self.orders.values() if o["kind"] == "BUY")
 
-    def save(self, **extra: Any) -> None:
-        rc = clamp_runtime_config(load_sim_state().get("runtime_config") or {})
-        rc["swing_positions"] = self.positions
-        rc["swing_orders"] = self.orders
-        rc.update(extra.pop("rc", {}))
-        save_sim_state(equity=round2(self.equity), runtime_config=rc, updated_at=_now(), **extra)
+    def commit(self, *, pnl: float = 0.0, trade: dict | None = None, audit: dict | None = None) -> None:
+        commit_swing_book(self.epoch, self.positions, self.orders, pnl=pnl, trade=trade, audit=audit)
+        self.equity += round2(pnl)
 
 
 @dataclass
@@ -231,21 +240,19 @@ def _buy_size(book: _Book, d: SwingDecision, rc: dict) -> tuple[float, str | Non
     return size, None
 
 
-def _audit(symbol: str, action: str, qty: float, fill: float, pnl: float | None, cost: float, strategy: str) -> None:
-    insert_sim_audit_trade(
-        {
-            "timestamp": _now(),
-            "symbol": symbol,
-            "action": action,
-            "size": qty,
-            "price": fill,
-            "value": qty * fill,
-            "pnl": pnl,
-            "entry_value": cost,
-            "scenario": "TREND",
-            "strategy": strategy,
-        }
-    )
+def _audit(symbol: str, action: str, qty: float, fill: float, pnl: float | None, cost: float, strategy: str) -> dict:
+    return {
+        "timestamp": _now(),
+        "symbol": symbol,
+        "action": action,
+        "size": qty,
+        "price": fill,
+        "value": qty * fill,
+        "pnl": pnl,
+        "entry_value": cost,
+        "scenario": "TREND",
+        "strategy": strategy,
+    }
 
 
 def _fill_buy(book: _Book, key: str, order: dict, desk: _Desk, limit: float | None) -> str | None:
@@ -297,8 +304,7 @@ def _fill_buy(book: _Book, key: str, order: dict, desk: _Desk, limit: float | No
         "last_trim_bar": order["bar_date"],
     }
     book.orders.pop(key, None)
-    book.save()
-    _audit(symbol, "BUY", qty, fill, None, notional, book.positions[key]["strategy"])
+    book.commit(audit=_audit(symbol, "BUY", qty, fill, None, notional, book.positions[key]["strategy"]))
     log_step(
         {
             "time": _now(),
@@ -372,7 +378,6 @@ def _fill_sell(book: _Book, key: str, order: dict, desk: _Desk, limit: float | N
             }
         ),
     }
-    book.equity += pnl
     if full:
         book.positions.pop(key)
     else:
@@ -384,9 +389,8 @@ def _fill_sell(book: _Book, key: str, order: dict, desk: _Desk, limit: float | N
         else:
             pos["last_trim_bar"] = order["bar_date"]
     book.orders.pop(key, None)
-    book.save()
-    insert_sim_trade(trade)
-    _audit(symbol, "SELL", qty, fill, pnl, qty * entry, pos["strategy"])
+    book.commit(pnl=pnl, trade=trade, audit=_audit(symbol, "SELL", qty, fill, pnl, qty * entry, pos["strategy"]))
+    _stats_cache.clear()
     log_step(
         {
             "time": _now(),
@@ -420,11 +424,11 @@ def _range_since(book: _Book, key: str, since_unix: float) -> tuple[float, float
 def _work_orders(book: _Book, desk: _Desk) -> None:
     """Fill resting orders the market traded through; send the rest to market once the wait is over."""
     for key, o in list(book.orders.items()):
-        if o["kind"] != "BUY" and key not in book.positions:
+        orphan = o["kind"] != "BUY" and key not in book.positions
+        paused = o["kind"] == "BUY" and not bool(desk.rc.get("trading_enabled", True))
+        if orphan or paused:
             book.orders.pop(key)
-            continue
-        if o["kind"] == "BUY" and not bool(desk.rc.get("trading_enabled", True)):
-            book.orders.pop(key)
+            book.commit()
             continue
         low, high = _range_since(book, key, float(o["placed_unix"]))
         limit = float(o["limit"])
@@ -435,6 +439,7 @@ def _work_orders(book: _Book, desk: _Desk) -> None:
             problem = _fill(book, key, o, desk, limit if hit else None)
             if problem:
                 book.orders.pop(key, None)
+                book.commit()
                 log_event(f"swing order {o['kind']} {key}: {problem}", "WARNING")
 
 
@@ -474,8 +479,62 @@ def _submit(book: _Book, key: str, d: SwingDecision, kind: str, tag: str, desk: 
     if not bool(desk.rc.get("swing_limit_orders", True)):
         return _fill(book, key, order, desk, None)
     book.orders[key] = {**order, "limit": book.price(key), "placed_unix": time.time()}
-    book.save()
+    book.commit()
     return None
+
+
+def dips_benched(trades: list[dict], now_unix: float) -> bool:
+    """
+    Pause new dip trades after a losing run. The dip model's skill has faded before, so it has to keep
+    earning its place: the last DIP_REVIEW finished dips must not lose money overall.
+    """
+    done = []
+    for t in trades:  # newest first
+        if t.get("strategy") != DIP_STRATEGY:
+            continue
+        try:
+            f = json.loads(t.get("features_json") or "{}")
+        except (TypeError, ValueError):
+            continue
+        if f.get("full_position_close"):
+            ended = pd.Timestamp(t["timestamp"]).timestamp() + float(t.get("duration_sec") or 0.0)
+            done.append((ended, float(t["pnl"])))
+    recent = done[:DIP_REVIEW]
+    if len(recent) < DIP_REVIEW or sum(x[1] for x in recent) >= 0:
+        return False
+    return now_unix - recent[0][0] < DIP_BENCH_DAYS * 86400.0
+
+
+def _history(epoch: int) -> dict[str, Any]:
+    """Trade-derived numbers, recomputed only after a sale or an account reset."""
+    if _stats_cache.get("epoch") != epoch:
+        trades = load_sim_trades(limit=2000)
+        _stats_cache.update(epoch=epoch, stats=closed_position_stats(trades), trades=trades)
+    return _stats_cache
+
+
+def _price_problem(df: pd.DataFrame, daily: pd.DataFrame | None) -> str | None:
+    px = float(df["close"].iloc[-1]) if len(df) else 0.0
+    if not (px > 0 and px < float("inf")):
+        return "no valid price"
+    if daily is not None and len(daily):
+        ref = float(daily["close"].iloc[-1])
+        if abs(px / ref - 1.0) > MAX_PRICE_JUMP:
+            return f"price {px:.6g} is far from the last daily close {ref:.6g}"
+    return None
+
+
+def swing_backoff(ok: bool, alerts: Any, error: str = "") -> float:
+    """Extra seconds to wait after repeated failures; alerts once per outage."""
+    if ok:
+        if _failures["count"] >= 5:
+            alerts.alert("INFO", "Swing engine recovered")
+        _failures["count"] = 0
+        return 0.0
+    _failures["count"] += 1
+    if _failures["count"] == 5:
+        alerts.alert("CRITICAL", f"Swing engine failed 5 times in a row: {error}")
+    return float(min(300, 10 * 2 ** min(_failures["count"], 5)))
 
 
 def closed_position_stats(trades: list[dict]) -> dict[str, Any]:
@@ -533,20 +592,35 @@ def _open_rows(book: _Book) -> list[dict]:
 @traced("swing_cycle")
 def run_swing_cycle(state: dict, *, execution: Any, router: Any, sim_ex: Any, alerts: Any) -> dict[str, Any]:
     rc = clamp_runtime_config(state.get("runtime_config") or {})
-    held = list(dict.fromkeys(_symbol(k) for k in [*(rc.get("swing_positions") or {}), *(rc.get("swing_orders") or {})]))
+    stored = load_swing_book()
+    if not stored["positions"] and (rc.get("swing_positions") or rc.get("swing_orders")):
+        # First run after the upgrade: move the book out of the settings blob.
+        stored["positions"], stored["orders"] = rc.get("swing_positions") or {}, rc.get("swing_orders") or {}
+        commit_swing_book(stored["epoch"], stored["positions"], stored["orders"])
+        update_runtime_config(lambda c: {k: v for k, v in c.items() if k not in ("swing_positions", "swing_orders")})
+    held = list(dict.fromkeys(_symbol(k) for k in [*stored["positions"], *stored["orders"]]))
     symbols = list(dict.fromkeys([norm_symbol(x) for x in (state.get("symbols") or [])] + held))
     timeframe = str(state.get("timeframe") or "1m")
     timeframe = timeframe if timeframe in ("1m", "5m", "15m") else "1m"
 
     prices: dict[str, pd.DataFrame] = {}
     warnings: list[str] = []
+    daily: dict[str, pd.DataFrame] = {}
+    for sym in dict.fromkeys([BTC, *symbols]):
+        try:
+            daily[sym] = _daily(sym)
+        except Exception as exc:
+            warnings.append(f"{sym} daily: {exc}")
     for sym in symbols:
         try:
             df = load_ohlcv(symbol=sym.replace("-", "/"), timeframe=timeframe, limit=300)
-            if len(df) and float(df["close"].iloc[-1]) > 0:
-                prices[sym] = df
+            bad = _price_problem(df, daily.get(sym))
         except Exception as exc:
-            warnings.append(f"{sym} price: {exc}")
+            bad = str(exc)
+        if bad:
+            warnings.append(f"{sym} price: {bad}")
+        else:
+            prices[sym] = df
     missing_held = [s for s in held if s not in prices]
     if missing_held:
         # Portfolio value is unknown without every held price; do nothing rather than size on a guess.
@@ -555,15 +629,10 @@ def run_swing_cycle(state: dict, *, execution: Any, router: Any, sim_ex: Any, al
         save_sim_state(risk_warning=msg, updated_at=_now())
         return {"ok": False, "reason": msg}
 
-    book = _Book(state, rc, prices)
-    daily: dict[str, pd.DataFrame] = {}
-    for sym in dict.fromkeys([BTC, *prices]):
-        try:
-            daily[sym] = _daily(sym)
-        except Exception as exc:
-            warnings.append(f"{sym} daily: {exc}")
-
-    nav0 = book.snapshot()["total_equity"]
+    book = _Book(state, stored, prices)
+    # Money taken out is not a loss: count withdrawals when judging the drawdown.
+    withdrawn = float(rc.get("cumulative_withdrawals", 0.0) or 0.0)
+    nav0 = book.snapshot()["total_equity"] + withdrawn
     peak = max(float(state.get("peak_equity") or 0.0), nav0)
     drawdown = max(0.0, 1.0 - nav0 / peak) if peak > 0 else 0.0
     rc["_drawdown"] = drawdown
@@ -615,6 +684,8 @@ def run_swing_cycle(state: dict, *, execution: Any, router: Any, sim_ex: Any, al
             dips = {k for k in [*book.positions, *book.orders] if k.endswith(DIP)}
             if not bool(rc.get("trading_enabled", True)):
                 problem = "Trading paused"
+            elif key.endswith(DIP) and dips_benched(_history(book.epoch)["trades"], time.time()):
+                problem = f"Dip trades paused: last {DIP_REVIEW} lost money overall"
             elif key.endswith(DIP) and len(dips) >= int(rc["swing_dip_max_open"]):
                 problem = "Dip limit reached: one open at a time" if len(dips) == 1 else "Dip limit reached"
             else:
@@ -641,20 +712,29 @@ def run_swing_cycle(state: dict, *, execution: Any, router: Any, sim_ex: Any, al
         for s, d in decisions.items()
         if d.action in ("BUY", "EXIT", "TRIM")
     ]
-    book.save(
-        rc={
-            "swing_snapshot": {s: d.to_dict() for s, d in decisions.items()},
-            "swing_model": None
-            if model is None
-            else {k: model.get(k) for k in ("trained_at", "data_end", "symbols", "rows")},
-            "swing_nav": round2(nav),
-            "swing_stats": closed_position_stats(load_sim_trades(limit=2000)),
-            "sim_open_positions_snapshot": _open_rows(book),
-            "capital_snapshot": {k: round6(v) for k, v in snap.items()},
-            "capital_safe_mode": False,
-            "chart_decisions": (list(rc.get("chart_decisions") or []) + markers)[-400:],
-        },
-        peak_equity=max(peak, nav),
+    if model is not None:
+        age = (now - pd.Timestamp(model.get("data_end") or now)).days
+        if age > MODEL_STALE_DAYS:
+            warnings.append(f"Models are {age} days old: run scripts/train_swing_model.py")
+    patch = {
+        "swing_snapshot": {s: d.to_dict() for s, d in decisions.items()},
+        "swing_model": None
+        if model is None
+        else {k: model.get(k) for k in ("trained_at", "data_end", "symbols", "rows")},
+        "swing_nav": round2(nav),
+        "swing_stats": _history(book.epoch)["stats"],
+        "sim_open_positions_snapshot": _open_rows(book),
+        "capital_snapshot": {k: round6(v) for k, v in snap.items()},
+        "capital_safe_mode": False,
+        "chart_decisions": (list(rc.get("chart_decisions") or []) + markers)[-400:],
+    }
+    if load_swing_book()["epoch"] != book.epoch:
+        raise SwingBookChanged("paper account was reset; cycle abandoned")
+    commit_swing_book(book.epoch, book.positions, book.orders)
+    update_runtime_config(lambda c: {**clamp_runtime_config(c), **patch})
+    save_sim_state(
+        updated_at=_now(),
+        peak_equity=max(peak, nav + withdrawn),
         drawdown=drawdown,
         current_exposure=round2(exposure),
         brain_score=float(sum(x.trend_score for x in sigs.values()) / max(len(sigs), 1)),
@@ -671,8 +751,6 @@ def run_swing_cycle(state: dict, *, execution: Any, router: Any, sim_ex: Any, al
                 "action": "BUY" if lead.action == "BUY" else "SELL" if lead.action == "EXIT" else "WAIT",
             }
         },
-        system_status="RUNNING",
-        shutdown_reason="",
         failsafe_snapshot={"errors": len(warnings), "status": "RUNNING", "reason": ""},
     )
     record_heartbeat("swing_cycle")

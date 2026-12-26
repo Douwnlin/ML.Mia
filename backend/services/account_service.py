@@ -252,13 +252,11 @@ def deposit_funds(amount: float, scope: str = "simulation") -> dict:
         )
     else:
         current_total = float(state.get("equity", 0.0) or 0.0)
-        current_base = float(state.get("starting_capital", 0.0) or 0.0)
         current_peak = float(state.get("peak_equity", current_total) or current_total)
         next_total = current_total + amount
-        next_base = current_base + amount
         save_sim_state(
-            equity=next_total,
-            starting_capital=next_base,
+            equity_delta=amount,
+            starting_capital_delta=amount,
             peak_equity=max(current_peak, next_total),
             running=True,
         )
@@ -304,7 +302,7 @@ def withdraw_funds(amount: float, source: str = "gains", scope: str = "simulatio
         if sk == "home":
             save_sim_state(home_equity=equity - amount, home_starting_capital=starting_capital - amount, runtime_config=rc)
         else:
-            save_sim_state(equity=equity - amount, starting_capital=starting_capital - amount, runtime_config=rc)
+            save_sim_state(equity_delta=-amount, starting_capital_delta=-amount, runtime_config=rc)
         log_transaction("withdraw_capital", amount)
     else:
         raise ValueError("Invalid withdrawal source.")

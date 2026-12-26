@@ -101,6 +101,10 @@ def test_uncovered_coin_is_blocked():
 # ---- paper cycle ----------------------------------------------------------
 
 
+def _book():
+    return persistence.load_swing_book()
+
+
 class _Alerts:
     def alert(self, *_a, **_k):
         pass
@@ -143,16 +147,16 @@ def test_cycle_buys_once_survives_restart_and_books_exit(paper):
     cycle()
     cycle()  # a fresh router/cache each time: same as a restart
     rc = persistence.load_sim_state()["runtime_config"]
-    assert list(rc["swing_positions"]) == ["BTC-USD"]
+    assert list(_book()["positions"]) == ["BTC-USD"]
     assert len(persistence.load_sim_audit_trades()) == 1
-    entry = rc["swing_positions"]["BTC-USD"]
+    entry = _book()["positions"]["BTC-USD"]
 
     down = frames["BTC/USD"].copy()
     down.iloc[-60:] = down.iloc[-60:].to_numpy() * np.linspace(1.0, 0.5, 60)[:, None]
     frames["BTC/USD"] = down
     cycle()
     state = persistence.load_sim_state()
-    assert state["runtime_config"]["swing_positions"] == {}
+    assert _book()["positions"] == {}
     (trade,) = persistence.load_sim_trades()
     qty, px = entry["quantity"], trade["exit"]
     expected = (px - entry["entry"]) * qty - 0.005 * qty * (px + entry["entry"])
@@ -163,12 +167,12 @@ def test_cycle_buys_once_survives_restart_and_books_exit(paper):
 def test_missing_price_for_held_coin_changes_nothing(paper):
     cycle, _, broken = paper
     cycle()
-    before = persistence.load_sim_state()
+    before, held = persistence.load_sim_state(), _book()
     broken.add("BTC/USD")
     assert cycle()["ok"] is False
     after = persistence.load_sim_state()
     assert after["equity"] == before["equity"]
-    assert after["runtime_config"]["swing_positions"] == before["runtime_config"]["swing_positions"]
+    assert _book() == held
 
 
 def test_paused_trading_blocks_entry(paper):
@@ -204,17 +208,17 @@ def test_limit_order_waits_fills_on_trade_through_and_takes_partial_profit(paper
 
     tape.append((clock[0] - 60, px, px, px))
     cycle()
-    assert rc()["swing_orders"]["BTC-USD"]["limit"] == pytest.approx(px) and not rc()["swing_positions"]
+    assert _book()["orders"]["BTC-USD"]["limit"] == pytest.approx(px) and not _book()["positions"]
 
     clock[0] += 120
     tape.append((clock[0] - 60, px * 1.001, px, px))  # touched, not traded through
     cycle()
-    assert not rc()["swing_positions"]
+    assert not _book()["positions"]
 
     clock[0] += 120
     tape.append((clock[0] - 60, px, px * 0.998, px))
     cycle()
-    pos = rc()["swing_positions"]["BTC-USD"]
+    pos = _book()["positions"]["BTC-USD"]
     assert pos["entry"] == pytest.approx(px) and pos["take_profit"] > px
     assert pos["entry_fee_remaining"] == pytest.approx(0.0025 * pos["quantity"] * px, rel=1e-6)
 
@@ -223,7 +227,7 @@ def test_limit_order_waits_fills_on_trade_through_and_takes_partial_profit(paper
     tape.append((clock[0] - 60, top, px, px))
     cycle()
     cycle()  # must not sell a second time
-    left = rc()["swing_positions"]["BTC-USD"]
+    left = _book()["positions"]["BTC-USD"]
     assert left["quantity"] == pytest.approx(pos["quantity"] / 2, rel=1e-3) and left["take_profit"] is None
     assert len(persistence.load_sim_trades()) == 1
     assert rc()["swing_stats"]["positions"] == 0  # position still open: not a win yet
@@ -240,7 +244,7 @@ def test_unfilled_limit_goes_to_market_at_taker_fee(paper, monkeypatch):
     clock[0] += 6 * 3600 + 60
     tape.append((clock[0] - 60, px * 1.02, px * 1.01, px * 1.02))
     cycle()
-    pos = persistence.load_sim_state()["runtime_config"]["swing_positions"]["BTC-USD"]
+    pos = _book()["positions"]["BTC-USD"]
     assert pos["entry"] > px * 1.02
     assert pos["entry_fee_remaining"] == pytest.approx(0.005 * pos["quantity"] * pos["entry"], rel=1e-6)
 

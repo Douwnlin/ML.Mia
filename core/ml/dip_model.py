@@ -30,10 +30,15 @@ def rsi(close: pd.Series, n: int) -> pd.Series:
     return 100.0 - 100.0 / (1.0 + up / dn.replace(0.0, 1e-12))
 
 
-def build_dip_features(daily: pd.DataFrame, btc_daily: pd.DataFrame, annual_vol: Any) -> pd.DataFrame:
-    """`annual_vol`: ML forecast (series or number); only scales the distance from the 5-day average."""
+def build_dip_features(
+    daily: pd.DataFrame, btc_daily: pd.DataFrame, annual_vol: Any, edge: pd.DataFrame | None = None
+) -> pd.DataFrame:
+    """
+    `annual_vol`: ML forecast (series or number); only scales the distance from the 5-day average.
+    `edge`: ready-made `build_edge_features` output, to avoid computing it twice.
+    """
     c = daily["close"].astype(float)
-    out = build_edge_features(daily, btc_daily)
+    out = build_edge_features(daily, btc_daily) if edge is None else edge.copy()
     for n in (2, 3, 5):
         out[f"rsi_{n}"] = rsi(c, n)
     out["gap_5"] = (np.log(c / c.rolling(5).mean()) / annual_vol).clip(-1.0, 1.0)

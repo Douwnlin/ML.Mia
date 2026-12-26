@@ -172,7 +172,7 @@ from monitoring.health_http import start_health_server_if_configured
 from data.candles import load_ohlcv
 from data.coinbase_markets import scan_top_liquid_pairs
 from execution.exchange import get_exchange
-from pipeline.swing_runner import SCALPER_FUNCTIONS, run_swing_cycle, swing_active
+from pipeline.swing_runner import SCALPER_FUNCTIONS, SwingBookChanged, run_swing_cycle, swing_active, swing_backoff
 from core.runtime_health import set_dormant_functions
 from state.market_state import MarketStateEngine
 from state.scenario_labels import apply_scenario_labels
@@ -406,9 +406,14 @@ def run_sim_loop(poll_seconds=20):
             router.oms = oms_sim
             try:
                 run_swing_cycle(s, execution=execution, router=router, sim_ex=sim_ex, alerts=alerts)
+                _wait_extra = swing_backoff(True, alerts)
+            except SwingBookChanged as exc:
+                log_event(str(exc), "INFO")
+                _wait_extra = 0.0
             except Exception as exc:
                 log_event(f"swing cycle failed: {exc}", "ERROR")
-            time.sleep(poll_seconds)
+                _wait_extra = swing_backoff(False, alerts, str(exc))
+            time.sleep(poll_seconds + _wait_extra)
             continue
         if not sim_on and not live_on:
             time.sleep(2)

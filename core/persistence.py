@@ -9,11 +9,24 @@ DB_PATH = Path("runtime/mia.db")
 DB_PATH.parent.mkdir(parents=True, exist_ok=True)
 
 def get_conn():
-    return sqlite3.connect(DB_PATH, check_same_thread=False)
+    # The trading loop, API and WebSocket all use this file: wait for a lock instead of failing.
+    return sqlite3.connect(DB_PATH, check_same_thread=False, timeout=15.0)
 
 def init_db():
     conn = get_conn()
     c = conn.cursor()
+    # Readers (API, WebSocket) no longer block the trading loop, and a crash cannot tear a write.
+    c.execute("PRAGMA journal_mode=WAL")
+
+    c.execute("""
+    CREATE TABLE IF NOT EXISTS swing_book (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        epoch INTEGER NOT NULL DEFAULT 0,
+        positions TEXT NOT NULL DEFAULT '{}',
+        orders TEXT NOT NULL DEFAULT '{}'
+    )
+    """)
+    c.execute("INSERT OR IGNORE INTO swing_book (id) VALUES (1)")
 
     c.execute("""
     CREATE TABLE IF NOT EXISTS trades (
@@ -824,151 +837,206 @@ def save_sim_state(
     home_starting_capital=None,
     home_gain_pot=None,
     home_peak_equity=None,
+    equity_delta=None,
+    starting_capital_delta=None,
 ):
-    s = load_sim_state()
-    running = s.get("running") if running is None else running
-    current_symbols = s.get("symbols", [])
-    if symbols is None:
-        symbols = current_symbols
-    if symbol is not None and not symbols:
+    """
+    Update only the fields that were passed. Writing the whole row back would let a Stop click, a
+    settings change and the trading loop silently undo each other. Deltas are applied inside SQLite.
+    """
+    given = {k: v for k, v in locals().items() if v is not None and not k.endswith("_delta")}
+    given.pop("symbol", None)
+    if symbols is None and symbol is not None and not load_sim_state().get("symbols"):
         symbols = [symbol]
-    if not symbols:
-        symbols = [s.get("symbol", "BTC-USD")]
-    symbols = [str(sym) for sym in symbols[:5]]
-    symbol = symbols[0]
-    timeframe = s.get("timeframe") if timeframe is None else timeframe
-    starting_capital = s.get("starting_capital") if starting_capital is None else starting_capital
-    equity = s.get("equity") if equity is None else equity
-    peak_equity = s.get("peak_equity", equity) if peak_equity is None else peak_equity
-    drawdown = s.get("drawdown", 0.0) if drawdown is None else drawdown
-    drawdown_mode = s.get("drawdown_mode", "NORMAL") if drawdown_mode is None else drawdown_mode
-    recovery_drawdown = s.get("recovery_drawdown", 0.0) if recovery_drawdown is None else recovery_drawdown
-    recovery_mode = s.get("recovery_mode", "NORMAL") if recovery_mode is None else recovery_mode
-    volatility_snapshot = s.get("volatility_snapshot", {}) if volatility_snapshot is None else volatility_snapshot
-    correlation_snapshot = s.get("correlation_snapshot", {}) if correlation_snapshot is None else correlation_snapshot
-    risk_warning = s.get("risk_warning", "") if risk_warning is None else risk_warning
-    max_pos_pct = s.get("max_pos_pct") if max_pos_pct is None else max_pos_pct
-    current_exposure = s.get("current_exposure", 0.0) if current_exposure is None else current_exposure
-    brain_score = s.get("brain_score", 0.0) if brain_score is None else brain_score
-    brain_mode = s.get("brain_mode", "OFF") if brain_mode is None else brain_mode
-    brain_max_exposure = s.get("brain_max_exposure", 0.0) if brain_max_exposure is None else brain_max_exposure
-    brain_max_positions = s.get("brain_max_positions", 0) if brain_max_positions is None else brain_max_positions
-    gain_pot = s.get("gain_pot", 0.0) if gain_pot is None else gain_pot
-    profit_lock_triggered = s.get("profit_lock_triggered", []) if profit_lock_triggered is None else profit_lock_triggered
-    last_lock_amount = s.get("last_lock_amount", 0.0) if last_lock_amount is None else last_lock_amount
-    market_sentiment = s.get("market_sentiment", "NEUTRAL") if market_sentiment is None else market_sentiment
-    news_risk_score = s.get("news_risk_score", 0.0) if news_risk_score is None else news_risk_score
-    news_positive_score = s.get("news_positive_score", 0.0) if news_positive_score is None else news_positive_score
-    auto_adjust_enabled = s.get("auto_adjust_enabled", True) if auto_adjust_enabled is None else auto_adjust_enabled
-    cooldown_snapshot = s.get("cooldown_snapshot", {}) if cooldown_snapshot is None else cooldown_snapshot
-    execution_snapshot = s.get("execution_snapshot", {}) if execution_snapshot is None else execution_snapshot
-    execution_mode = s.get("execution_mode", "SIM") if execution_mode is None else execution_mode
-    execution_daily_count = s.get("execution_daily_count", 0) if execution_daily_count is None else execution_daily_count
-    execution_daily_date = s.get("execution_daily_date", "") if execution_daily_date is None else execution_daily_date
-    exchange_sync_snapshot = s.get("exchange_sync_snapshot", {}) if exchange_sync_snapshot is None else exchange_sync_snapshot
-    failsafe_snapshot = s.get("failsafe_snapshot", {}) if failsafe_snapshot is None else failsafe_snapshot
-    system_status = s.get("system_status", "RUNNING") if system_status is None else system_status
-    shutdown_reason = s.get("shutdown_reason", "") if shutdown_reason is None else shutdown_reason
-    runtime_config = s.get("runtime_config", {}) if runtime_config is None else runtime_config
-    auto_response_snapshot = s.get("auto_response_snapshot", {}) if auto_response_snapshot is None else auto_response_snapshot
-    updated_at = s.get("updated_at") if updated_at is None else updated_at
-    home_equity = s.get("home_equity") if home_equity is None else home_equity
-    if home_equity is None:
-        home_equity = float(s.get("equity", 0.0) or 0.0)
-    home_starting_capital = s.get("home_starting_capital") if home_starting_capital is None else home_starting_capital
-    if home_starting_capital is None:
-        home_starting_capital = float(s.get("starting_capital", 0.0) or 0.0)
-    home_gain_pot = s.get("home_gain_pot") if home_gain_pot is None else home_gain_pot
-    if home_gain_pot is None:
-        home_gain_pot = float(s.get("gain_pot", 0.0) or 0.0)
-    home_peak_equity = s.get("home_peak_equity") if home_peak_equity is None else home_peak_equity
-    if home_peak_equity is None:
-        home_peak_equity = float(home_equity)
-
+    if symbols is not None:
+        symbols = [str(sym) for sym in symbols[:5]] or ["BTC-USD"]
+        given["symbols"], given["symbol"] = symbols, symbols[0]
+    values = {k: _STATE_ENCODERS.get(k, lambda v: v)(v) for k, v in given.items()}
+    sets, args = [f"{k} = ?" for k in values], list(values.values())
+    for col, delta in (("equity", equity_delta), ("starting_capital", starting_capital_delta)):
+        if delta is not None:
+            sets.append(f"{col} = ROUND({col} + ?, 2)")
+            args.append(float(delta))
+    money = {"equity", "gain_pot", "starting_capital", "home_equity", "home_gain_pot", "home_starting_capital"}
     conn = get_conn()
-    c = conn.cursor()
-    c.execute("""
-    UPDATE sim_state
-    SET running=?, symbol=?, symbols=?, timeframe=?, starting_capital=?, equity=?, peak_equity=?, drawdown=?, drawdown_mode=?, recovery_drawdown=?, recovery_mode=?, volatility_snapshot=?, correlation_snapshot=?, risk_warning=?, max_pos_pct=?, current_exposure=?, brain_score=?, brain_mode=?, brain_max_exposure=?, brain_max_positions=?, gain_pot=?, profit_lock_triggered=?, last_lock_amount=?, market_sentiment=?, news_risk_score=?, news_positive_score=?, auto_adjust_enabled=?, cooldown_snapshot=?, execution_snapshot=?, execution_mode=?, execution_daily_count=?, execution_daily_date=?, exchange_sync_snapshot=?, failsafe_snapshot=?, system_status=?, shutdown_reason=?, runtime_config=?, auto_response_snapshot=?, updated_at=?, home_equity=?, home_starting_capital=?, home_gain_pot=?, home_peak_equity=?
-    WHERE id=1
-    """, (
-        int(bool(running)),
-        symbol,
-        json.dumps(symbols),
-        timeframe,
-        float(starting_capital),
-        float(equity),
-        float(peak_equity),
-        float(drawdown),
-        str(drawdown_mode),
-        float(recovery_drawdown),
-        str(recovery_mode),
-        json.dumps(volatility_snapshot),
-        json.dumps(correlation_snapshot),
-        str(risk_warning),
-        float(max_pos_pct),
-        float(current_exposure),
-        float(brain_score),
-        str(brain_mode),
-        float(brain_max_exposure),
-        int(brain_max_positions),
-        float(gain_pot),
-        json.dumps([float(x) for x in profit_lock_triggered]),
-        float(last_lock_amount),
-        str(market_sentiment),
-        float(news_risk_score),
-        float(news_positive_score),
-        int(bool(auto_adjust_enabled)),
-        json.dumps(cooldown_snapshot),
-        json.dumps(execution_snapshot),
-        str(execution_mode),
-        int(execution_daily_count),
-        str(execution_daily_date),
-        json.dumps(exchange_sync_snapshot),
-        json.dumps(failsafe_snapshot),
-        str(system_status),
-        str(shutdown_reason),
-        json.dumps(runtime_config),
-        json.dumps(auto_response_snapshot),
-        updated_at,
-        float(home_equity),
-        float(home_starting_capital),
-        float(home_gain_pot),
-        float(home_peak_equity),
-    ))
-    ts = updated_at or datetime.now(timezone.utc).isoformat()
-    c.execute(
-        """
-        INSERT INTO capital_snapshots (timestamp, equity, gain_pot, base_capital, ledger)
-        VALUES (?, ?, ?, ?, ?)
-        """,
-        (ts, round2(equity), round2(gain_pot), round2(starting_capital), "simulation"),
-    )
-    c.execute(
-        """
-        INSERT INTO capital_snapshots (timestamp, equity, gain_pot, base_capital, ledger)
-        VALUES (?, ?, ?, ?, ?)
-        """,
-        (ts, round2(home_equity), round2(home_gain_pot), round2(home_starting_capital), "home"),
-    )
-    for ledger in ("simulation", "home"):
-        c.execute(
-            """
-            DELETE FROM capital_snapshots
-            WHERE ledger = ? AND id NOT IN (
-                SELECT id FROM (
-                    SELECT id FROM capital_snapshots WHERE ledger = ? ORDER BY id DESC LIMIT 5000
-                )
-            )
-            """,
-            (ledger, ledger),
+    try:
+        _write_state(conn, sets, args, updated_at, snapshot=bool(money & set(values)) or len(sets) > len(values))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def _json_text(v):
+    return json.dumps(v)
+
+
+def _flag(v):
+    return int(bool(v))
+
+
+_STATE_ENCODERS = {
+    **{k: _flag for k in ("running", "auto_adjust_enabled")},
+    **{
+        k: _json_text
+        for k in (
+            "symbols",
+            "volatility_snapshot",
+            "correlation_snapshot",
+            "cooldown_snapshot",
+            "execution_snapshot",
+            "exchange_sync_snapshot",
+            "failsafe_snapshot",
+            "runtime_config",
+            "auto_response_snapshot",
         )
-    conn.commit()
-    conn.close()
+    },
+    **{
+        k: float
+        for k in (
+            "starting_capital",
+            "equity",
+            "peak_equity",
+            "drawdown",
+            "recovery_drawdown",
+            "max_pos_pct",
+            "current_exposure",
+            "brain_score",
+            "brain_max_exposure",
+            "gain_pot",
+            "last_lock_amount",
+            "news_risk_score",
+            "news_positive_score",
+            "home_equity",
+            "home_starting_capital",
+            "home_gain_pot",
+            "home_peak_equity",
+        )
+    },
+    **{k: int for k in ("brain_max_positions", "execution_daily_count")},
+    **{
+        k: str
+        for k in (
+            "drawdown_mode",
+            "recovery_mode",
+            "risk_warning",
+            "brain_mode",
+            "market_sentiment",
+            "execution_mode",
+            "execution_daily_date",
+            "system_status",
+            "shutdown_reason",
+        )
+    },
+    "profit_lock_triggered": lambda v: json.dumps([float(x) for x in v]),
+}
+
+
+def _write_state(conn, sets: list[str], args: list, updated_at: str | None, *, snapshot: bool) -> None:
+    """Column names come from `save_sim_state` parameters only, never from user input."""
+    if sets:
+        conn.execute(f"UPDATE sim_state SET {', '.join(sets)} WHERE id = 1", args)
+    if not snapshot:
+        return
+    ts = updated_at or datetime.now(timezone.utc).isoformat()
+    row = conn.execute(
+        """
+        SELECT equity, gain_pot, starting_capital, COALESCE(home_equity, equity),
+               COALESCE(home_gain_pot, gain_pot), COALESCE(home_starting_capital, starting_capital)
+        FROM sim_state WHERE id = 1
+        """
+    ).fetchone()
+    if row is None:
+        return
+    for ledger, (eq, pot, base) in (("simulation", row[:3]), ("home", row[3:])):
+        cur = conn.execute(
+            """
+            INSERT INTO capital_snapshots (timestamp, equity, gain_pot, base_capital, ledger)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (ts, round2(eq), round2(pot), round2(base), ledger),
+        )
+        if cur.lastrowid % 200 < 2:  # prune now and then, not on every write
+            conn.execute(
+                """
+                DELETE FROM capital_snapshots WHERE ledger = ? AND id <= (
+                    SELECT id FROM capital_snapshots WHERE ledger = ? ORDER BY id DESC LIMIT 1 OFFSET 5000
+                )
+                """,
+                (ledger, ledger),
+            )
+
+
+def update_runtime_config(change) -> dict:
+    """
+    Apply `change(current) -> new` while holding the write lock, so concurrent edits are not lost.
+    """
+    conn = get_conn()
+    try:
+        conn.isolation_level = None
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute("SELECT runtime_config FROM sim_state WHERE id = 1").fetchone()
+        try:
+            current = json.loads(row[0]) if row and row[0] else {}
+        except (TypeError, ValueError):
+            current = {}
+        new = change(current if isinstance(current, dict) else {})
+        conn.execute("UPDATE sim_state SET runtime_config = ? WHERE id = 1", (json.dumps(new),))
+        conn.execute("COMMIT")
+        return new
+    finally:
+        conn.close()
+
+
+class SwingBookChanged(RuntimeError):
+    """The paper account was reset while a cycle was running."""
+
+
+def load_swing_book() -> dict:
+    conn = get_conn()
+    try:
+        row = conn.execute("SELECT epoch, positions, orders FROM swing_book WHERE id = 1").fetchone()
+    finally:
+        conn.close()
+    epoch, positions, orders = row or (0, "{}", "{}")
+    return {"epoch": int(epoch), "positions": json.loads(positions), "orders": json.loads(orders)}
+
+
+def commit_swing_book(
+    epoch: int, positions: dict, orders: dict, *, pnl: float = 0.0, trade: dict | None = None, audit: dict | None = None
+) -> None:
+    """Positions, balance and trade records change together or not at all."""
+    conn = get_conn()
+    try:
+        cur = conn.execute(
+            "UPDATE swing_book SET positions = ?, orders = ? WHERE id = 1 AND epoch = ?",
+            (json.dumps(positions), json.dumps(orders), int(epoch)),
+        )
+        if cur.rowcount != 1:
+            raise SwingBookChanged("paper account was reset; cycle abandoned")
+        if pnl:
+            _write_state(conn, ["equity = ROUND(equity + ?, 2)"], [round2(pnl)], None, snapshot=True)
+        if trade is not None:
+            _insert_sim_trade(conn, trade)
+        if audit is not None:
+            _insert_sim_audit_trade(conn, audit)
+        conn.commit()
+    except BaseException:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
 
 
 def insert_sim_trade(trade: dict):
     conn = get_conn()
+    try:
+        _insert_sim_trade(conn, trade)
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def _insert_sim_trade(conn, trade: dict) -> None:
     c = conn.cursor()
     fj = trade.get("features_json")
     if fj is not None and not isinstance(fj, str):
@@ -1047,8 +1115,6 @@ def insert_sim_trade(trade: dict):
                 round2(trade.get("fees", 0.0)),
                 round2(trade.get("pnl", 0.0)),
             ))
-    conn.commit()
-    conn.close()
 
 
 def save_order(order: dict):
@@ -1140,6 +1206,14 @@ def load_sim_trades(limit=2000):
 def insert_sim_audit_trade(trade: dict):
     """Single execution leg (BUY/SELL) for terminal-style audit log."""
     conn = get_conn()
+    try:
+        _insert_sim_audit_trade(conn, trade)
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def _insert_sim_audit_trade(conn, trade: dict) -> None:
     c = conn.cursor()
     ts = trade.get("timestamp")
     if isinstance(ts, datetime):
@@ -1168,8 +1242,6 @@ def insert_sim_audit_trade(trade: dict):
             trade.get("strategy"),
         ),
     )
-    conn.commit()
-    conn.close()
 
 
 def save_sim_leg_trade(trade: dict) -> None:
@@ -1240,6 +1312,7 @@ def reset_sim(starting_capital=10000, symbol="BTC-USD", symbols=None, max_pos_pc
     except sqlite3.OperationalError:
         pass
     c.execute("DELETE FROM meta_memory")
+    c.execute("UPDATE swing_book SET epoch = epoch + 1, positions = '{}', orders = '{}' WHERE id = 1")
     conn.commit()
     conn.close()
     save_sim_state(

@@ -13,6 +13,8 @@ venv/
 .mypy_cache/
 .ruff_cache/
 runtime/*.db
+runtime/*.db-shm
+runtime/*.db-wal
 *.log
 .DS_Store
 .cursor/

@@ -17,6 +17,7 @@ from core.persistence import (
     load_sim_trades,
     reset_sim,
     save_sim_state,
+    update_runtime_config,
 )
 from core.pipeline_tick import warmup_after_sim_start
 
@@ -55,26 +56,18 @@ def put_config(payload: SimConfigUpdate) -> ActionResult:
 
 @router.put("/runtime-config", response_model=ActionResult)
 def put_runtime_config(payload: RuntimeConfigUpdate) -> ActionResult:
-    s = load_sim_state()
-    rc = dict(s.get("runtime_config") or {})
-    rc.update(payload.patch)
-    save_sim_state(
-        runtime_config=clamp_runtime_config(rc),
-        updated_at=datetime.now(timezone.utc).isoformat(),
-    )
+    update_runtime_config(lambda rc: clamp_runtime_config({**rc, **payload.patch}))
+    save_sim_state(updated_at=datetime.now(timezone.utc).isoformat())
     return ActionResult(state=_state_payload())
 
 
 @router.post("/start", response_model=ActionResult)
 def post_start() -> ActionResult:
-    s = load_sim_state()
-    rc = dict(s.get("runtime_config") or {})
-    rc["user_stop_requested"] = False
+    update_runtime_config(lambda rc: {**rc, "user_stop_requested": False})
     save_sim_state(
         running=True,
         system_status="RUNNING",
         shutdown_reason="",
-        runtime_config=rc,
         failsafe_snapshot={"errors": 0, "status": "RUNNING", "reason": ""},
         updated_at=datetime.now(timezone.utc).isoformat(),
     )
@@ -84,12 +77,9 @@ def post_start() -> ActionResult:
 
 @router.post("/stop", response_model=ActionResult)
 def post_stop() -> ActionResult:
-    s = load_sim_state()
-    rc = dict(s.get("runtime_config") or {})
-    rc["user_stop_requested"] = True
+    update_runtime_config(lambda rc: {**rc, "user_stop_requested": True})
     save_sim_state(
         running=False,
-        runtime_config=rc,
         updated_at=datetime.now(timezone.utc).isoformat(),
     )
     return ActionResult(state=_state_payload())

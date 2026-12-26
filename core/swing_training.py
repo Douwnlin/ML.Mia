@@ -10,18 +10,18 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from core.ml.dip_model import build_dip_features, dip_exit, dip_setup, fit_dip_model
-from core.ml.edge_model import build_edge_features, fit_edge_model
-from core.ml.risk_model import VOL_HORIZON, build_vol_features, fit_vol_model, predict_annual_vol, vol_labels
+from core.ml.dip_model import build_dip_features, dip_exit, fit_dip_model
+from core.ml.edge_model import fit_edge_model
+from core.ml.risk_model import VOL_HORIZON, fit_vol_model, predict_annual_vol, vol_labels
 from core.swing_engine import (
     BTC,
-    compute_signals,
+    MIN_DAILY_BARS,
+    CoinInputs,
     decide_dip,
     decide_swing,
     norm_symbol,
     profit_target,
-    trend_scores,
-    trend_state,
+    signals_for_days,
 )
 
 DEFAULT_SYMBOLS = ("BTC-USD", "ETH-USD", "SOL-USD", "BNB-USD", "XRP-USD")
@@ -62,84 +62,92 @@ def fetch_panel(symbols: tuple[str, ...] = DEFAULT_SYMBOLS, since: str = "2017-0
     return out
 
 
-def _vol_rows(panel: Panel, until: pd.Timestamp) -> tuple[pd.DataFrame, pd.Series]:
-    xs, ys = [], []
-    for d in panel.values():
-        x, y = build_vol_features(d, panel[BTC]), vol_labels(d)
-        # A label at day t looks VOL_HORIZON days ahead: drop rows whose answer is after `until`.
-        m = x.notna().all(axis=1) & y.notna() & (x.index + pd.Timedelta(days=VOL_HORIZON) < until)
-        xs.append(x[m])
-        ys.append(y[m])
-    return pd.concat(xs), pd.concat(ys)
+class Study:
+    """Features and outcomes for a whole panel, computed once and then cut at any training date."""
 
+    def __init__(self, panel: Panel, cost: float = 0.0057):
+        self.panel, self.cost = panel, cost
+        self.inputs = {s: CoinInputs(d, panel[BTC]) for s, d in panel.items()}
+        self.vol_y = {s: vol_labels(d) for s, d in panel.items()}
+        self.edge = {s: self._edge_outcomes(s) for s in panel}
+        self.dips = {s: self._dip_outcomes(s) for s in panel}
 
-def _edge_rows(panel: Panel, until: pd.Timestamp, cost: float) -> tuple[pd.DataFrame, pd.Series]:
-    """Label: bought on this trend day and sold when the trend ends, did it win after costs?"""
-    xs, ys = [], []
-    for d in panel.values():
-        state = trend_state(trend_scores(d["close"])).to_numpy()
+    def _edge_outcomes(self, s: str) -> pd.DataFrame:
+        """Bought on this trend day and sold when the trend ends: did it win after costs, known when?"""
+        d, state = self.panel[s], self.inputs[s].state.to_numpy()
         o, n = d["open"].to_numpy(float), len(d)
-        win, exit_i, nxt = np.full(n, np.nan), np.full(n, -1), n
+        rows, nxt = [], n
         for i in range(n - 2, -1, -1):
             if state[i] == 0:
                 nxt = i + 1
             elif nxt < n:
-                win[i], exit_i[i] = float(o[nxt] * (1 - cost) > o[i + 1] * (1 + cost)), nxt
-        x = build_edge_features(d, panel[BTC])
-        known = np.array([k >= 0 and d.index[k] < until for k in exit_i])
-        m = x.notna().all(axis=1).to_numpy() & np.isfinite(win) & known
-        xs.append(x[m])
-        ys.append(pd.Series(win, index=d.index)[m])
-    return pd.concat(xs), pd.concat(ys)
+                rows.append((d.index[i], float(o[nxt] * (1 - self.cost) > o[i + 1] * (1 + self.cost)), d.index[nxt]))
+        return pd.DataFrame(rows[::-1], columns=["day", "win", "known"]).set_index("day")
 
-
-def _dip_rows(panel: Panel, vol_model: dict[str, Any], until: pd.Timestamp, cost: float) -> tuple[pd.DataFrame, pd.Series]:
-    """Label: dip bought at the next open and sold by `dip_exit` — did it win after costs?"""
-    xs, ys = [], []
-    for d in panel.values():
-        vx = build_vol_features(d, panel[BTC])
-        vol = pd.Series(np.nan, index=d.index)
-        ok = vx.notna().all(axis=1)
-        if not ok.any():
-            continue
-        vol[ok] = predict_annual_vol(vol_model, vx[ok])
-        x = build_dip_features(d, panel[BTC], vol)
+    def _dip_outcomes(self, s: str) -> pd.DataFrame:
+        """Dip bought at the next open and sold by `dip_exit`: did it win after costs, known when?"""
+        d, k_in = self.panel[s], self.inputs[s]
         c, o = d["close"].to_numpy(float), d["open"].to_numpy(float)
-        ma10, ma100 = d["close"].rolling(10).mean().to_numpy(), d["close"].rolling(100).mean().to_numpy()
-        setup = dip_setup(d["close"], trend_state(trend_scores(d["close"]))) & x.notna().all(axis=1)
-        idx, win = [], []
-        for t in np.flatnonzero(setup.to_numpy()):
+        ma10, ma100 = k_in.ma10.to_numpy(), k_in.ma100.to_numpy()
+        rows = []
+        for t in np.flatnonzero(k_in.dip.to_numpy()):
             for k in range(t + 1, len(d) - 1):
                 # Bought on day t+1; judged at the close of day k, sold at the open of day k+1.
                 if dip_exit(c[k], ma10[k], ma100[k], k - t) is not None:
-                    if d.index[k + 1] < until:
-                        idx.append(t)
-                        win.append(float(o[k + 1] * (1 - cost) > o[t + 1] * (1 + cost)))
+                    win = float(o[k + 1] * (1 - self.cost) > o[t + 1] * (1 + self.cost))
+                    rows.append((d.index[t], win, d.index[k + 1]))
                     break
-        xs.append(x.iloc[idx])
-        ys.append(pd.Series(win, index=d.index[idx]))
-    return pd.concat(xs), pd.concat(ys)
+        return pd.DataFrame(rows, columns=["day", "win", "known"]).set_index("day")
+
+    def vol_rows(self, until: pd.Timestamp) -> tuple[pd.DataFrame, pd.Series]:
+        xs, ys = [], []
+        for s, k in self.inputs.items():
+            x, y = k.vol_x, self.vol_y[s]
+            # A label at day t looks VOL_HORIZON days ahead: drop rows whose answer is after `until`.
+            m = x.notna().all(axis=1) & y.notna() & (x.index + pd.Timedelta(days=VOL_HORIZON) < until)
+            xs.append(x[m])
+            ys.append(y[m])
+        return pd.concat(xs), pd.concat(ys)
+
+    @staticmethod
+    def _known(x: pd.DataFrame, outcomes: pd.DataFrame, until: pd.Timestamp) -> tuple[pd.DataFrame, pd.Series]:
+        o = outcomes[outcomes["known"] < until]
+        part = x.loc[o.index]
+        ok = part.notna().all(axis=1)
+        return part[ok], o["win"][ok]
+
+    def bundle(self, until: pd.Timestamp | None = None) -> dict[str, Any]:
+        """Fit all models using only outcomes known before `until`."""
+        end = max(d.index[-1] for d in self.panel.values()) + pd.Timedelta(days=1)
+        until = end if until is None else pd.Timestamp(until)
+        vx, vy = self.vol_rows(until)
+        vol = fit_vol_model(vx, vy)
+        edge = [self._known(k.edge_x, self.edge[s], until) for s, k in self.inputs.items()]
+        dips = []
+        for s, k in self.inputs.items():
+            ok = k.vol_x.notna().all(axis=1) & (k.vol_x.index < until)
+            if not ok.any():
+                continue
+            v = pd.Series(np.nan, index=k.close.index)
+            v[ok] = predict_annual_vol(vol, k.vol_x[ok])
+            dips.append(self._known(build_dip_features(k.daily, k.btc, v, k.edge_x), self.dips[s], until))
+        ex, ey = (pd.concat([p[i] for p in edge]) for i in (0, 1))
+        dx, dy = (pd.concat([p[i] for p in dips]) for i in (0, 1))
+        extra = {"dip": fit_dip_model(dx, dy), "dip_rows": int(len(dx))} if len(dx) >= 150 and dy.nunique() == 2 else {}
+        return {
+            **extra,
+            "vol": vol,
+            "edge": fit_edge_model(ex, ey, "blend"),
+            "edge_base_rate": float(ey.mean()),
+            "symbols": sorted(self.panel),
+            "rows": int(len(vx)),
+            "data_end": str((until - pd.Timedelta(days=1)).date()),
+            "trained_at": datetime.now(timezone.utc).isoformat(),
+        }
 
 
 def train_bundle(panel: Panel, until: pd.Timestamp | None = None, cost: float = 0.0057) -> dict[str, Any]:
-    """Fit all models using only outcomes known before `until`."""
-    end = max(d.index[-1] for d in panel.values()) + pd.Timedelta(days=1)
-    until = end if until is None else pd.Timestamp(until)
-    vx, vy = _vol_rows(panel, until)
-    ex, ey = _edge_rows(panel, until, cost)
-    vol = fit_vol_model(vx, vy)
-    dx, dy = _dip_rows(panel, vol, until, cost)
-    dips = {"dip": fit_dip_model(dx, dy), "dip_rows": int(len(dx))} if len(dx) >= 150 and dy.nunique() == 2 else {}
-    return {
-        **dips,
-        "vol": vol,
-        "edge": fit_edge_model(ex, ey, "blend"),
-        "edge_base_rate": float(ey.mean()),
-        "symbols": sorted(panel),
-        "rows": int(len(vx)),
-        "data_end": str((until - pd.Timedelta(days=1)).date()),
-        "trained_at": datetime.now(timezone.utc).isoformat(),
-    }
+    return Study(panel, cost).bundle(until)
 
 
 def _loss(actual: np.ndarray, forecast: np.ndarray) -> float:
@@ -152,11 +160,12 @@ def validate_vol(panel: Panel, start: pd.Timestamp, step: int = 90, end: pd.Time
     """Walk-forward ML forecast vs plain 30-day volatility, per coin (lower is better)."""
     end = max(d.index[-1] for d in panel.values()) if end is None else pd.Timestamp(end)
     acc: dict[str, list[pd.DataFrame]] = {s: [] for s in panel}
+    study = Study(panel)
     t = pd.Timestamp(start)
     while t <= end:
-        model, stop = fit_vol_model(*_vol_rows(panel, t)), t + pd.Timedelta(days=step)
+        model, stop = fit_vol_model(*study.vol_rows(t)), t + pd.Timedelta(days=step)
         for s, d in panel.items():
-            x = build_vol_features(d, panel[BTC])
+            x = study.inputs[s].vol_x
             x = x[(x.index >= t) & (x.index < stop) & (x.index <= end)].dropna()
             if x.empty:
                 continue
@@ -202,7 +211,8 @@ def backtest(
     maker, part = float(rc.get("exec_maker_fee_rate", 0.0025)), float(rc.get("swing_target_fraction", 0.5))
     cash, curve, trades = 1.0, [], []
     pos: dict[tuple[str, str], dict[str, Any]] = {}
-    bundle, next_fit = None, days[0]
+    study, next_fit = Study(panel, train_cost), days[0]
+    ready: dict[tuple[str, pd.Timestamp], Any] = {}
 
     def sell(key: tuple[str, str], q: float, px: float, fee: float, day: pd.Timestamp, close_it: bool) -> None:
         nonlocal cash
@@ -235,11 +245,15 @@ def backtest(
     for day in days[:-1]:
         fill = day + pd.Timedelta(days=1)
         if day >= next_fit:
-            bundle, next_fit = train_bundle(panel, until=day, cost=train_cost), day + pd.Timedelta(days=retrain_days)
+            bundle, next_fit = study.bundle(day), day + pd.Timedelta(days=retrain_days)
+            ready.clear()
+            for s, k in study.inputs.items():
+                block = k.close.index[(k.close.index >= day) & (k.close.index < next_fit)]
+                block = block[k.close.index.get_indexer(block) >= MIN_DAILY_BARS - 1]
+                ready.update(((s, t), g) for t, g in zip(block, signals_for_days(s, k, block, bundle)))
         live = [s for s, d in panel.items() if day in d.index and fill in d.index]
         nav = cash + worth(day)
-        btc = panel[BTC].loc[:day].tail(299)
-        sig = {s: compute_signals(s, panel[s].loc[:day].tail(299), btc, bundle=bundle, now=fill) for s in live}
+        sig = {s: ready[(s, day)] for s in live if (s, day) in ready}
         dips = []
         plans = {}
         for s, g in sig.items():

@@ -53,6 +53,16 @@ Known limits:
 - Coins were picked knowing they survived until 2026. Prices came from Bitstamp and Binance, not Coinbase.
 - Limit-order fills assume price must trade 0.05% beyond the order (about 96% filled within 6 hours).
 
+## Safety
+
+- A trade, its balance change and its records are saved together or not at all (`swing_book` table).
+- Settings, Stop, deposits and the trading loop only write their own fields, so they cannot undo each other.
+- `/sim/reset` during a cycle wins; the running cycle is dropped.
+- A price more than 50% from the last daily close is treated as a bad feed and ignored.
+- Repeated failures slow the loop down (up to 5 minutes) and send one alert.
+- Dip trades pause for 90 days if the last 8 lost money overall.
+- Models older than 180 days raise a warning in `risk_warning`.
+
 ## Use
 
 ```bash

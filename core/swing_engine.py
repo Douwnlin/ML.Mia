@@ -76,6 +76,8 @@ def closed_daily_bars(ohlcv: pd.DataFrame, now: pd.Timestamp) -> pd.DataFrame:
     if "timestamp" in df.columns:
         df = df.set_index(pd.to_datetime(df.pop("timestamp")))
     df = df[~df.index.duplicated(keep="last")].sort_index()
+    px = df[["high", "low", "close"]].astype(float)
+    df = df[(px > 0).all(axis=1) & np.isfinite(px).all(axis=1)]
     ts = pd.Timestamp(now)
     ts = ts.tz_convert("UTC").tz_localize(None) if ts.tzinfo else ts
     return df[df.index + pd.Timedelta(days=1) <= ts]
@@ -111,38 +113,6 @@ def target_weight(annual_vol: float, runtime_config: dict[str, Any]) -> float:
     return float(min(cap, tv * 2.0 / slots / annual_vol))
 
 
-def forecast_volatility(
-    daily: pd.DataFrame, btc_daily: pd.DataFrame, bundle: dict[str, Any] | None
-) -> tuple[float, str]:
-    r = np.log(daily["close"].astype(float)).diff()
-    trailing = float(r.tail(30).std() * math.sqrt(365.0))
-    if bundle is not None:
-        try:
-            x = build_vol_features(daily.tail(150), btc_daily.tail(150)).tail(1)
-            if bool(x.notna().all(axis=1).iloc[0]):
-                v = float(predict_annual_vol(bundle["vol"], x)[0])
-                # A forecast far from anything recently seen is a model fault, not information.
-                return float(min(max(v, 0.4 * trailing), 2.5 * trailing)), "ml"
-        except Exception as exc:
-            logger.warning("volatility forecast failed: %s", exc)
-    return trailing, "trailing_30d"
-
-
-def score_edge(
-    daily: pd.DataFrame, btc_daily: pd.DataFrame, bundle: dict[str, Any] | None
-) -> tuple[float | None, float | None]:
-    if bundle is None or "edge" not in bundle:
-        return None, None
-    try:
-        x = build_edge_features(daily, btc_daily).tail(1)
-        if not bool(x.notna().all(axis=1).iloc[0]):
-            return None, None
-        return float(predict_edge(bundle["edge"], x)[0]), float(bundle.get("edge_base_rate", 0.5))
-    except Exception as exc:
-        logger.warning("edge score failed: %s", exc)
-        return None, None
-
-
 @dataclass
 class Signals:
     """Everything the decisions need for one coin on one closed day. Safe to cache for that day."""
@@ -164,6 +134,89 @@ class Signals:
     covered: bool = True
 
 
+class CoinInputs:
+    """Model inputs for every day of one coin, computed once. All columns look backwards only."""
+
+    def __init__(self, daily: pd.DataFrame, btc_daily: pd.DataFrame):
+        c = daily["close"].astype(float)
+        self.daily, self.btc = daily, btc_daily
+        self.close = c
+        self.scores = trend_scores(c)
+        self.state = trend_state(self.scores)
+        self.ma10, self.ma100 = c.rolling(10).mean(), c.rolling(100).mean()
+        self.dip = dip_setup(c, self.state)
+        self.trailing_vol = np.log(c).diff().rolling(30).std() * math.sqrt(365.0)
+        self.vol_x = build_vol_features(daily, btc_daily)
+        self.edge_x = build_edge_features(daily, btc_daily)
+
+
+def _predict_where(x: pd.DataFrame, rows: pd.Index, fn: Any) -> pd.Series:
+    """Predict the complete rows only; NaN elsewhere."""
+    part = x.loc[rows]
+    ok = part.notna().all(axis=1)
+    out = pd.Series(np.nan, index=rows, dtype=float)
+    if ok.any():
+        out[ok] = fn(part[ok])
+    return out
+
+
+def signals_for_days(
+    symbol: str, inputs: CoinInputs, rows: pd.Index, bundle: dict[str, Any] | None
+) -> list[Signals]:
+    """One `Signals` per day in `rows`. The live loop asks for one day, the backtest for many."""
+    sym = norm_symbol(symbol)
+    trailing = inputs.trailing_vol.loc[rows]
+    vol, source = trailing.copy(), pd.Series("trailing_30d", index=rows, dtype=object)
+    edge = dip = pd.Series(np.nan, index=rows, dtype=float)
+    if bundle is not None:
+        try:
+            ml = _predict_where(inputs.vol_x, rows, lambda x: predict_annual_vol(bundle["vol"], x))
+            # A forecast far from anything recently seen is a model fault, not information.
+            ml = ml.clip(0.4 * trailing, 2.5 * trailing)
+            good = ml.notna()
+            vol[good], source[good] = ml[good], "ml"
+        except Exception as exc:
+            logger.warning("volatility forecast failed: %s", exc)
+        if "edge" in bundle:
+            try:
+                edge = _predict_where(inputs.edge_x, rows, lambda x: predict_edge(bundle["edge"], x))
+            except Exception as exc:
+                logger.warning("edge score failed: %s", exc)
+        dip_rows = rows[inputs.dip.loc[rows].to_numpy(bool)]
+        if "dip" in bundle and len(dip_rows):
+            try:
+                full_vol = pd.Series(np.nan, index=inputs.close.index)
+                full_vol[rows] = vol
+                x = build_dip_features(inputs.daily, inputs.btc, full_vol, inputs.edge_x)
+                dip = _predict_where(x, dip_rows, lambda z: predict_dip(bundle["dip"], z)).reindex(rows)
+            except Exception as exc:
+                logger.warning("dip score failed: %s", exc)
+    base = None if bundle is None else float(bundle.get("edge_base_rate", 0.5))
+    covered = bundle is None or sym in set(bundle.get("symbols") or [sym])
+    out = []
+    for i, day in enumerate(rows):
+        e, p = float(edge.iloc[i]), float(dip.iloc[i])
+        out.append(
+            Signals(
+                sym,
+                bar_date=str(day.date()),
+                trend_on=bool(inputs.state.at[day]),
+                trend_score=round(float(inputs.scores.at[day]), 3),
+                vol=float(vol.iloc[i]),
+                sizing_source=str(source.iloc[i]),
+                edge_prob=e if math.isfinite(e) else None,
+                edge_base=base if math.isfinite(e) else None,
+                close=float(inputs.close.at[day]),
+                ma10=float(inputs.ma10.at[day]),
+                ma100=float(inputs.ma100.at[day]),
+                dip=bool(inputs.dip.at[day]),
+                dip_prob=round(p, 4) if math.isfinite(p) else None,
+                covered=covered,
+            )
+        )
+    return out
+
+
 def compute_signals(
     symbol: str,
     daily: pd.DataFrame | None,
@@ -172,7 +225,7 @@ def compute_signals(
     bundle: dict[str, Any] | None,
     now: pd.Timestamp,
 ) -> Signals:
-    """Frames: closed days only."""
+    """Signals for the latest closed day. Frames: closed days only."""
     sym = norm_symbol(symbol)
     if daily is None or len(daily) < MIN_DAILY_BARS or btc_daily is None or len(btc_daily) < MIN_DAILY_BARS:
         return Signals(sym, problem=f"Needs {MIN_DAILY_BARS} days of history")
@@ -180,31 +233,7 @@ def compute_signals(
     ts = ts.tz_convert("UTC").tz_localize(None) if ts.tzinfo else ts
     if (ts - daily.index[-1]) / pd.Timedelta(days=1) > MAX_BAR_AGE_DAYS + 1.0:
         return Signals(sym, problem="Daily candles are out of date")
-
-    c = daily["close"].astype(float)
-    scores = trend_scores(c)
-    state = trend_state(scores)
-    out = Signals(
-        sym,
-        bar_date=str(daily.index[-1].date()),
-        trend_on=bool(state.iloc[-1]),
-        trend_score=round(float(scores.iloc[-1]), 3),
-        close=float(c.iloc[-1]),
-        ma10=float(c.tail(10).mean()),
-        ma100=float(c.tail(100).mean()),
-        covered=bundle is None or sym in set(bundle.get("symbols") or [sym]),
-    )
-    out.vol, out.sizing_source = forecast_volatility(daily, btc_daily, bundle)
-    out.edge_prob, out.edge_base = score_edge(daily, btc_daily, bundle)
-    out.dip = bool(dip_setup(c, state).iloc[-1])
-    if out.dip and bundle is not None and "dip" in bundle:
-        try:
-            x = build_dip_features(daily, btc_daily, out.vol).tail(1)
-            if bool(x.notna().all(axis=1).iloc[0]):
-                out.dip_prob = round(float(predict_dip(bundle["dip"], x)[0]), 4)
-        except Exception as exc:
-            logger.warning("dip score failed: %s", exc)
-    return out
+    return signals_for_days(sym, CoinInputs(daily, btc_daily), daily.index[-1:], bundle)[0]
 
 
 def _base_decision(sig: Signals, runtime_config: dict[str, Any], held: bool) -> SwingDecision:
