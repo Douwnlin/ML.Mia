@@ -10,7 +10,9 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from core.ml.dip_model import build_dip_features, dip_exit, fit_dip_model
+from sklearn.metrics import roc_auc_score
+
+from core.ml.dip_model import build_dip_features, dip_exit, fit_dip_model, predict_dip
 from core.ml.edge_model import fit_edge_model
 from core.markets import CRYPTO, CRYPTO_MIX, FUND, FUNDS, MarketType, market_type
 from core.ml.risk_model import VOL_HORIZON, fit_vol_model, predict_annual_vol, vol_labels
@@ -50,6 +52,12 @@ def load_panel_csv(folder: str | Path) -> Panel:
     return out
 
 
+def after_last_gap(d: pd.DataFrame, days: int = 5) -> pd.DataFrame:
+    """Coinbase did not list XRP from 2021 to 2023. Averages across such a hole mean nothing: start after it."""
+    gaps = np.flatnonzero(np.diff(d.index.to_numpy()) > np.timedelta64(days, "D"))
+    return d.iloc[gaps[-1] + 1 :] if len(gaps) else d
+
+
 def fetch_panel(symbols: tuple[str, ...] = DEFAULT_SYMBOLS, since: str = "2017-01-01") -> Panel:
     """Page daily candles from the configured exchange. Coins it does not list are skipped."""
     from execution.exchange import get_exchange
@@ -67,8 +75,10 @@ def fetch_panel(symbols: tuple[str, ...] = DEFAULT_SYMBOLS, since: str = "2017-0
             continue
         d = pd.DataFrame(rows, columns=["timestamp", "open", "high", "low", "close", "volume"])
         d["timestamp"] = pd.to_datetime(d["timestamp"], unit="ms")
+        d = closed_daily_bars(d, pd.Timestamp(time.time(), unit="s"))
+        d = after_last_gap(d)
         if len(d) >= 300:
-            out[sym] = closed_daily_bars(d, pd.Timestamp(time.time(), unit="s"))
+            out[sym] = d
     return out
 
 
@@ -159,6 +169,59 @@ class Study:
         }
 
 
+def exam(study: Study, until: pd.Timestamp, days: int = HOLDOUT_DAYS) -> dict[str, Any]:
+    """
+    Would each learned part have helped in the year before `until`, trained only on what came before that year?
+
+    Risk forecast: at least 5% more accurate than plain 30-day volatility. Dip picker: ranks winners above
+    losers. A part that fails is switched off until a later exam; the trend rules never depend on it.
+    """
+    until = pd.Timestamp(until)
+    start = until - pd.Timedelta(days=days)
+    out: dict[str, Any] = {"from": str(start.date()), "until": str(until.date()), "ml": None, "naive": None}
+    out |= {"size_with_ml": False, "dips": 0, "dip_skill": None, "use_dips": True}
+    x, y = study.vol_rows(start)
+    if len(x) < 1000:  # too little history for an exam: plain sizes, no dips
+        return {**out, "use_dips": False}
+    model, losses = fit_vol_model(x, y), []
+    for s, k in study.inputs.items():
+        z = k.vol_x[(k.vol_x.index >= start) & (k.vol_x.index < until - pd.Timedelta(days=VOL_HORIZON))].dropna()
+        real = (np.exp(study.vol_y[s].reindex(z.index)) * 365.0**0.5).dropna()
+        z = z.loc[real.index]
+        if len(z) >= 60:
+            plain = k.trailing_vol.reindex(z.index).to_numpy()
+            losses.append((_loss(real.to_numpy(), predict_annual_vol(model, z)), _loss(real.to_numpy(), plain)))
+    if losses:
+        out["ml"], out["naive"] = (float(np.mean(v)) for v in zip(*losses))
+        out["size_with_ml"] = ml_sizing_earned(out)
+    old = study.bundle(start)
+    if "dip" in old:
+        chance, won = [], []
+        for s, k in study.inputs.items():
+            o = study.dips[s]
+            o = o[(o.index >= start) & (o["known"] < until)]
+            f = build_dip_features(k.daily, k.btc, k.trailing_vol, k.edge_x).loc[o.index]
+            ok = f.notna().all(axis=1)
+            if ok.any():
+                chance += list(predict_dip(old["dip"], f[ok]))
+                won += list(o["win"][ok])
+        out["dips"] = len(won)
+        if len(won) >= 20 and 0 < sum(won) < len(won):
+            out["dip_skill"] = float(roc_auc_score(won, chance))
+            out["use_dips"] = out["dip_skill"] >= 0.5
+    return out
+
+
+def graduate(study: Study, until: pd.Timestamp) -> tuple[dict[str, Any], dict[str, Any]]:
+    """What MIA trades with after a learning day: models fitted on everything known, minus parts that failed."""
+    bundle, result = study.bundle(until), exam(study, until)
+    bundle["size_with_ml"] = result["size_with_ml"]
+    if not result["use_dips"]:
+        bundle.pop("dip", None)
+    bundle["exam"] = result
+    return bundle, result
+
+
 def train_bundle(
     panel: Panel, until: pd.Timestamp | None = None, cost: float | None = None, kind: MarketType = CRYPTO
 ) -> dict[str, Any]:
@@ -233,11 +296,13 @@ def backtest(
     *,
     cost: dict[str, float] | None = None,
     retrain_days: int = 90,
+    examined: bool = False,
 ) -> dict[str, Any]:
     """
     Walk-forward replay of the live decisions: decide on a closed day, fill at that market's next open,
     pay `cost` per side. Models are refitted every `retrain_days` on the past only. Crypto and funds use
-    separate models; funds in TRAINING_FUNDS are learned from but never traded.
+    separate models; funds in TRAINING_FUNDS are learned from but never traded. `examined`: learned parts have
+    to pass their exam at every refit, as in live trading (slower).
     """
     cost = {**FILL_COST, **(cost or {})}
     traded = [s for s in panel if s not in TRAINING_FUNDS]
@@ -317,7 +382,7 @@ def backtest(
             next_fit = day + pd.Timedelta(days=retrain_days)
             ready.clear()
             for study in studies.values():
-                bundle = study.bundle(day)
+                bundle = graduate(study, day)[0] if examined else study.bundle(day)
                 for s, k in study.inputs.items():
                     if s not in bars:
                         continue

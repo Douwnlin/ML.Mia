@@ -151,3 +151,31 @@ Tested with a simulated Coinbase (`tests/test_live.py`). It has not yet placed a
 - **Replay** (`desktop/replay.py`): the walk-forward `backtest` over daily prices, in its own low-priority process. It never
   touches the SIM account. Stocks ran up to December 2026 in earlier tests; gold and silver after February 2026, and the
   ten markets together, are new there.
+
+## Self-learning (`core/learning.py`)
+
+Part of the engine, not of the app; the app only shows `runtime/learning.json`. Five minutes after the start and then
+every 30 days the trading loop starts a separate process that fits the models again and examines each learned part on the
+last year, unseen by the exam model. Risk forecast: must beat plain 30-day volatility by 5%. Dip picker: must rank winners
+above losers. Failed parts are off until the next exam. A model with far fewer prices or an odd forecast is rejected.
+`python -m core.learning` learns at once. Replays apply the same exam at every refit.
+
+## Five decades (index and metal history joined to fund prices, after 0.1% per side, no dividends before 2016)
+
+| Stocks + metals, trend style | per year | worst drop | holding | its worst drop |
+|---|---|---|---|---|
+| 1973-1984 | +9.9% | -16% | +9.8% | -79% |
+| 1985-1999 | +7.7% | -13% | +8.8% | -27% |
+| 2000-2014 | +3.4% | -19% | +6.1% | -42% |
+| 2015-2026 | +6.5% | -20% | +12.1% | -28% |
+
+Developed on 1973-1999, checked once on later years, and **not** adopted because the gain did not hold up:
+
+- learned weights for trend speeds, learned weight per market: no better than plain rules after 2000, worse for crypto;
+- predicting returns (linear and trees): correlation with outcomes about zero;
+- confidence score: 0.46 on 1,063 trades, where 0.50 is chance;
+- four trend speeds per market: same risk-adjusted result, three times the trades;
+- adding government bonds and Japan: better 1973-2014, worse since 2015 and in the mix with crypto.
+
+What did hold up: the crypto risk forecast (passed 16 of 16 quarterly exams 2023-2026, 17-37% more accurate). "Steady" wins
+more often than "trend" but earned less in every era.

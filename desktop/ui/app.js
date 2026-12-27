@@ -192,6 +192,24 @@ async function showTrades() {
 }
 
 let drawn = "";
+function showLearning(l) {
+  const key = JSON.stringify([l.log, l.running]); if ($("learned").dataset.key === key) return; $("learned").dataset.key = key;
+  const day = t => new Date(t * 1000).toLocaleDateString("en-GB", {day: "numeric", month: "long", year: "numeric"});
+  const rows = [["crypto", "Crypto"], ["fund", "Stocks and metals"]].map(([k, name]) => {
+    const e = l.log.filter(x => x.market === k).at(-1), good = l.log.filter(x => x.market === k && !x.error).at(-1); if (!e) return null;
+    const p = [];
+    if (good) {
+      const better = good.naive ? 1 - good.ml / good.naive : null;
+      p.push(better == null ? "Risk forecast: not enough history yet, not used." : `Risk forecast: ${Math.abs(better * 100).toFixed(0)}% ${better >= 0 ? "more" : "less"} accurate than the simple method, ${good.size_with_ml ? "used for trade sizes" : "not used"}.`);
+      p.push(good.dip_skill == null ? "Dip picker: too few examples to judge." : `Dip picker: ranked winners above losers ${(good.dip_skill * 100).toFixed(0)}% of the time (50% is chance), ${good.use_dips ? "used" : "switched off"}.`);
+      if (good.rejected) p.push(`The new model was rejected (${good.rejected}). MIA kept the previous one.`);
+    }
+    if (e.error) p.push("The last attempt did not work. MIA tries again tomorrow.");
+    return el("p", {class: "exam"}, el("b", {}, `${name}${good ? ", " + day(good.at) : ""}`), " " + p.join(" "));
+  }).filter(Boolean);
+  $("learned").replaceChildren(...(rows.length ? rows : [el("p", {}, "MIA takes its first exam about five minutes after it starts.")]));
+  $("learnnow").disabled = l.running; $("learnstate").textContent = l.running ? "Learning. This takes a minute or two and does not interrupt trading." : "";
+}
 function showSettings(s) {
   const f = s.settings;
   const list = f.all_markets.map(m => m.symbol).join();
@@ -210,6 +228,7 @@ function showSettings(s) {
   $("keyform").hidden = f.keys; $("forget").hidden = !f.keys;
   $("bootline").hidden = !f.can_start_with_windows; $("boot").checked = f.start_with_windows;
   $("version").textContent = "Version " + s.version;
+  showLearning(s.learning);
   const b = s.background;
   $("keepline").hidden = !b?.works; if (b) $("keep").checked = b.on;
   $("keepnote").textContent = "MIA trades only while it is running and the computer is awake. Positions are saved. "
@@ -563,6 +582,7 @@ $("forget").onclick = act(async () => { if (await ask("Remove the price keys? St
 $("resetform").onsubmit = act(async () => { const v = +$("amount").value; if (await ask(`Start over with ${usd(v, 0)}? All paper trades and history will be deleted.`, "Start over")) await api("reset", "POST", {balance: v}); });
 $("boot").onchange = act(e => api("settings", "POST", {start_with_windows: e.target.checked}));
 $("updateauto").onchange = act(e => api("update", "POST", {auto: e.target.checked}));
+$("learnnow").onclick = act(() => api("learn", "POST"));
 $("updatenow").onclick = act(async () => { $("updatestate").textContent = "Looking for a new version"; await api("update", "POST"); });
 $("quit").onclick = act(async () => { if (await ask("Quit MIA? It stops trading until you open it again.", "Quit MIA")) { await api("quit", "POST"); window.close(); } });
 addEventListener("resize", () => state && showCurve(state));

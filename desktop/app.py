@@ -211,10 +211,11 @@ def run_live_account(base: Path) -> int:
 
 def _finish(engine: threading.Thread) -> None:
     """Lets the trading loop finish the round it is in, so it does not stop between two steps of a trade."""
-    from core import wake
+    from core import learning, wake
 
     wake.stop()
     engine.join(10)
+    learning.stop()
 
 
 def main() -> int:

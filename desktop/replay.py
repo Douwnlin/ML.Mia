@@ -78,7 +78,7 @@ def work(start: str, end: str, profile: str) -> dict:
     _write(STATUS, {"stage": "Trading through the past"})
     traded = [s for s in panel if s not in TRAINING_FUNDS]
     end = min(pd.Timestamp(end), max(panel[s].index[-1] for s in traded)).strftime("%Y-%m-%d")
-    r = backtest(panel, start, end, {**default_runtime_config(), "swing_profile": profile})
+    r = backtest(panel, start, end, {**default_runtime_config(), "swing_profile": profile}, examined=True)
     curve, hold = r["curve"], r["hold"].reindex(r["curve"].index)
     months = curve.resample("ME").last()
     months = (months / months.shift(1).fillna(1.0) - 1.0).tolist()

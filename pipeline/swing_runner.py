@@ -29,21 +29,19 @@ from core.persistence import (
     save_sim_state,
     update_runtime_config,
 )
+from core import learning
 from core.confidence_check import check_confidence, confidence_gap
 from core.markets import CRYPTO, FUND, MAX_SYMBOLS, is_fund, market_open, market_type
 from core.position_management import excursion_metrics_at_close, new_position_id, update_price_excursion
 from core.replay import log_step
 from core.runtime_health import record_heartbeat, traced
 from core.swing_engine import (
-    FUND_MODEL_PATH,
-    MODEL_PATH,
     Signals,
     SwingDecision,
     closed_daily_bars,
     compute_signals,
     decide_dip,
     decide_swing,
-    load_swing_model,
     norm_symbol,
     profit_target,
 )
@@ -77,7 +75,7 @@ SCALPER_FUNCTIONS = (
     "strategy_allocator.allocate",
 )
 
-_models: dict[str, tuple[float | None, dict[str, Any] | None]] = {}
+_models: dict[str, tuple[Any, dict[str, Any] | None]] = {}
 _daily_cache: dict[str, tuple[str, pd.DataFrame]] = {}
 _last_note: dict[str, tuple[str, float]] = {}
 _signal_cache: dict[str, tuple[tuple, Signals]] = {}
@@ -96,12 +94,11 @@ def swing_active(state: dict, runtime_config: dict) -> bool:
 
 
 def _get_model(kind: str) -> dict[str, Any] | None:
-    """One model file per market type; reloaded when a retrain replaces it."""
-    path = FUND_MODEL_PATH if kind == FUND.name else MODEL_PATH
-    mtime = path.stat().st_mtime if path.exists() else None
+    """One model file per market type; reloaded when MIA has learned a new one."""
+    version = learning.current_model(kind)
     hit = _models.get(kind)
-    if hit is None or hit[0] != mtime:
-        hit = (mtime, load_swing_model(path))
+    if hit is None or hit[0] != version:
+        hit = (version, learning.load_current(kind))
         _models[kind] = hit
     return hit[1]
 
@@ -973,7 +970,7 @@ def run_swing_cycle(
         if model is None:
             warnings.append(f"No {kind} model: sizing uses recent volatility, no dip trades")
         elif (now - pd.Timestamp(model.get("data_end") or now)).days > MODEL_STALE_DAYS:
-            warnings.append(f"The {kind} model is out of date: run scripts/train_swing_model.py")
+            warnings.append(f"The {kind} model is out of date: learning has not worked for months")
     patch = {
         "swing_snapshot": {s: d.to_dict() for s, d in decisions.items()},
         "swing_model": {
@@ -1015,4 +1012,5 @@ def run_swing_cycle(
     )
     log_nav(time.time(), nav)
     record_heartbeat("swing_cycle")
+    learning.tick()
     return {"ok": True, "nav": nav, "decisions": decisions}

@@ -25,7 +25,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from core import persistence as db
-from core import wake
+from core import learning, wake
 from core.config_runtime import clamp_runtime_config
 from core.markets import CRYPTO_MIX, FIXED_MIX, FUNDS, in_trading_hours, is_fund
 from core.swing_engine import TREND_WINDOWS
@@ -33,7 +33,7 @@ from desktop import live_account, secrets_store, startup
 from pipeline import swing_runner
 
 UI = Path(__file__).with_name("ui")
-VERSION = "1.6.0"
+VERSION = "1.7.0"
 NAMES = {
     "BTC-USD": "Bitcoin",
     "ETH-USD": "Ethereum",
@@ -45,7 +45,7 @@ NAMES = {
 APP_FILE = Path("app.json")
 EVENTS = ("BUY", "EXIT", "BLOCK")
 PRICE_FEED = "wss://advanced-trade-ws.coinbase.com"  # Coinbase's public feed; the window listens to it directly
-QUIET = ("/api/quit", "/api/switch", "/api/live/check", "/api/update", "/api/coinbase", "/api/replay")  # nothing for the trading loop to do
+QUIET = ("/api/quit", "/api/switch", "/api/live/check", "/api/update", "/api/coinbase", "/api/replay", "/api/learn")  # nothing for the trading loop to do
 
 
 class ResetBody(BaseModel):
@@ -202,6 +202,7 @@ def _overview(engine: threading.Thread | None, live: bool, updater=None) -> dict
         "positions": rc.get("sim_open_positions_snapshot") or [] if held else [],
         "events": _events(),
         "update": updater.state() if updater else None,
+        "learning": {"running": learning.running(), "every_days": learning.EVERY_DAYS, "log": learning.history()[-12:]},
         "background": None if live else _background(),
         "coinbase": None if live else live_account.key_state(),
         "stats": rc.get("swing_stats"),
@@ -365,6 +366,12 @@ def create_app(
             raise HTTPException(404, str(exc)) from exc
         except Exception as exc:
             raise HTTPException(503, _why(exc)) from exc
+
+    @app.post("/api/learn")
+    def learn() -> dict:
+        if not learning.start():
+            raise HTTPException(409, "MIA is learning already.")
+        return {"ok": True}
 
     @app.get("/api/replay")
     def replay_state() -> dict:
