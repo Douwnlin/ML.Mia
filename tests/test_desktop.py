@@ -263,3 +263,58 @@ def test_background_setting(folder, monkeypatch):
     c.post("/api/settings", json={"background": False})
     assert c.get("/api/overview").json()["background"] == {"on": False, "works": True, "reopen": False}
     assert json.loads((folder / "app.json").read_text()) == {"background": False}
+
+
+def test_replay_runs_beside_the_account(folder, monkeypatch):
+    import sys
+    import time
+
+    import numpy as np
+    import pandas as pd
+
+    from desktop import replay
+
+    days = pd.date_range("2022-01-01", periods=900)
+    rng = np.random.default_rng(1)
+    panel = {}
+    for s in ("BTC-USD", "ETH-USD"):
+        c = 100 * np.exp(np.cumsum(rng.normal(0.001, 0.03, 900)))
+        panel[s] = pd.DataFrame({"open": c, "high": c * 1.02, "low": c * 0.98, "close": c, "volume": 1.0}, index=days)
+    monkeypatch.setattr(replay, "_prices", lambda funds: panel)
+    server.prepare_account()
+    before = p.load_sim_state()
+    assert replay.main(["2024-01-01", "2030-01-01", "steady"]) == 0
+    r = json.loads((folder / "replay.json").read_text())
+    assert r["end"] == str(days[-1].date()) and r["funds"] is False
+    assert r["curve"][-1][1] == pytest.approx(10000 * (1 + r["result"]), abs=0.02)
+    assert sum(m["trades"] for m in r["markets"]) == r["count"] == len(r["trades"]) and not replay.STATUS.exists()
+    assert p.load_sim_state()["equity"] == before["equity"]
+
+    job = replay.Replay([sys.executable, "-c", "import time; time.sleep(30)"])
+    c = TestClient(server.create_app("tok", replay=job), base_url="http://127.0.0.1", headers={"X-MIA": "tok"})
+    body = {"start": "2026-03-01", "end": "2026-12-01"}
+    assert c.post("/api/replay", json={**body, "end": "2026-03-10"}).status_code == 400
+    assert c.post("/api/replay", json={**body, "start": "2026-99-01"}).status_code == 400
+    assert c.post("/api/replay", json=body).status_code == 200 and c.post("/api/replay", json=body).status_code == 409
+    assert c.get("/api/replay").json()["running"] is True
+    c.delete("/api/replay")
+    time.sleep(0.1)
+    assert c.get("/api/replay").json()["running"] is False
+    assert _client(live=True).get("/api/replay").status_code == 404
+
+
+def test_chart_joins_market_wide_and_live_candles(monkeypatch):
+    from data import chart_data as cd
+
+    assert [cd.kind(x) for x in ("spy", "AAPL", "BRK.B", "doge/usd")] == ["fund", "fund", "fund", "crypto"]
+    for bad in ("", "../x", "A B", "TOOLONG"):
+        with pytest.raises(cd.UnknownSymbol):
+            cd.kind(bad)
+    bar = lambda t, o, h, low, c, v: {"t": t, "o": o, "h": h, "l": low, "c": c, "v": v}  # noqa: E731
+    feeds = {
+        "sip": [bar("2026-12-22T13:00:00Z", 9, 9, 9, 9, 9), bar("2026-12-22T15:50:00Z", 10, 12, 9, 11, 100)],
+        "iex": [bar("2026-12-22T15:50:00Z", 11, 13, 10, 12, 5), bar("2026-12-22T15:55:00Z", 12, 12, 12, 12, 1)],
+    }
+    monkeypatch.setattr(cd, "_alpaca", lambda path, params: {"bars": feeds[params["feed"]]})
+    rows = cd._stock("SPY", "5Min", 288, 6)
+    assert [r[1:] for r in rows] == [[10, 13, 9, 12, 105], [12, 12, 12, 12, 1]]  # the pre-market candle is left out

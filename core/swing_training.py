@@ -364,6 +364,8 @@ def backtest(
 
     return {
         "curve": c,
+        "hold": hold,
+        "open": len(pos),
         "trades": trades,
         "total_return": float(c.iloc[-1] - 1.0),
         "annual_return": float(c.iloc[-1] ** (1.0 / years) - 1.0),

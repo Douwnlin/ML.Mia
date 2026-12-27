@@ -33,7 +33,7 @@ from desktop import live_account, secrets_store, startup
 from pipeline import swing_runner
 
 UI = Path(__file__).with_name("ui")
-VERSION = "1.5.0"
+VERSION = "1.6.0"
 NAMES = {
     "BTC-USD": "Bitcoin",
     "ETH-USD": "Ethereum",
@@ -45,7 +45,7 @@ NAMES = {
 APP_FILE = Path("app.json")
 EVENTS = ("BUY", "EXIT", "BLOCK")
 PRICE_FEED = "wss://advanced-trade-ws.coinbase.com"  # Coinbase's public feed; the window listens to it directly
-QUIET = ("/api/quit", "/api/switch", "/api/live/check", "/api/update", "/api/coinbase")  # nothing for the trading loop to do
+QUIET = ("/api/quit", "/api/switch", "/api/live/check", "/api/update", "/api/coinbase", "/api/replay")  # nothing for the trading loop to do
 
 
 class ResetBody(BaseModel):
@@ -70,6 +70,12 @@ def _iso() -> str:
 
 class UpdateBody(BaseModel):
     auto: bool | None = None
+
+
+class ReplayBody(BaseModel):
+    start: str = Field(pattern=r"^20\d\d-\d\d-\d\d$")
+    end: str = Field(pattern=r"^20\d\d-\d\d-\d\d$")
+    profile: str = Field(default="steady", pattern="^(steady|trend)$")
 
 
 class StartBody(BaseModel):
@@ -117,6 +123,15 @@ def _background() -> dict:
         on = True
     works = bool(os.getenv("MIA_TRAY"))
     return {"on": bool(on), "works": works, "reopen": bool(os.getenv("MIA_HOSTED")) and "MIA_TRAY" not in os.environ}
+
+
+def _why(exc: Exception) -> str:
+    text = str(exc)
+    if "ALPACA_API_KEY" in text:
+        return "Stocks, gold and silver need your Alpaca key. Add it in Settings."
+    if type(exc).__name__ in ("BadSymbol", "BadRequest"):
+        return "Coinbase does not know this coin."
+    return "No prices right now. MIA tries again by itself."
 
 
 def _events(limit: int = 40) -> list[dict]:
@@ -223,6 +238,7 @@ def create_app(
     live: bool = False,
     other=None,
     updater=None,
+    replay=None,
 ) -> FastAPI:
     """`other` returns the address of the server for the other account, starting it when needed."""
     token = token or secrets.token_urlsafe(24)
@@ -325,6 +341,56 @@ def create_app(
                 {"date": str(x["timestamp"])[:10], "side": x["action"], "price": x["price"]} for x in reversed(legs)
             ],
         }
+
+    @app.get("/api/chart/{symbol}")
+    def chart(symbol: str, span: str = "1D") -> dict:
+        from data import chart_data
+
+        if span not in chart_data.RANGES:
+            raise HTTPException(400, "Unknown range")
+        try:
+            return chart_data.candles(symbol, span)
+        except chart_data.UnknownSymbol as exc:
+            raise HTTPException(404, str(exc)) from exc
+        except Exception as exc:
+            raise HTTPException(503, _why(exc)) from exc
+
+    @app.get("/api/quote/{symbol}")
+    def quote(symbol: str) -> dict:
+        from data import chart_data
+
+        try:
+            return chart_data.latest(symbol)
+        except chart_data.UnknownSymbol as exc:
+            raise HTTPException(404, str(exc)) from exc
+        except Exception as exc:
+            raise HTTPException(503, _why(exc)) from exc
+
+    @app.get("/api/replay")
+    def replay_state() -> dict:
+        if not replay:
+            raise HTTPException(404, "Replays run in the SIM account.")
+        return replay.state()
+
+    @app.post("/api/replay")
+    def replay_start(body: ReplayBody) -> dict:
+        if not replay:
+            raise HTTPException(404, "Replays run in the SIM account.")
+        try:
+            first, last = pd.Timestamp(body.start), pd.Timestamp(body.end)
+        except ValueError as exc:
+            raise HTTPException(400, "Enter two valid dates.") from exc
+        if first < pd.Timestamp("2018-01-01") or (last - first).days < 60 or first > pd.Timestamp.now() - pd.Timedelta(days=60):
+            raise HTTPException(400, "Choose at least two months, starting in 2018 or later.")
+        if not replay.start(body.start, body.end, body.profile):
+            raise HTTPException(409, "A replay is already running.")
+        return {"ok": True}
+
+    @app.delete("/api/replay")
+    def replay_stop() -> dict:
+        if replay:
+            replay.stop()
+        return {"ok": True}
 
     @app.get("/api/trades")
     def trades() -> list[dict]:

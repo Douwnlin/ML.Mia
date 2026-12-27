@@ -222,6 +222,10 @@ def main() -> int:
     base = data_dir()
     os.chdir(base)
     sys.path.insert(0, str(ROOT))
+    if "--replay" in sys.argv:
+        from desktop import replay
+
+        return replay.main(sys.argv[sys.argv.index("--replay") + 1 :])
     if "--live-account" in sys.argv:
         return run_live_account(base)
 
@@ -240,6 +244,7 @@ def main() -> int:
 
     (base / "close").unlink(missing_ok=True)
     from desktop import secrets_store, server
+    from desktop.replay import Replay
     from desktop.updater import Updater
 
     done = threading.Event()
@@ -256,12 +261,18 @@ def main() -> int:
     live = LiveProcess(base, url)
     if old.get("live"):
         live.port, live.token = old["live"]
-    web = _serve(server.create_app(token, engine=engine, on_quit=done.set, other=live.url, updater=updater), sock, base)
+    replay = Replay([sys.executable, "-s", "-E", str(PROGRAM)])
+    app = server.create_app(token, engine=engine, on_quit=done.set, other=live.url, updater=updater, replay=replay)
+    web = _serve(app, sock, base)
     updater.started_well()
     (base / "resume.json").unlink(missing_ok=True)
     threading.Thread(target=updater.run, name="mia-updates", daemon=True).start()
     if not hosted:
         print(url, flush=True)
+    if hosted:
+        first = threading.Timer(60, replay.first_run)
+        first.daemon = True
+        first.start()
     restart = False
     try:
         if live.ready() or old.get("live"):
@@ -281,6 +292,7 @@ def main() -> int:
                 break
     finally:
         resume = {"port": port, "token": token, "live": [live.port, live.token] if live.running() else None}
+        replay.stop()
         live.close()
         _finish(engine)
         (base / "running.json").unlink(missing_ok=True)

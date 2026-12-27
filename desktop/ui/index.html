@@ -14,12 +14,14 @@
   <div id="modes" role="group" aria-label="Account"><button data-mode="sim">SIM</button><button data-mode="live">LIVE</button></div>
   <nav aria-label="Views">
     <button data-view="today" aria-current="page">Today</button>
+    <button data-view="live">Chart</button>
     <button data-view="trades">Trades</button>
+    <button data-view="replay" id="replaytab">Replay</button>
     <button data-view="settings">Settings</button>
   </nav>
-  <p id="status" role="status">Starting MIA</p>
   <button id="power" class="main" hidden></button>
 </header>
+<p id="status" role="status" hidden></p>
 <p id="notice" role="alert" hidden></p>
 
 <p id="realmoney" hidden></p>
@@ -79,6 +81,34 @@
     <div class="scroll"><table><thead><tr><th>Sold</th><th>Bought</th><th>Market</th><th>Why it sold</th><th class="n">Buy price</th><th class="n">Sell price</th><th class="n">Fees</th><th class="n">Result</th></tr></thead><tbody id="rows"></tbody></table></div>
     <h2>Does the ML's confidence pay off?</h2>
     <p id="confidence"></p>
+  </section>
+
+  <section id="live" hidden>
+    <div id="chips" role="group" aria-label="Market"></div>
+    <form id="find" autocomplete="off"><label>Any other US stock or coin<input id="findname" placeholder="AAPL or DOGE-USD" spellcheck="false" maxlength="16"></label><button>Show</button></form>
+    <div class="quotehead"><div><h1 id="cname"></h1><p id="cprice"></p><p id="cchange"></p></div>
+      <div id="spans" role="group" aria-label="Period"><button data-span="1H">1 hour</button><button data-span="1D">1 day</button><button data-span="1W">1 week</button><button data-span="3M">3 months</button><button data-span="1Y">1 year</button></div></div>
+    <figure><canvas id="candles" role="img"></canvas></figure>
+    <p class="quiet" id="cnote" role="status"></p>
+  </section>
+
+  <section id="replay" hidden>
+    <h1>Replay the past</h1>
+    <p class="quiet wide">MIA trades day by day through old prices with the same rules and fees. This takes seconds instead of months, uses no real money and leaves your SIM account alone.</p>
+    <form id="replayform">
+      <label>Period<select id="rperiod"><option value="mar">March 2026 until now</option><option value="year">Last 12 months</option><option value="two">2025 until now</option><option value="long">2019 until now</option><option value="own">Own dates</option></select></label>
+      <label class="own" hidden>From<input id="rfrom" type="date" min="2018-01-01"></label><label class="own" hidden>To<input id="rto" type="date"></label>
+      <label>Trading style<select id="rstyle"><option value="steady">Steady</option><option value="trend">Trend</option></select></label>
+      <button class="main" id="rrun">Run replay</button><button type="button" id="rstop" hidden>Cancel</button><span id="rstage" role="status"></span>
+    </form>
+    <div id="rresult" hidden>
+      <p id="rline"></p><p id="rfacts"></p>
+      <figure><svg id="rcurve" role="img"></svg></figure>
+      <p class="key"><span class="swatch ink"></span>MIA <span class="swatch dash"></span>Bought everything on day one and held it</p>
+      <h2>By market</h2><div class="scroll"><table id="rmarkets"></table></div>
+      <h2>Trades</h2><div class="scroll"><table id="rtrades"></table></div>
+      <p class="quiet wide">A replay always looks somewhat better than real trading: the ten markets and MIA's rules were chosen with some of these years already known, and real orders do not always fill at these prices.</p>
+    </div>
   </section>
 
   <section id="settings" hidden>

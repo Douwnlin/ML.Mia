@@ -143,3 +143,11 @@ Tested with a simulated Coinbase (`tests/test_live.py`). It has not yet placed a
 - Releasing an update: raise `VERSION` in `desktop/server.py`, run the tests, run `python3 desktop/windows/release.py`,
   commit and push `desktop/release` to `paper-trading-hardening`. Installed copies look there every 15 minutes, check the checksum, and restart into the new version in the same window.
 - A version that does not start is dropped and the previous one comes back.
+
+## Chart and Replay pages
+
+- **Chart** (`data/chart_data.py`): candles for MIA's markets, any US stock and any Coinbase coin. Coins move with every
+  trade; stocks are asked once a second from Alpaca (IEX) while the market is open. Watching only.
+- **Replay** (`desktop/replay.py`): the walk-forward `backtest` over daily prices, in its own low-priority process. It never
+  touches the SIM account. Stocks ran up to December 2026 in earlier tests; gold and silver after February 2026, and the
+  ten markets together, are new there.

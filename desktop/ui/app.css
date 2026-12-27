@@ -22,7 +22,8 @@ header img{display:block}
 nav{display:flex;gap:4px}
 nav button{border-color:transparent;color:var(--soft)}
 nav button[aria-current]{color:var(--ink);background:var(--ground)}
-#status{margin-left:auto;color:var(--soft);text-align:right}
+#power{margin-left:auto;min-width:92px;border-color:transparent;color:#fff;font-weight:700;letter-spacing:.04em}#power.go{background:#1F7A48}#power.stop{background:#B3322A}#power:hover{filter:brightness(1.12)}
+#status{padding:9px 28px;background:var(--sheet);border-top:1px solid var(--line);font-weight:550}
 #notice{padding:10px 28px;background:light-dark(#FFF1D6,#4A3A1C);color:light-dark(#4D3500,#FBE6B8)}
 main{max-width:1320px;margin:auto;padding:28px}
 .balance{display:grid;grid-template-columns:minmax(260px,1fr) 2fr;gap:36px;align-items:end;margin-bottom:34px}
@@ -77,9 +78,9 @@ dialog::backdrop{background:#0B0C0FA0}
 dialog>form:first-child{display:flex;justify-content:space-between;align-items:center}
 #mname{font-size:22px}#mreason{margin:2px 0 18px}#chart{height:330px}#mnote{margin-top:12px}
 #ask{width:min(440px,92vw)}#ask form{justify-content:flex-end;gap:10px;margin-top:20px;display:flex}
-svg text{fill:var(--soft);font-size:12.5px;paint-order:stroke;stroke:var(--sheet);stroke-width:4px;stroke-linejoin:round}#equity text{stroke:var(--ground)}svg .strong{fill:var(--ink);font-weight:600}
+svg text{fill:var(--soft);font-size:12.5px;paint-order:stroke;stroke:var(--sheet);stroke-width:4px;stroke-linejoin:round}#equity text,#rcurve text{stroke:var(--ground)}svg .strong{fill:var(--ink);font-weight:600}
 #tip{position:fixed;z-index:9;pointer-events:none;background:var(--ink);color:var(--ground);padding:7px 11px;border-radius:7px;font-size:13.5px;line-height:1.45;white-space:pre}
-@media(max-width:980px){.balance,.columns{grid-template-columns:minmax(0,1fr)}header{padding:12px 18px;gap:12px}main{padding:20px 18px}#status{display:none}#power{margin-left:auto}}
+@media(max-width:980px){.balance,.columns{grid-template-columns:minmax(0,1fr)}header{padding:12px 18px;gap:12px}main{padding:20px 18px}}
 @media(max-width:620px){.scale,.market{grid-template-columns:96px minmax(90px,1fr) 112px;gap:8px}#picks{grid-template-columns:1fr}}
 @media(prefers-reduced-motion:no-preference){.track u,.track i{transition:left .5s,width .5s}}
 #modes{display:flex;border:1px solid var(--line);border-radius:9px;padding:3px}
@@ -98,3 +99,11 @@ textarea{font-family:Consolas,monospace;font-size:13px;resize:vertical}select{wi
 .stack{display:grid;gap:4px;font-size:14px;color:var(--soft);margin-top:12px}
 #coinform{display:block;margin:0}#coinform label{display:grid;gap:4px;margin:12px 0 0;font-size:14px;color:var(--soft)}#ck{width:100%!important}
 #coinform[hidden]{display:none}#coinform p{margin-top:8px}
+#chips{display:flex;flex-wrap:wrap;gap:8px}#chips button,#spans button{padding:7px 13px;font-weight:500}#chips button[aria-pressed=true],#spans button[aria-pressed=true]{background:var(--button);color:var(--onbutton);border-color:transparent}
+#find{display:flex;gap:10px;align-items:end;margin:16px 0 26px}#find label,#replayform label:not([hidden]){display:grid;gap:4px;font-size:14px;color:var(--soft)}
+.quotehead{display:flex;justify-content:space-between;align-items:end;gap:20px;flex-wrap:wrap;margin-bottom:14px}.quotehead h1{font-size:19px}#cprice{font-size:42px;font-weight:650;line-height:1.15;min-height:1.15em}#cchange{min-height:1.5em;white-space:pre-wrap}#spans{display:flex;gap:6px}
+.up{color:var(--up)}.down{color:var(--down)}
+#candles{display:block;width:100%;height:min(56vh,520px);touch-action:pan-y}#cnote{margin-top:10px}
+#replayform{display:flex;gap:14px;align-items:end;flex-wrap:wrap;margin:18px 0 28px}.wide{max-width:74ch;margin-top:6px}#rline{font-size:22px}#rline b{font-size:42px;font-weight:650;margin-right:10px}#rfacts{max-width:78ch;margin:6px 0 20px}#rcurve{height:260px;width:100%}#rresult h2{margin-top:30px}#rresult .scroll{margin:10px 0 0}
+.swatch{display:inline-block;width:22px;height:0;border-top:2px solid var(--ink);vertical-align:middle;margin-right:7px}.swatch.dash{border-top:2px dashed var(--soft);margin-left:16px}
+@media(max-width:760px){header{flex-wrap:wrap}nav{order:5;width:100%;overflow-x:auto}#power{white-space:nowrap}#modes{flex:none}#rline b,#cprice{font-size:34px}}
