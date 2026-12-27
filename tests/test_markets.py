@@ -102,7 +102,7 @@ def mixed(tmp_path, monkeypatch):
     monkeypatch.setattr(persistence, "DB_PATH", tmp_path / "m.db")
     persistence.init_db()
     persistence.reset_sim(10000, "BTC-USD", list(FIXED_MIX))
-    persistence.save_sim_state(running=True, runtime_config=clamp_runtime_config({"swing_limit_orders": False}))
+    persistence.save_sim_state(running=True, runtime_config=clamp_runtime_config({"swing_limit_orders": False, "swing_crypto_risk": 0.0}))
     monkeypatch.setattr(ExecutionModel, "apply_latency", lambda self: None)
     monkeypatch.setattr(runner, "_get_model", lambda _kind: None)
     clock = [TUESDAY]

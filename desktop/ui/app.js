@@ -229,6 +229,10 @@ function showSettings(s) {
   $("bootline").hidden = !f.can_start_with_windows; $("boot").checked = f.start_with_windows;
   $("version").textContent = "Version " + s.version;
   showLearning(s.learning);
+  const k = s.check, p1 = x => (x * 100).toFixed(1).replace("-", "−") + "%";
+  $("tradecheck").textContent = !k || k.status === "collecting" ? `Trade check: ${k?.trades || 0} of the first 10 trades finished. Then MIA compares her real results with the replay.`
+    : k.status === "below" ? `Trade check after ${k.checked} trades: worse than normal bad luck (${p1(k.average)} per trade, normal is above ${p1(k.limit)}). New purchases are half size.`
+    : `Trade check after ${k.checked} trades: within the normal range.`;
   const b = s.background;
   $("keepline").hidden = !b?.works; if (b) $("keep").checked = b.on;
   $("keepnote").textContent = "MIA trades only while it is running and the computer is awake. Positions are saved. "

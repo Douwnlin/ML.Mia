@@ -22,6 +22,7 @@ from core.swing_engine import (
     MIN_DAILY_BARS,
     CoinInputs,
     closed_daily_bars,
+    crypto_room,
     decide_dip,
     decide_swing,
     norm_symbol,
@@ -346,6 +347,10 @@ def backtest(
     def worth(day: pd.Timestamp) -> float:
         return sum(p["q"] * float(last[s][day]) for (s, _), p in pos.items())
 
+    def crypto_risk(day: pd.Timestamp) -> float:
+        coins = [(p["q"] * float(last[s][day]), p["vol"] or 0.0) for (s, _), p in pos.items() if kind_of[s] is CRYPTO]
+        return sum(v * vol for v, vol in coins) / (cash + worth(day))
+
     prev = days[0]
     for n, day in enumerate(days):
         # 1. Orders decided earlier fill at this market's open: sales first, then trends, then dips.
@@ -355,6 +360,8 @@ def backtest(
                 sell(key, pos[key]["q"] if o["kind"] == "EXIT" else o["q"], px, fee[key[0]], day, o["kind"] == "EXIT")
                 continue
             spend = min(o["spend"], float(rc.get("swing_max_exposure", 0.95)) * o["nav"] - worth(prev), cash * 0.99)
+            if kind_of[key[0]] is CRYPTO and o["vol"]:
+                spend = min(spend, crypto_room(rc, crypto_risk(prev), o["vol"]) * o["nav"])
             if spend < 0.02 * o["nav"]:
                 continue
             cash -= spend
@@ -363,6 +370,7 @@ def backtest(
                 "cost": spend,
                 "back": 0.0,
                 "day": day,
+                "vol": o["vol"],
                 "confidence": o["confidence"],
                 "target": profit_target(px, o["vol"], rc, key[0]) if key[1] == "trend" else None,
             }
@@ -394,6 +402,9 @@ def backtest(
             g = ready.get((s, day))
             if g is None:
                 continue
+            for p in (pos.get((s, "trend")), pos.get((s, "dip"))):
+                if p and g.vol:
+                    p["vol"] = g.vol
             t, dip = pos.get((s, "trend")), pos.get((s, "dip"))
             close = float(bars[s][day]["close"])
             d = decide_swing(g, rc, t["q"] * close / nav if t else 0.0)

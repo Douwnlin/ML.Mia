@@ -33,7 +33,7 @@ from desktop import live_account, secrets_store, startup
 from pipeline import swing_runner
 
 UI = Path(__file__).with_name("ui")
-VERSION = "1.7.0"
+VERSION = "1.8.0"
 NAMES = {
     "BTC-USD": "Bitcoin",
     "ETH-USD": "Ethereum",
@@ -203,6 +203,7 @@ def _overview(engine: threading.Thread | None, live: bool, updater=None) -> dict
         "events": _events(),
         "update": updater.state() if updater else None,
         "learning": {"running": learning.running(), "every_days": learning.EVERY_DAYS, "log": learning.history()[-12:]},
+        "check": rc.get("swing_reality_check"),
         "background": None if live else _background(),
         "coinbase": None if live else live_account.key_state(),
         "stats": rc.get("swing_stats"),
@@ -427,9 +428,14 @@ def create_app(
             live_account.require_ready()
             if body is None or body.confirm.strip().upper() != "LIVE":
                 raise HTTPException(400, "Type LIVE to start trading with real money.")
-        db.update_runtime_config(
-            lambda rc: {**rc, "user_stop_requested": False, "live_loss_stop": False, "live_sell_all": False}
-        )
+
+        def go(rc: dict) -> dict:
+            if rc.get("live_loss_stop") and not live:  # the paper account goes on from what is left
+                left = float(rc.get("swing_nav") or 0.0) + float(rc.get("cumulative_withdrawals") or 0.0)
+                rc = {**rc, "loss_base": left}
+            return {**rc, "user_stop_requested": False, "live_loss_stop": False, "live_sell_all": False}
+
+        db.update_runtime_config(go)
         db.save_sim_state(running=True, system_status="RUNNING", shutdown_reason="")
         return {"ok": True}
 

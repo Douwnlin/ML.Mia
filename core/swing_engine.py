@@ -120,6 +120,15 @@ def target_weight(annual_vol: float, runtime_config: dict[str, Any]) -> float:
     return float(min(cap, tv * 2.0 / slots / annual_vol))
 
 
+def crypto_room(runtime_config: dict[str, Any], held_risk: float, annual_vol: float) -> float:
+    """
+    Largest extra portfolio share for one more coin. Coins fall together, so their risks (share x volatility)
+    are added up as if they were one position.
+    """
+    cap = float(runtime_config.get("swing_crypto_risk", 0.0))
+    return 1.0 if cap <= 0 else max(0.0, cap - held_risk) / annual_vol
+
+
 @dataclass
 class Signals:
     """Everything the decisions need for one coin on one closed day. Safe to cache for that day."""

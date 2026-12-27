@@ -24,3 +24,5 @@ mia_scan_report.txt
 runtime/learning.json
 runtime/learning.part
 runtime/models/
+runtime/backups/
+runtime/damaged-*

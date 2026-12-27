@@ -179,3 +179,21 @@ Developed on 1973-1999, checked once on later years, and **not** adopted because
 
 What did hold up: the crypto risk forecast (passed 16 of 16 quarterly exams 2023-2026, 17-37% more accurate). "Steady" wins
 more often than "trend" but earned less in every era.
+
+## Protection (1.8.0)
+
+- **10-trade check** (`core/reality_check.py`): at 10, 20, 30 … finished trades the last 10 and 20 are compared with the
+  replay. Worse than 99% of all such runs → new purchases are half size until a later check is better. Rules never change.
+- **Crypto risk limit** (`swing_crypto_risk`, 0.12): share x volatility of all coins together. Usually four coins fit at full size.
+- **Loss limit in SIM**: as in LIVE, nothing new is bought after 20% of the starting money is lost, until Start is pressed.
+- **Backups** (`core/backup.py`): one a day in `runtime/backups`, 14 kept, on the same disk. A damaged SIM database is replaced
+  by the newest good copy at the start. LIVE is never restored by itself: an old book would not match Coinbase.
+
+| Crypto risk limit, 2023-2026 (limit chosen on 2018-2022) | without | with |
+|---|---|---|
+| Ten markets, steady | +13.6%/year, drop -6.6% | +13.7%/year, drop -6.7% |
+| Five coins only, steady (like LIVE) | +14.7%/year, drop -13.3% | +8.6%/year, drop -7.8% |
+
+**Tested and left out:** selling at once in a crash (3 to 8 normal daily moves below the last close). Less return in all 20
+runs, and no smaller worst drop at the wider settings: crashes often bounce before the day ends. So MIA still decides at the daily close,
+and a fall of more than 50% in a day is only believed after the close.

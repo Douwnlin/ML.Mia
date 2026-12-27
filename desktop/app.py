@@ -244,6 +244,11 @@ def main() -> int:
         raise RuntimeError("Another copy of MIA is running but does not end. Restart the computer.")
 
     (base / "close").unlink(missing_ok=True)
+    from core import backup
+
+    restored = backup.repair()
+    if restored:
+        print(f"MIA's database was damaged; went back to the copy of {restored}", flush=True)
     from desktop import secrets_store, server
     from desktop.replay import Replay
     from desktop.updater import Updater

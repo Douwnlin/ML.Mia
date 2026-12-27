@@ -29,10 +29,11 @@ from core.persistence import (
     save_sim_state,
     update_runtime_config,
 )
-from core import learning
+from core import backup, learning
 from core.confidence_check import check_confidence, confidence_gap
 from core.markets import CRYPTO, FUND, MAX_SYMBOLS, is_fund, market_open, market_type
 from core.position_management import excursion_metrics_at_close, new_position_id, update_price_excursion
+from core.reality_check import reality_check
 from core.replay import log_step
 from core.runtime_health import record_heartbeat, traced
 from core.swing_engine import (
@@ -40,6 +41,7 @@ from core.swing_engine import (
     SwingDecision,
     closed_daily_bars,
     compute_signals,
+    crypto_room,
     decide_dip,
     decide_swing,
     norm_symbol,
@@ -235,19 +237,37 @@ class _Desk:
         return self.router.execute(symbol, side, qty, fill, capital_context=ctx)
 
 
+def _crypto_risk(book: _Book, rc: dict, nav: float) -> float:
+    """Share x volatility of all coins held or being bought, as if they were one position."""
+    vols, total = rc.get("_vols") or {}, 0.0
+    for key, p in book.positions.items():
+        if not is_fund(_symbol(key)):
+            total += book.value(key) * float(vols.get(_symbol(key)) or p.get("vol_forecast") or 0.0)
+    for key, o in book.orders.items():
+        if o["kind"] == "BUY" and not is_fund(_symbol(key)):
+            total += float(o["size"]) * float(vols.get(_symbol(key)) or o.get("vol") or 0.0)
+    return total / max(nav, 1e-9)
+
+
 def _buy_size(book: _Book, d: SwingDecision, rc: dict) -> tuple[float, str | None]:
     cap = book.snapshot()
     nav = cap["total_equity"]
     held = sum(book.value(k) for k in book.positions) + book.pending_buys()
-    size = d.target_weight * nav
-    if float(rc.get("_drawdown", 0.0)) >= float(rc.get("drawdown_protection_threshold", 0.20)):
-        size *= 0.5  # deep drawdown: keep trading, at half size
+    size, small = d.target_weight * nav, 1.0
+    if float(rc.get("_drawdown", 0.0)) >= float(rc.get("drawdown_protection_threshold", 0.20)) or rc.get("_below_normal"):
+        small = 0.5  # deep drawdown, or results worse than normal: keep trading, at half size
+    size *= small
+    if not is_fund(d.symbol) and d.vol_forecast:
+        room = crypto_room(rc, _crypto_risk(book, rc, nav), d.vol_forecast) * nav
+        if room < 0.02 * nav * small:
+            return 0.0, "Crypto risk limit reached: coins tend to fall together"
+        size = min(size, room)
     size = min(size, float(rc.get("swing_max_exposure", 0.95)) * nav - held)
     spendable = cap["available_balance"] - book.pending_buys() - float(rc.get("capital_min_buffer_usd", 0.0))
     if rc.get("_exchange_cash") is not None:
         spendable = min(spendable, float(rc["_exchange_cash"]))
     size = min(size, spendable / (1.0 + float(rc["exec_fee_rate"])) * 0.995)
-    if size < max(float(rc.get("sizing_min_trade_usd_sim", 10.0)), 0.02 * nav):
+    if size < max(float(rc.get("sizing_min_trade_usd_sim", 10.0)), 0.02 * nav * small):
         return 0.0, f"Not enough free balance ({max(size, 0.0):.2f} USD left for this trade)"
     return size, None
 
@@ -719,6 +739,19 @@ def confidence_pairs(trades: list[dict]) -> list[tuple[float, float]]:
     return out
 
 
+def position_returns(trades: list[dict]) -> list[float]:
+    """Result of every finished position, newest first."""
+    out = []
+    for t in trades:
+        try:
+            f = json.loads(t.get("features_json") or "{}")
+        except (TypeError, ValueError):
+            continue
+        if f.get("full_position_close") and f.get("position_return") is not None:
+            out.append(float(f["position_return"]))
+    return out
+
+
 def _history(epoch: int) -> dict[str, Any]:
     """Trade-derived numbers, recomputed only after a sale or an account reset."""
     if _stats_cache.get("epoch") != epoch:
@@ -878,18 +911,25 @@ def run_swing_cycle(
         if mismatch:
             save_sim_state(risk_warning=mismatch, updated_at=_now())
             return {"ok": False, "reason": mismatch}
-        floor = float(state.get("starting_capital") or 0.0) * (1.0 - float(rc.get("live_max_loss", 0.2)))
-        if rc.get("live_loss_stop") or nav0 - withdrawn < floor:
-            if not rc.get("live_loss_stop"):
-                update_runtime_config(lambda c: {**c, "live_loss_stop": True})
-                alerts.alert("CRITICAL", "LIVE loss limit reached: no new purchases")
-            rc["trading_enabled"] = False
-            warnings.append("Loss limit reached. MIA buys nothing new and only manages what it holds.")
+    base, worth = float(state.get("starting_capital") or 0.0), nav0 - withdrawn
+    if broker is None:
+        base, worth = float(rc.get("loss_base") or 0.0) or base, nav0
+    if rc.get("live_loss_stop") or worth < base * (1.0 - float(rc.get("live_max_loss", 0.2))):
+        if not rc.get("live_loss_stop"):
+            update_runtime_config(lambda c: {**c, "live_loss_stop": True})
+            alerts.alert("CRITICAL", f"{'SIM' if broker is None else 'LIVE'} loss limit reached: no new purchases")
+        rc["trading_enabled"] = False
+        warnings.append("Loss limit reached. MIA buys nothing new and only manages what it holds.")
+    normal = reality_check(position_returns(_history(book.epoch)["trades"]), rc["swing_profile"], not any(map(is_fund, symbols)))
+    rc["_below_normal"] = normal["status"] == "below"
+    if rc["_below_normal"]:
+        warnings.append("The latest trades did worse than normal bad luck. New purchases are half size until a later check is better.")
     _work_targets(book, desk)
 
     models = {k: _get_model(k) for k in {x.name for x in kinds.values()}}
     now = pd.Timestamp(time.time(), unit="s")
     sigs = {s: _signals(s, daily.get(s), daily.get(kinds[s].context), models[kinds[s].name], now) for s in prices}
+    rc["_vols"] = {s: x.vol for s, x in sigs.items()}
     for key in book.positions:
         book.positions[key] = update_price_excursion(book.positions[key], book.price(key))
     decisions: dict[str, SwingDecision] = {}
@@ -980,6 +1020,7 @@ def run_swing_cycle(
         "swing_nav": round2(nav),
         "swing_stats": _history(book.epoch)["stats"],
         "swing_confidence_check": _history(book.epoch)["confidence"],
+        "swing_reality_check": normal,
         "sim_open_positions_snapshot": _open_rows(book),
         "capital_snapshot": {k: round6(v) for k, v in snap.items()},
         "capital_safe_mode": False,
@@ -1013,4 +1054,5 @@ def run_swing_cycle(
     log_nav(time.time(), nav)
     record_heartbeat("swing_cycle")
     learning.tick()
+    backup.tick()
     return {"ok": True, "nav": nav, "decisions": decisions}
