@@ -1,7 +1,7 @@
-"""Automatic updates from MIA's private GitHub repository.
+"""Automatic updates from MIA's public GitHub repository.
 
-`desktop/release/update.json` names the newest version and the checksum of `mia-app.zip` beside it. The user's
-key only needs to read that one repository. An update is unpacked next to the installed copy, never over it.
+`desktop/release/update.json` names the newest version and the checksum of `mia-app.zip` beside it. An
+update is unpacked next to the installed copy, never over it.
 """
 
 from __future__ import annotations
@@ -19,31 +19,23 @@ from pathlib import Path
 
 import requests
 
-from desktop import secrets_store
 from desktop.boot import number
 
-SOURCE = "https://api.github.com/repos/Douwnlin/ML.Mia/contents/desktop/release/{}?ref=paper-trading-hardening"
+SOURCE = "https://raw.githubusercontent.com/Douwnlin/ML.Mia/paper-trading-hardening/desktop/release/{}"
 EVERY = 15 * 60
 ALLOWED = re.compile(r"[A-Za-z0-9_\-./]+\.(py|pkl|json|css|js|html|svg|woff2|txt)")
 LIMIT = 60_000_000
-KEY = Path("update.dat")
 
 
 class UpdateError(Exception):
     pass
 
 
-def fetch(name: str, token: str) -> bytes:
+def fetch(name: str) -> bytes:
     try:
-        r = requests.get(
-            SOURCE.format(name),
-            headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github.raw+json"},
-            timeout=60,
-        )
+        r = requests.get(SOURCE.format(name), headers={"Cache-Control": "no-cache"}, timeout=60)
     except requests.RequestException as exc:
         raise UpdateError("GitHub cannot be reached right now.") from exc
-    if r.status_code in (401, 403, 404):
-        raise UpdateError("GitHub did not accept the update key. It may have expired, or it cannot read ML.Mia.")
     if r.status_code != 200:
         raise UpdateError(f"GitHub answered with error {r.status_code}.")
     if len(r.content) > LIMIT:
@@ -79,15 +71,12 @@ class Updater:
     def __init__(self, current: str, base: Path):
         self.current, self.folder = current, base / "updates"
         self.config = base / "updates.json"
-        self.message, self.ready, self.new = "", threading.Event(), None
+        self.message, self.ready = "", threading.Event()
         self._one = threading.Lock()
 
     # ---- settings
     def available(self) -> bool:
-        return secrets_store.available() and bool(os.getenv("MIA_NATIVE"))
-
-    def token(self) -> str | None:
-        return (secrets_store.read(KEY) or {}).get("token")
+        return bool(os.getenv("MIA_NATIVE"))
 
     def auto(self) -> bool:
         try:
@@ -98,18 +87,9 @@ class Updater:
     def set_auto(self, on: bool) -> None:
         self.config.write_text(json.dumps({"auto": on}))
 
-    def save_token(self, token: str) -> None:
-        fetch("update.json", token)
-        secrets_store.write(KEY, {"token": token})
-
-    def forget(self) -> None:
-        KEY.unlink(missing_ok=True)
-        self.message = ""
-
     def state(self) -> dict:
         return {
             "available": self.available(),
-            "key": KEY.exists(),
             "auto": self.auto(),
             "message": self.message,
             "installing": self.ready.is_set(),
@@ -130,10 +110,7 @@ class Updater:
             return self.message
 
     def _check(self) -> str:
-        token = self.token()
-        if not token:
-            return "Save an update key first."
-        m = json.loads(fetch("update.json", token))
+        m = json.loads(fetch("update.json"))
         new = number(m.get("version"))
         if not new or not re.fullmatch(r"[0-9a-f]{64}", m.get("sha256") or ""):
             raise UpdateError("The update list is damaged.")
@@ -143,11 +120,10 @@ class Updater:
             return f"Version {m['version']} needs the new installer. Ask Claude for MIA-Setup."
         if self.failed(m["version"]):
             return f"Version {m['version']} did not start on this computer, so MIA went back to {self.current}."
-        data = fetch("mia-app.zip", token)
+        data = fetch(f"mia-app.zip?{m['sha256'][:12]}")
         if hashlib.sha256(data).hexdigest() != m["sha256"]:
             raise UpdateError("The download is not complete yet. MIA tries again later.")
         unpack(data, m["version"], self.folder)
-        self.new = m["version"]
         self.ready.set()
         return f"Installing version {m['version']}"
 
@@ -156,15 +132,6 @@ class Updater:
             return json.loads((self.folder / "tries.json").read_text()).get(version, 0) >= 3
         except (OSError, ValueError):
             return False
-
-    def give_up(self) -> None:
-        """The new version did not come up: never start it again."""
-        file = self.folder / "tries.json"
-        try:
-            tries = json.loads(file.read_text())
-        except (OSError, ValueError):
-            tries = {}
-        file.write_text(json.dumps({**tries, self.new: 3}))
 
     def started_well(self) -> None:
         """This copy works: forget its start attempts and remove copies that are older."""
@@ -182,6 +149,6 @@ class Updater:
     def run(self) -> None:
         time.sleep(5)
         while not self.ready.is_set():
-            if self.available() and self.auto() and self.token():
+            if self.available() and self.auto():
                 self.check()
             time.sleep(EVERY)

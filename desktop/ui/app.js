@@ -208,8 +208,8 @@ function showSettings(s) {
   $("version").textContent = "Version " + s.version;
   const u = s.update; $("updatebox").hidden = !u?.available;
   if (u) {
-    $("updatestate").textContent = !u.key ? "MIA's code is private, so it needs its own key to fetch updates. On github.com open Settings, Developer settings, Fine-grained tokens. Allow only the repository ML.Mia and only Contents: Read-only." : u.message || (u.auto ? "MIA looks for updates every 15 minutes." : "Automatic updates are off.");
-    $("updateform").hidden = u.key; $("updateauto").checked = u.auto; $("updateon").hidden = $("updatenow").hidden = $("updateforget").hidden = !u.key;
+    $("updatestate").textContent = u.message || (u.auto ? "MIA looks for updates every 15 minutes." : "Automatic updates are off.");
+    $("updateauto").checked = u.auto;
   }
 }
 
@@ -301,7 +301,7 @@ function paint() {
 }
 
 // ---- news from the engine: pushed the moment it saves something
-function busy() { return !!document.querySelector("dialog[open]") || ["lk", "ls", "k1", "k2", "uk"].some(id => $(id).value); }
+function busy() { return !!document.querySelector("dialog[open]") || ["lk", "ls", "k1", "k2"].some(id => $(id).value); }
 function take(s) {
   lost = 0;
   if (state && s.version !== state.version && !busy()) return location.reload();  // an update brought new screens
@@ -373,10 +373,8 @@ $("keyform").onsubmit = act(async () => { await api("keys", "POST", {key: $("k1"
 $("forget").onclick = act(async () => { if (await ask("Remove the price keys? Stocks, gold and silver will no longer be watched, including any MIA holds.", "Remove keys")) await api("keys", "DELETE"); });
 $("resetform").onsubmit = act(async () => { const v = +$("amount").value; if (await ask(`Start over with ${usd(v, 0)}? All paper trades and history will be deleted.`, "Start over")) await api("reset", "POST", {balance: v}); });
 $("boot").onchange = act(e => api("settings", "POST", {start_with_windows: e.target.checked}));
-$("updateform").onsubmit = act(async () => { const r = await api("update", "POST", {key: $("uk").value.trim()}); $("updateform").reset(); notice(r.message); });
 $("updateauto").onchange = act(e => api("update", "POST", {auto: e.target.checked}));
 $("updatenow").onclick = act(async () => { $("updatestate").textContent = "Looking for a new version"; await api("update", "POST"); });
-$("updateforget").onclick = act(async () => { if (await ask("Remove the update key? MIA stays on this version until you add a key again.", "Remove key")) await api("update", "DELETE"); });
 $("quit").onclick = act(async () => { if (await ask("Quit MIA? It stops trading until you open it again.", "Quit MIA")) { await api("quit", "POST"); window.close(); } });
 addEventListener("resize", () => state && showCurve(state));
 follow();

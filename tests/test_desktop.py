@@ -121,7 +121,7 @@ def test_two_quick_clicks_start_one_engine(tmp_path):
     from pathlib import Path
 
     app = Path(__file__).resolve().parents[1] / "desktop" / "app.py"
-    cmd = [sys.executable, str(app), "--no-window"]
+    cmd = [sys.executable, str(app)]
     env = {**os.environ, "MIA_DATA": str(tmp_path)}
     both = [subprocess.Popen(cmd, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) for _ in range(2)]
     try:
@@ -210,13 +210,10 @@ def test_updates(folder, monkeypatch, case):
     meta["native"] = 99 if case == "native" else 1
     if case == "damaged":
         data += b"x"
-    monkeypatch.setattr(updater, "fetch", lambda name, token: json.dumps(meta).encode() if name == "update.json" else data)
+    monkeypatch.setattr(updater, "fetch", lambda name: json.dumps(meta).encode() if name == "update.json" else data)
     u = updater.Updater("1.0.0", folder)
-    assert u.check() == "Save an update key first."
-    u.save_token("github_pat_x")
     u.check()
     assert u.ready.is_set() == (case == "good")
-    assert "github_pat_x" not in json.dumps(u.state())
     assert not (folder / "evil.py").exists()
     here = folder / "installed"
     here.mkdir()

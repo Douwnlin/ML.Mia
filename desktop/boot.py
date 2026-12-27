@@ -1,7 +1,7 @@
 """Installed as mia_start.py. Runs the newest copy of MIA: the installed one or one from an update.
 
 A copy that failed to start three times in a row is skipped, so a bad update cannot lock the user out.
-Only this file and the bundled Python need the installer; everything else can come as an update.
+Only this file, Electron and the bundled Python need the installer; everything else can come as an update.
 """
 
 import json
@@ -10,7 +10,7 @@ import re
 import sys
 from pathlib import Path
 
-NATIVE = 1  # what the installed Python and libraries can run; an update may ask for more
+NATIVE = 2  # what the installed Python and libraries can run; an update may ask for more
 
 
 def number(text):

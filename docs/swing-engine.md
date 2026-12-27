@@ -109,8 +109,12 @@ python scripts/backtest_swing.py --end 2026-12-19        # walk-forward backtest
 
 ## Windows app
 
-`desktop/` holds the window, its local server and the installer build. `python3 desktop/windows/build.py <work folder>`
-on Linux makes `MIA-Setup.exe` (needs nsis, mingw-w64, zstd, librsvg2-bin). Data lives in `%LOCALAPPDATA%\MIA`.
+`desktop/shell/` is the window (Electron), `desktop/app.py` the engine and local server it starts, `desktop/windows/` the
+installer build. `python3 desktop/windows/build.py <work folder>` on Linux makes `MIA-Setup.exe` (needs nsis, mingw-w64,
+zstd, librsvg2-bin, Node.js). Data lives in `%LOCALAPPDATA%\MIA`.
+
+The window restarts the engine after a crash or an update. The engine ends when the window's pipe closes, so it never
+stays behind on its own. Window, shortcuts and taskbar pin share the ID `app.mia.desktop` and `mia.ico`.
 
 The switch in the header chooses the account. The two run as separate processes with separate databases:
 
@@ -135,6 +139,5 @@ Tested with a simulated Coinbase (`tests/test_live.py`). It has not yet placed a
   settings) is pushed over `/api/stream` as soon as it is saved. Buttons wake the trading loop (`core/wake.py`).
 - The screen is live; decisions still follow daily closes and the engine's regular checks.
 - Releasing an update: raise `VERSION` in `desktop/server.py`, run the tests, run `python3 desktop/windows/release.py`,
-  commit and push `desktop/release` to `paper-trading-hardening`. Installed copies look there every 15 minutes with the
-  user's read-only GitHub key, check the checksum, and restart into the new version in the same window.
+  commit and push `desktop/release` to `paper-trading-hardening`. Installed copies look there every 15 minutes, check the checksum, and restart into the new version in the same window.
 - A version that does not start is dropped and the previous one comes back.

@@ -51,30 +51,32 @@ Section
   Call CheckClosed
   RMDir /r "$INSTDIR\app"
   RMDir /r "$INSTDIR\python"
+  RMDir /r "$INSTDIR\resources"
+  RMDir /r "$INSTDIR\locales"
   SetOutPath "$INSTDIR"
   File /r "${SRC}\*"
-  CreateShortcut "$SMPROGRAMS\MIA.lnk" "$INSTDIR\MIA.exe"
-  CreateShortcut "$DESKTOP\MIA.lnk" "$INSTDIR\MIA.exe"
+  CreateShortcut "$SMPROGRAMS\MIA.lnk" "$INSTDIR\MIA.exe" "" "$INSTDIR\mia.ico" 0
+  CreateShortcut "$DESKTOP\MIA.lnk" "$INSTDIR\MIA.exe" "" "$INSTDIR\mia.ico" 0
+  WriteRegStr HKCU "Software\Classes\AppUserModelId\app.mia.desktop" "DisplayName" "MIA"
+  WriteRegStr HKCU "Software\Classes\AppUserModelId\app.mia.desktop" "IconUri" "$INSTDIR\mia.ico"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   WriteRegStr HKCU "${KEY}" "DisplayName" "MIA"
-  WriteRegStr HKCU "${KEY}" "DisplayIcon" "$INSTDIR\MIA.exe"
+  WriteRegStr HKCU "${KEY}" "DisplayIcon" "$INSTDIR\mia.ico"
   WriteRegStr HKCU "${KEY}" "DisplayVersion" "${VER}"
   WriteRegStr HKCU "${KEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegDWORD HKCU "${KEY}" "NoModify" 1
   WriteRegDWORD HKCU "${KEY}" "NoRepair" 1
+  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)' ; Windows reloads its icons
 SectionEnd
 
 Section "Uninstall"
   Call un.CheckClosed
-  RMDir /r "$INSTDIR\app"
-  RMDir /r "$INSTDIR\python"
-  RMDir /r "$INSTDIR\licenses"
-  Delete "$INSTDIR\MIA.exe"
-  Delete "$INSTDIR\Uninstall.exe"
-  RMDir "$INSTDIR"
+  IfFileExists "$INSTDIR\app\mia_start.py" 0 +2
+  RMDir /r "$INSTDIR"
   Delete "$SMPROGRAMS\MIA.lnk"
   Delete "$DESKTOP\MIA.lnk"
   DeleteRegKey HKCU "${KEY}"
+  DeleteRegKey HKCU "Software\Classes\AppUserModelId\app.mia.desktop"
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "MIA"
   MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "Also delete MIA's records, settings and saved keys? Coins that MIA bought in LIVE stay in your Coinbase account, and without the records MIA cannot sell them later." /SD IDNO IDNO keep
   RMDir /r "$LOCALAPPDATA\MIA"

@@ -2,7 +2,7 @@
 Build the Windows installer on Linux.
 
     apt install nsis gcc-mingw-w64-x86-64 zstd librsvg2-bin
-    pip install packaging pillow
+    pip install packaging pillow          # and Node.js, for writing name and icon into the program file
     python desktop/windows/build.py work-folder     # writes work-folder/MIA-Setup.exe
 
 Python itself comes from conda-forge, libraries from PyPI. Versions follow the machine that runs this,
@@ -28,6 +28,7 @@ from packaging.requirements import Requirement
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 CHANNEL = "https://conda.anaconda.org/conda-forge/win-64/"
+ELECTRON = "45.8.2"
 CONDA = {
     "python": "3.13",
     "openssl": "3.",
@@ -158,6 +159,31 @@ def libraries(work: Path, site: Path) -> None:
         f.unlink()
 
 
+def electron(work: Path, out: Path, version: str) -> None:
+    """Electron's official Windows build as MIA.exe, with MIA's name and icon inside the program file."""
+    source = f"https://github.com/electron/electron/releases/download/v{ELECTRON}/"
+    name = f"electron-v{ELECTRON}-win32-x64.zip"
+    sums = fetch(source + "SHASUMS256.txt", work / f"electron-{ELECTRON}.txt").read_text()
+    sha = re.search(rf"([0-9a-f]{{64}}) \*?{re.escape(name)}", sums).group(1)
+    with zipfile.ZipFile(fetch(source + name, work / name, sha)) as z:
+        z.extractall(out)
+    for f in (out / "locales").glob("*.pak"):
+        if f.stem not in ("en-US", "en-GB", "de"):
+            f.unlink()
+    (out / "resources" / "default_app.asar").unlink()
+    shutil.move(out / "LICENSE", out / "licenses" / "electron.txt")
+    shutil.move(out / "LICENSES.chromium.html", out / "licenses" / "chromium.html")
+    shutil.copy(work / "mia.ico", out / "mia.ico")
+    shell = out / "resources" / "app"
+    shell.mkdir()
+    for f in ("start.js", "package.json"):
+        shutil.copy(ROOT / "desktop/shell" / f, shell / f)
+    run("npm", "install", "--silent", "--no-save", "--prefix", work / "node", "resedit@3.1.1")
+    shutil.copy(HERE / "brand.mjs", work / "node" / "brand.mjs")
+    run("node", work / "node" / "brand.mjs", out / "electron.exe", out / "MIA.exe", work / "mia.ico", version)
+    (out / "electron.exe").unlink()
+
+
 def copy_app(app: Path, version: str) -> None:
     """MIA's own files: what the installer puts beside Python and what an update brings."""
     sys.path.insert(0, str(ROOT))
@@ -191,9 +217,7 @@ def main() -> int:
 
     run("rsvg-convert", "-w", 256, "-h", 256, ROOT / "desktop/ui/icon.svg", "-o", work / "icon.png")
     Image.open(work / "icon.png").save(work / "mia.ico", sizes=[(s, s) for s in (16, 24, 32, 48, 64, 128, 256)])
-    (work / "mia.rc").write_text('1 ICON "mia.ico"\n')
-    run("x86_64-w64-mingw32-windres", "mia.rc", "mia.res.o", cwd=work)
-    run("x86_64-w64-mingw32-gcc", "-O2", "-s", "-municode", "-mwindows", "-static", HERE / "launcher.c", "mia.res.o", "-o", out / "MIA.exe", cwd=work)
+    electron(work, out, version)
     run("x86_64-w64-mingw32-gcc", "-O2", "-s", "-municode", "-mwindows", "-static", HERE / "closer.c", "-o", work / "closer.exe", cwd=work)
     if "--no-installer" not in sys.argv:
         run("makensis", "-V2", f"-DSRC={out}", f"-DOUT={work / 'MIA-Setup.exe'}", f"-DICON={work / 'mia.ico'}", f"-DVER={version}", f"-DCLOSER={work / 'closer.exe'}", HERE / "installer.nsi")

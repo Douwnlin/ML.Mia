@@ -1,16 +1,14 @@
 """
-MIA desktop app: engine, local server and window in one program.
+MIA's engine: trading loop and local server. The window around it is desktop/shell (Electron).
 
 The main process runs the SIM account. The LIVE account runs in a child process with its own folder, so
 the two can never share a balance, a position or a setting.
 
-    python -m desktop.app              # opens its own window
-    python -m desktop.app --no-window  # server only; prints the address
+    python -m desktop.app   # without a window; prints the address
 """
 
 from __future__ import annotations
 
-import ctypes
 import json
 import os
 import secrets
@@ -21,7 +19,6 @@ import threading
 import time
 import traceback
 import urllib.request
-import webbrowser
 from pathlib import Path
 
 os.environ.setdefault("OMP_NUM_THREADS", "1")
@@ -50,96 +47,6 @@ def running_copy(base: Path) -> str | None:
         return None
 
 
-def _browser() -> str | None:
-    """Edge or Chrome, used as a plain window without address bar."""
-    places = [os.getenv(x) for x in ("ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA")]
-    for tail in (r"Microsoft\Edge\Application\msedge.exe", r"Google\Chrome\Application\chrome.exe"):
-        for p in places:
-            if p and (Path(p) / tail).exists():
-                return str(Path(p) / tail)
-    return None
-
-
-def open_window(url: str, base: Path) -> subprocess.Popen | None:
-    exe = _browser()
-    if not exe:
-        webbrowser.open(url)
-        return None
-    return subprocess.Popen(
-        [
-            exe,
-            f"--app={url}",
-            f"--user-data-dir={base / 'window'}",
-            "--window-size=1220,860",
-            "--no-first-run",
-            "--no-default-browser-check",
-            "--disable-background-mode",
-            "--disable-extensions",
-            "--disable-sync",
-        ]
-    )
-
-
-def window_in_use(base: Path) -> bool:
-    """Edge and Chrome hold this file for as long as any window of MIA's own browser profile is open."""
-    file = base / "window" / "lockfile"
-    try:
-        file.unlink()
-    except FileNotFoundError:
-        return False
-    except OSError:
-        return True
-    return False
-
-
-class PidProcess:
-    """A process this program did not start itself, for example the window after an update."""
-
-    def __init__(self, pid: int):
-        self.pid, self.handle = pid, None
-        if sys.platform == "win32":
-            self.k = ctypes.windll.kernel32
-            self.k.OpenProcess.restype = ctypes.c_void_p
-            self.handle = self.k.OpenProcess(0x100001, False, pid)  # SYNCHRONIZE | TERMINATE
-
-    def poll(self) -> int | None:
-        if sys.platform == "win32":
-            waiting = self.handle and self.k.WaitForSingleObject(ctypes.c_void_p(self.handle), 0) == 0x102
-            return None if waiting else 0
-        try:
-            os.kill(self.pid, 0)
-            return None
-        except OSError:
-            return 0
-
-    def terminate(self) -> None:
-        if self.handle:
-            self.k.TerminateProcess(ctypes.c_void_p(self.handle), 0)
-
-
-class Window:
-    """Knows when the user closed MIA's window. Closing it closes MIA."""
-
-    def __init__(self, process, base: Path, handed_over: bool = False):
-        self.process, self.base, self.handed_over, self.opened = process, base, handed_over, time.time()
-
-    def closed(self) -> bool:
-        if self.process is None or (not self.handed_over and self.process.poll() is None):
-            return False  # no process: shown in the normal browser, so only Quit ends MIA
-        if not self.handed_over:
-            if time.time() - self.opened > 5:
-                return True
-            # A window process that ends at once may have handed over to a browser process that was still
-            # open; then the profile stays in use until that one ends.
-            self.handed_over = True
-            time.sleep(2)
-        return not window_in_use(self.base)
-
-    def terminate(self) -> None:
-        if self.process is not None and self.process.poll() is None:
-            self.process.terminate()
-
-
 def listen(port: int = 0) -> socket.socket:
     """The same port again after an update, so the open window finds MIA where it was."""
     for _ in range(50 if port else 1):
@@ -155,6 +62,7 @@ def listen(port: int = 0) -> socket.socket:
     return listen()
 
 
+RESTART = 8  # exit code after unpacking an update: the window starts the newest copy
 QUIT_ALL = 7  # exit code of the LIVE process when the user chose Quit there
 
 
@@ -246,6 +154,28 @@ def only_one(base: Path, wait: float = 20) -> object | None:
     return None
 
 
+def when_input_closes(then) -> None:
+    """The program that started this one holds the other end of the pipe. It closes even after a crash."""
+
+    def wait() -> None:
+        try:
+            while os.read(0, 1024):
+                pass
+        except OSError:
+            pass
+        then()
+
+    threading.Thread(target=wait, daemon=True).start()
+
+
+def _resume(file: Path) -> dict:
+    """Left by the version that ran until a moment ago: same address and key, so the open page carries on."""
+    try:
+        return json.loads(file.read_text()) if time.time() - file.stat().st_mtime < 600 else {}
+    except (OSError, ValueError):
+        return {}
+
+
 def run_live_account(base: Path) -> int:
     """Child process: the LIVE account only."""
     from desktop import live_account, server
@@ -262,15 +192,7 @@ def run_live_account(base: Path) -> int:
         asked.append(1)
         done.set()
 
-    def parent_gone() -> None:
-        try:
-            while os.read(0, 1024):
-                pass
-        except OSError:
-            pass
-        done.set()
-
-    threading.Thread(target=parent_gone, daemon=True).start()
+    when_input_closes(done.set)
     engine = threading.Thread(
         target=server.keep_running, args=(lambda: run_live_loop(live_account.connect),), name="mia-live", daemon=True
     )
@@ -296,44 +218,34 @@ def _finish(engine: threading.Thread) -> None:
 
 
 def main() -> int:
-    show = "--no-window" not in sys.argv
+    hosted = bool(os.getenv("MIA_HOSTED"))
     base = data_dir()
     os.chdir(base)
     sys.path.insert(0, str(ROOT))
-    if sys.stdout is None or sys.stderr is None:  # started without a console
-        log = base / "mia.log"
-        if log.exists() and log.stat().st_size > 5_000_000:
-            log.replace(base / "mia.old.log")
-        sys.stdout = sys.stderr = open(log, "a", encoding="utf-8", buffering=1)
     if "--live-account" in sys.argv:
         return run_live_account(base)
 
-    # Two quick clicks start two programs. Only the one with the lock may trade; the other waits until
-    # the first is ready and shows its window.
+    # Only one program may trade an account. After a crash the old engine needs a moment to finish.
     lock = None
-    for _ in range(180):
+    for _ in range(90):
         lock = only_one(base, 0)
         if lock:
             break
-        other = running_copy(base)
-        if other:
-            from desktop.server import VERSION
-            from desktop.updater import Updater
-
-            Updater(VERSION, base).started_well()  # that copy answers, so its start did not fail
-            if show:
-                open_window(other, base)
+        if not hosted and running_copy(base):
+            print("MIA is already open", flush=True)
             return 0
         time.sleep(1)
     if lock is None:
-        raise RuntimeError("Another copy of MIA is running but does not answer. Restart the computer.")
+        raise RuntimeError("Another copy of MIA is running but does not end. Restart the computer.")
 
     (base / "close").unlink(missing_ok=True)
     from desktop import secrets_store, server
     from desktop.updater import Updater
 
-    # Set when an older version of MIA just restarted into this one: same window, same address, same key.
-    old = json.loads(os.environ.pop("MIA_RESUME", "null")) or {}
+    done = threading.Event()
+    if hosted:
+        when_input_closes(done.set)
+    old = _resume(base / "resume.json") if hosted else {}
     updater = Updater(server.VERSION, base)
     secrets_store.apply()
     server.prepare_account()
@@ -344,15 +256,14 @@ def main() -> int:
     live = LiveProcess(base, url)
     if old.get("live"):
         live.port, live.token = old["live"]
-    done, restart, window = threading.Event(), False, Window(None, base)
     web = _serve(server.create_app(token, engine=engine, on_quit=done.set, other=live.url, updater=updater), sock, base)
     updater.started_well()
+    (base / "resume.json").unlink(missing_ok=True)
     threading.Thread(target=updater.run, name="mia-updates", daemon=True).start()
+    if not hosted:
+        print(url, flush=True)
+    restart = False
     try:
-        if old and port == old["port"]:
-            window = Window(PidProcess(old["window"]) if old["window"] else None, base, old["handed_over"])
-        else:
-            window = Window(open_window(url, base) if show else print(url, flush=True), base)
         if live.ready() or old.get("live"):
             live.url()  # real positions need care from the first minute, whichever account is on screen
         while not done.wait(1.0):
@@ -367,18 +278,9 @@ def main() -> int:
                 time.sleep(5)
                 live.url()
             if (base / "close").exists():  # the installer asks MIA to close
-                window.terminate()
-                break
-            if window.closed():
                 break
     finally:
-        resume = {
-            "port": port,
-            "token": token,
-            "window": window.process.pid if window.process else None,
-            "handed_over": window.handed_over,
-            "live": [live.port, live.token] if live.running() else None,
-        }
+        resume = {"port": port, "token": token, "live": [live.port, live.token] if live.running() else None}
         live.close()
         _finish(engine)
         (base / "running.json").unlink(missing_ok=True)
@@ -388,32 +290,16 @@ def main() -> int:
         sock.close()
         lock.close()
     if restart:
-        env = {k: v for k, v in os.environ.items() if k != "MIA_APP"}
-        env["MIA_RESUME"] = json.dumps(resume)
-        env["MIA_UPDATING"] = "1"
-        for _ in range(2):  # the new version; if it does not come up, this one again
-            child = subprocess.Popen([sys.executable, "-s", "-E", str(PROGRAM), *sys.argv[1:]], env=env)
-            for _ in range(90):
-                if running_copy(base):
-                    return 0
-                if child.poll() is not None:
-                    break
-                time.sleep(1)
-            child.kill()
-            child.wait()
-            updater.give_up()
+        (base / "resume.json").write_text(json.dumps(resume))
+        return RESTART
     return 0
 
 
 def start() -> int:
-    """`main`, but a failed start tells the user instead of closing silently."""
     try:
         return main()
     except Exception:
-        traceback.print_exc()
-        if sys.platform == "win32" and not os.environ.get("MIA_UPDATING"):
-            text = f"MIA could not start.\n\nThe reason is at the end of this file:\n{Path('mia.log').resolve()}"
-            ctypes.windll.user32.MessageBoxW(None, text, "MIA", 0x10)
+        traceback.print_exc()  # the window shows where this log is
         return 1
 
 

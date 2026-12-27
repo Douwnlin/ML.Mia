@@ -30,11 +30,10 @@ from core.config_runtime import clamp_runtime_config
 from core.markets import CRYPTO_MIX, FIXED_MIX, FUNDS, in_trading_hours, is_fund
 from core.swing_engine import TREND_WINDOWS
 from desktop import live_account, secrets_store, startup
-from desktop.updater import UpdateError
 from pipeline import swing_runner
 
 UI = Path(__file__).with_name("ui")
-VERSION = "1.3.0"
+VERSION = "1.4.0"
 NAMES = {
     "BTC-USD": "Bitcoin",
     "ETH-USD": "Ethereum",
@@ -68,7 +67,6 @@ def _iso() -> str:
 
 
 class UpdateBody(BaseModel):
-    key: str | None = Field(default=None, min_length=20, max_length=300)
     auto: bool | None = None
 
 
@@ -281,18 +279,7 @@ def create_app(
         if body and body.auto is not None:
             updater.set_auto(body.auto)
             return {"ok": True}
-        if body and body.key:
-            try:
-                updater.save_token(body.key.strip())
-            except (OSError, UpdateError) as exc:
-                raise HTTPException(400, str(exc)) from exc
         return {"message": updater.check()}
-
-    @app.delete("/api/update")
-    def forget_update_key() -> dict:
-        if updater:
-            updater.forget()
-        return {"ok": True}
 
     @app.post("/api/switch")
     def switch() -> dict:
