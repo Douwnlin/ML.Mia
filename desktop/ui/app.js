@@ -66,6 +66,10 @@ function showMode(s) {
   currency = s.currency; document.body.dataset.mode = s.mode; document.title = live ? "MIA LIVE" : "MIA";
   document.querySelectorAll("#modes button").forEach(b => b.setAttribute("aria-pressed", b.dataset.mode === s.mode));
   document.querySelector("nav").hidden = !ready; $("setup").hidden = ready;
+  if (!ready) {
+    const saved = s.live.saved_key;
+    $("lsaved").hidden = !saved; $("lkeys").hidden = saved; $("lk").disabled = $("ls").disabled = saved;
+  }
   if (!ready) for (const v of ["today", "trades", "settings"]) $(v).hidden = true;
   else if (["today", "trades", "settings"].every(v => $(v).hidden)) $("today").hidden = false;
   const bar = $("realmoney"); bar.hidden = !live || !ready;
@@ -206,6 +210,15 @@ function showSettings(s) {
   $("keyform").hidden = f.keys; $("forget").hidden = !f.keys;
   $("bootline").hidden = !f.can_start_with_windows; $("boot").checked = f.start_with_windows;
   $("version").textContent = "Version " + s.version;
+  const b = s.background;
+  $("keepline").hidden = !b?.works; if (b) $("keep").checked = b.on;
+  $("keepnote").textContent = "MIA trades only while it is running and the computer is awake. Positions are saved. "
+    + (b?.reopen ? "To finish the update, quit MIA here and open it again. Then it can stay beside the clock." : b?.works && b.on ? "To end MIA, use Quit MIA here or the icon beside the clock." : b ? "Closing the window ends MIA." : "");
+  const c = s.coinbase; $("coinbox").hidden = !c;
+  if (c) {
+    $("coinstate").textContent = c.used ? "LIVE uses your saved key. You can remove it in the LIVE settings." : c.saved ? "Your key is saved. Nothing is traded with it until you set up and start LIVE." : "SIM needs no key: coin prices from Coinbase are free. Add your key here to get LIVE ready. Saving it does not start trading.";
+    $("coinform").hidden = $("coinsave").hidden = c.saved; $("cointest").hidden = !c.saved; $("coinforget").hidden = !c.saved || c.used;
+  }
   const u = s.update; $("updatebox").hidden = !u?.available;
   if (u) {
     $("updatestate").textContent = u.message || (u.auto ? "MIA looks for updates every 15 minutes." : "Automatic updates are off.");
@@ -301,7 +314,7 @@ function paint() {
 }
 
 // ---- news from the engine: pushed the moment it saves something
-function busy() { return !!document.querySelector("dialog[open]") || ["lk", "ls", "k1", "k2"].some(id => $(id).value); }
+function busy() { return !!document.querySelector("dialog[open]") || ["lk", "ls", "k1", "k2", "ck", "cs"].some(id => $(id).value); }
 function take(s) {
   lost = 0;
   if (state && s.version !== state.version && !busy()) return location.reload();  // an update brought new screens
@@ -354,7 +367,7 @@ document.querySelectorAll("#modes button").forEach(b => b.onclick = async () => 
   $("status").textContent = `Opening ${b.textContent}`;
   try { location.href = (await api("switch", "POST")).url; } catch (x) { notice(x.message); }
 });
-const liveKey = () => ({key: $("lk").value.trim(), secret: $("ls").value.trim(), quote: $("lq").value});
+const liveKey = () => ({quote: $("lq").value, ...(state.live.saved_key ? {} : {key: $("lk").value.trim(), secret: $("ls").value.trim()})});
 for (const id of ["lk", "ls", "lq"]) $(id).addEventListener("input", () => { $("lmoney").hidden = true; $("lresult").textContent = ""; });
 $("lcheck").onclick = async () => {
   $("lcheck").disabled = true; $("lresult").textContent = "Asking Coinbase";
@@ -369,6 +382,21 @@ $("liveform").onsubmit = act(async () => { await api("live/setup", "POST", {...l
 $("limitform").onsubmit = act(async () => { const v = +$("newlimit").value; if (await ask(`Let MIA use up to ${usd(v, 0)} of your real money?`, "Change limit")) { await api("live/limit", "POST", {budget: v}); $("newlimit").value = ""; } });
 $("sellall").onclick = act(async () => { if (await ask("Sell every coin MIA holds right now, at up to 1% below the current price, and stop? Your other coins are not touched.", "Sell everything")) await api("live/sell-all", "POST"); });
 $("forgetlive").onclick = act(async () => { if (await ask("Remove the Coinbase key from this computer? You should also delete it at Coinbase.", "Remove key")) await api("live/forget", "POST"); });
+$("keep").onchange = act(e => api("settings", "POST", {background: e.target.checked}));
+const coinKey = () => api("coinbase", "POST", {quote: $("cq").value, ...($("coinform").hidden ? {} : {key: $("ck").value.trim(), secret: $("cs").value.trim()})});
+async function askCoinbase() {
+  const cur = $("cq").value, buttons = [$("coinsave"), $("cointest")];
+  buttons.forEach(b => b.disabled = true); $("coinresult").textContent = "Asking Coinbase";
+  try {
+    const r = await coinKey();
+    $("coinform").reset(); $("coinresult").textContent = `Connected. ${usd(r.cash, 2, cur)} available. Coins: ${r.coins.join(", ")}.` + (r.warning ? " " + r.warning : "");
+    await refresh();
+  } catch (x) { $("coinresult").textContent = x.message; }
+  buttons.forEach(b => b.disabled = false);
+}
+$("coinform").onsubmit = e => { e.preventDefault(); askCoinbase(); };
+$("cointest").onclick = askCoinbase;
+$("coinforget").onclick = act(async () => { if (await ask("Remove the Coinbase key from this computer? You should also delete it at Coinbase.", "Remove key")) { await api("coinbase", "DELETE"); $("coinresult").textContent = ""; } });
 $("keyform").onsubmit = act(async () => { await api("keys", "POST", {key: $("k1").value, secret: $("k2").value}); $("keyform").reset(); notice("Keys saved. Stocks, gold and silver join at the next check."); });
 $("forget").onclick = act(async () => { if (await ask("Remove the price keys? Stocks, gold and silver will no longer be watched, including any MIA holds.", "Remove keys")) await api("keys", "DELETE"); });
 $("resetform").onsubmit = act(async () => { const v = +$("amount").value; if (await ask(`Start over with ${usd(v, 0)}? All paper trades and history will be deleted.`, "Start over")) await api("reset", "POST", {balance: v}); });

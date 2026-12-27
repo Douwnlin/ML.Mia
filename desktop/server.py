@@ -33,7 +33,7 @@ from desktop import live_account, secrets_store, startup
 from pipeline import swing_runner
 
 UI = Path(__file__).with_name("ui")
-VERSION = "1.4.0"
+VERSION = "1.5.0"
 NAMES = {
     "BTC-USD": "Bitcoin",
     "ETH-USD": "Ethereum",
@@ -42,9 +42,10 @@ NAMES = {
     "XRP-USD": "XRP",
     **FUNDS,
 }
+APP_FILE = Path("app.json")
 EVENTS = ("BUY", "EXIT", "BLOCK")
 PRICE_FEED = "wss://advanced-trade-ws.coinbase.com"  # Coinbase's public feed; the window listens to it directly
-QUIET = ("/api/quit", "/api/switch", "/api/live/check", "/api/update")  # nothing for the trading loop to do
+QUIET = ("/api/quit", "/api/switch", "/api/live/check", "/api/update", "/api/coinbase")  # nothing for the trading loop to do
 
 
 class ResetBody(BaseModel):
@@ -55,6 +56,7 @@ class SettingsBody(BaseModel):
     markets: list[str] | None = Field(default=None, min_length=1)
     profile: str | None = Field(default=None, pattern="^(steady|trend)$")
     start_with_windows: bool | None = None
+    background: bool | None = None
 
 
 class KeysBody(BaseModel):
@@ -105,6 +107,16 @@ def start_engine() -> threading.Thread:
     thread = threading.Thread(target=keep_running, args=(run_sim_loop,), name="mia-engine", daemon=True)
     thread.start()
     return thread
+
+
+def _background() -> dict:
+    """`works`: this window can stay beside the clock. `reopen`: an update brought that, but an older window still runs."""
+    try:
+        on = json.loads(APP_FILE.read_text()).get("background", True)
+    except (OSError, ValueError):
+        on = True
+    works = bool(os.getenv("MIA_TRAY"))
+    return {"on": bool(on), "works": works, "reopen": bool(os.getenv("MIA_HOSTED")) and "MIA_TRAY" not in os.environ}
 
 
 def _events(limit: int = 40) -> list[dict]:
@@ -175,6 +187,8 @@ def _overview(engine: threading.Thread | None, live: bool, updater=None) -> dict
         "positions": rc.get("sim_open_positions_snapshot") or [] if held else [],
         "events": _events(),
         "update": updater.state() if updater else None,
+        "background": None if live else _background(),
+        "coinbase": None if live else live_account.key_state(),
         "stats": rc.get("swing_stats"),
         "confidence_check": rc.get("swing_confidence_check"),
         "warning": s.get("risk_warning") or "",
@@ -378,6 +392,8 @@ def create_app(
             db.update_runtime_config(lambda rc: clamp_runtime_config({**rc, "swing_profile": body.profile}))
         if body.start_with_windows is not None:
             startup.set_enabled(body.start_with_windows)
+        if body.background is not None:
+            APP_FILE.write_text(json.dumps({"background": body.background}))  # the window reads it when it is closed
         return {"ok": True}
 
     @app.post("/api/keys")
@@ -417,5 +433,7 @@ def create_app(
 
     if live:
         live_account.add_routes(app)
+    else:
+        live_account.add_key_routes(app)
     app.mount("/ui", StaticFiles(directory=UI), name="ui")
     return app

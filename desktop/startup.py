@@ -32,7 +32,7 @@ def set_enabled(on: bool) -> None:
 
     with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN, 0, winreg.KEY_SET_VALUE) as k:
         if on:
-            winreg.SetValueEx(k, "MIA", 0, winreg.REG_SZ, f'"{os.environ["MIA_EXE"]}"')
+            winreg.SetValueEx(k, "MIA", 0, winreg.REG_SZ, f'"{os.environ["MIA_EXE"]}" --hidden')
         else:
             try:
                 winreg.DeleteValue(k, "MIA")

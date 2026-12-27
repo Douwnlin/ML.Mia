@@ -10,7 +10,7 @@ from pathlib import Path
 
 NAMES = ("ALPACA_API_KEY", "ALPACA_API_SECRET")
 FILE = Path("keys.dat")
-COINBASE = Path("coinbase.dat")
+COINBASE = Path("coinbase.dat")  # in the LIVE account's folder
 
 
 class _Blob(ctypes.Structure):

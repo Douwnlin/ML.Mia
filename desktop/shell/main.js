@@ -1,6 +1,6 @@
 // MIA's window. It starts the trading engine (Python), shows its pages and keeps it running.
 // The engine ends when its input pipe closes, so it can never stay behind without a window.
-const {app, BrowserWindow, Menu, screen, shell, nativeTheme} = require('electron');
+const {app, BrowserWindow, Menu, Tray, screen, shell, nativeTheme} = require('electron');
 const path = require('path'), fs = require('fs'), http = require('http'), {spawn} = require('child_process');
 
 const APP_ID = 'app.mia.desktop';
@@ -8,21 +8,22 @@ const RESTART = 8;  // the engine's exit code after it unpacked an update
 
 module.exports = ({home, base}) => {
   const windows = process.platform === 'win32', exe = process.execPath, icon = path.join(home, 'mia.ico');
-  let win = null, engine = null, origin = '', closing = false, reopen = false, failures = 0;
+  let win = null, tray = null, engine = null, origin = '', closing = false, reopen = false, failures = 0;
 
   fs.mkdirSync(base, {recursive: true});
   app.setName('MIA');
   app.setPath('userData', path.join(base, 'shell'));
   if (windows) app.setAppUserModelId(APP_ID);
   if (!app.requestSingleInstanceLock()) return app.quit();
-  app.on('second-instance', () => {
+  app.on('second-instance', (_, args) => {
+    if (args.includes('--hidden')) return;
     if (closing) {
       reopen = true;
       if (win.isDestroyed()) return open();
       splash('MIA is starting');
       return win.show();
     }
-    if (win && !win.isDestroyed()) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); }
+    showWindow();
   });
 
   // ---- taskbar: the window and every shortcut carry MIA's own identity, name and icon, so a pin stays MIA
@@ -38,6 +39,31 @@ module.exports = ({home, base}) => {
       if (now.appUserModelId !== APP_ID || now.icon.toLowerCase() !== icon.toLowerCase())
         shell.writeShortcutLink(f, 'update', {target: exe, icon, iconIndex: 0, appUserModelId: APP_ID});
     } catch { /* no such shortcut */ }
+  }
+
+  // ---- background: closing the window hides it, MIA goes on trading and stays reachable beside the clock
+  const settings = () => { try { return JSON.parse(fs.readFileSync(path.join(base, 'app.json'), 'utf8')); } catch { return {}; } };
+  const background = () => !!tray && settings().background !== false;
+  function showWindow() {
+    if (!win || win.isDestroyed()) return;
+    if (win.isMinimized()) win.restore();
+    win.show(); win.focus();
+  }
+  const quit = () => { if (engine) { if (!win.isDestroyed()) win.hide(); stopEngine(); } else app.exit(0); };
+  function makeTray() {
+    try {
+      tray = new Tray(icon);
+      tray.setToolTip('MIA is running');
+      tray.setContextMenu(Menu.buildFromTemplate([{label: 'Open MIA', click: showWindow}, {type: 'separator'}, {label: 'Quit MIA', click: quit}]));
+      tray.on('click', showWindow);
+    } catch (e) { tray = null; console.error(e); }  // without the icon, closing the window ends MIA as before
+  }
+  function tellOnce() {
+    const told = path.join(base, 'background-told');
+    if (fs.existsSync(told)) return;
+    try { fs.writeFileSync(told, '1'); } catch {}
+    if (!windows) return;
+    try { tray.displayBalloon({title: 'MIA keeps running', content: 'Open or quit it with the icon beside the clock.', iconType: 'custom', icon, respectQuietTime: true}); } catch {}
   }
 
   // ---- window
@@ -64,7 +90,7 @@ module.exports = ({home, base}) => {
     });
     if (windows) win.setAppDetails({appId: APP_ID, appIconPath: icon, appIconIndex: 0, relaunchCommand: `"${exe}"`, relaunchDisplayName: 'MIA'});
     if (p.max) win.maximize();
-    win.once('ready-to-show', () => win.show());
+    win.once('ready-to-show', () => { if (!(process.argv.includes('--hidden') && background())) win.show(); });
     const page = win.webContents;
     page.setWindowOpenHandler(() => ({action: 'deny'}));
     page.on('will-navigate', (e, to) => { if (!/^http:\/\/127\.0\.0\.1:\d+\//.test(to)) e.preventDefault(); });
@@ -76,8 +102,12 @@ module.exports = ({home, base}) => {
     page.on('render-process-gone', () => { if (!closing) setTimeout(() => win && !win.isDestroyed() && win.reload(), 500); });
     win.on('close', e => {
       try { fs.writeFileSync(placeFile, JSON.stringify({...win.getNormalBounds(), max: win.isMaximized()})); } catch {}
-      if (engine) { e.preventDefault(); win.hide(); stopEngine(); }
+      if (!engine) return;
+      e.preventDefault();
+      win.hide();
+      if (background()) tellOnce(); else stopEngine();
     });
+    win.on('session-end', () => { if (engine) stopEngine(); });  // Windows is shutting down
     splash('MIA is starting');
   }
 
@@ -89,12 +119,22 @@ module.exports = ({home, base}) => {
   });
   const pause = ms => new Promise(r => setTimeout(r, ms));
 
+  // Does the update that was just unpacked also bring a different window? Then the whole program restarts.
+  function newWindowCode() {
+    const number = v => /^\d+\.\d+\.\d+$/.test(v) ? v.split('.').reduce((n, x) => n * 1e4 + +x, 0) : 0;
+    try {
+      const top = fs.readdirSync(path.join(base, 'updates')).filter(number).sort((a, b) => number(b) - number(a))[0];
+      const dir = path.join(base, 'updates', top, 'desktop', 'shell');
+      return fs.readdirSync(dir).some(f => { try { return !fs.readFileSync(path.join(dir, f)).equals(fs.readFileSync(path.join(__dirname, f))); } catch { return true; } });
+    } catch { return false; }
+  }
+
   function startEngine() {
     const log = path.join(base, 'mia.log');
     try { if (fs.statSync(log).size > 5e6) fs.renameSync(log, path.join(base, 'mia.old.log')); } catch {}
     const out = fs.openSync(log, 'a');
     const python = process.env.MIA_PYTHON || path.join(home, 'python', 'pythonw.exe');
-    const env = {...process.env, MIA_HOSTED: '1', MIA_EXE: exe, MIA_DATA: base};
+    const env = {...process.env, MIA_HOSTED: '1', MIA_TRAY: tray ? '1' : '', MIA_EXE: exe, MIA_DATA: base};
     const me = engine = spawn(python, ['-u', '-s', '-E', path.join(home, 'app', 'mia_start.py')], {cwd: base, env, stdio: ['pipe', out, out], windowsHide: true});
     fs.closeSync(out);
     me.stdin.on('error', () => {});
@@ -129,6 +169,10 @@ module.exports = ({home, base}) => {
       win.show();
       return splash('MIA could not start', `The reason is at the end of ${path.join(base, 'mia.log')}. Close this window and open MIA again to retry.`);
     }
+    if (code === RESTART && newWindowCode()) {
+      app.relaunch({args: [...process.argv.slice(1).filter(a => a !== '--hidden'), ...(win.isVisible() || win.isMinimized() ? [] : ['--hidden'])]});
+      return app.exit(0);
+    }
     if (code !== RESTART) await pause(2000);
     if (!closing) startEngine(); else app.exit(0);
   }
@@ -145,6 +189,7 @@ module.exports = ({home, base}) => {
   app.on('before-quit', e => { if (engine) { e.preventDefault(); if (win && !win.isDestroyed()) win.hide(); stopEngine(); } });
   app.whenReady().then(() => {
     if (windows) markShortcuts();
+    makeTray();
     open();
     startEngine();
     fs.rm(path.join(base, 'window'), {recursive: true, force: true}, () => {});  // the Edge profile of versions before 1.4

@@ -25,7 +25,15 @@ class KeyBody(BaseModel):
     quote: str = Field(pattern="^(EUR|USDC|USD|GBP)$")
 
 
-class SetupBody(KeyBody):
+class CheckBody(BaseModel):
+    """Without a key, the one saved in Settings is used."""
+
+    key: str | None = Field(default=None, min_length=8, max_length=400)
+    secret: str | None = Field(default=None, min_length=20, max_length=4000)
+    quote: str = Field(pattern="^(EUR|USDC|USD|GBP)$")
+
+
+class SetupBody(CheckBody):
     budget: float = Field(ge=20, le=100_000)
     max_loss: float = Field(ge=0.02, le=0.9)
 
@@ -67,6 +75,7 @@ def tradable(rc: dict) -> tuple[str, ...]:
 def overview(state: dict, rc: dict, book: dict) -> dict[str, Any]:
     return {
         "ready": READY.exists(),
+        "saved_key": secrets_store.COINBASE.exists(),
         "quote": rc.get("live_quote", "EUR"),
         "limit": state.get("starting_capital") or 0.0,
         "max_loss": rc.get("live_max_loss", 0.2),
@@ -112,10 +121,57 @@ def _check(body: KeyBody, client: Any = None) -> tuple[CoinbaseLive, dict]:
     return broker, {"cash": round(cash, 2), "coins": [x.split("-")[0] for x in products], "warning": warning}
 
 
+def _with_key(body: CheckBody, file: Path = secrets_store.COINBASE) -> KeyBody:
+    if body.key and body.secret:
+        return KeyBody(key=body.key, secret=body.secret, quote=body.quote)
+    saved = secrets_store.read(file)
+    if not saved:
+        raise HTTPException(400, "Enter your Coinbase key first.")
+    return KeyBody(key=saved["key"], secret=saved["secret"], quote=body.quote)
+
+
+def _save_key(body: KeyBody, file: Path = secrets_store.COINBASE) -> None:
+    try:
+        file.parent.mkdir(exist_ok=True)
+        secrets_store.write(file, {"key": body.key.strip(), "secret": clean_secret(body.secret), "quote": body.quote})
+    except OSError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+# ---- the Coinbase box in the SIM account's settings. It only keeps the key ready for LIVE.
+LIVE = Path("live")
+
+
+def key_state() -> dict[str, Any]:
+    return {"saved": (LIVE / secrets_store.COINBASE).exists(), "used": (LIVE / READY).exists()}
+
+
+def add_key_routes(app: FastAPI) -> None:
+    file = LIVE / secrets_store.COINBASE
+
+    @app.post("/api/coinbase")
+    def save_key(body: CheckBody) -> dict:
+        """Checks a new key and saves it, or checks the saved one again. Buys and sells nothing."""
+        if body.key and (LIVE / READY).exists():
+            raise HTTPException(400, "LIVE is using a key. Remove it in the LIVE settings before you change it.")
+        full = _with_key(body, file)
+        found = _check(full)[1]
+        if body.key:
+            _save_key(full, file)
+        return found
+
+    @app.delete("/api/coinbase")
+    def forget_key() -> dict:
+        if (LIVE / READY).exists():
+            raise HTTPException(400, "LIVE is using this key. Remove it in the LIVE settings.")
+        file.unlink(missing_ok=True)
+        return {"ok": True}
+
+
 def add_routes(app: FastAPI) -> None:
     @app.post("/api/live/check")
-    def check(body: KeyBody) -> dict:
-        return _check(body)[1]
+    def check(body: CheckBody) -> dict:
+        return _check(_with_key(body))[1]
 
     @app.post("/api/live/setup")
     def setup(body: SetupBody) -> dict:
@@ -123,15 +179,11 @@ def add_routes(app: FastAPI) -> None:
         book = db.load_swing_book()
         if READY.exists() or book["positions"] or book["orders"]:
             raise HTTPException(400, "The LIVE account is already set up.")
-        broker, found = _check(body)
+        full = _with_key(body)
+        broker, found = _check(full)
         if body.budget > found["cash"]:
             raise HTTPException(400, f"Only {found['cash']:.2f} {body.quote} is available on Coinbase. Choose a lower limit.")
-        try:
-            secrets_store.write(
-                secrets_store.COINBASE, {"key": body.key.strip(), "secret": clean_secret(body.secret), "quote": body.quote}
-            )
-        except OSError as exc:
-            raise HTTPException(400, str(exc)) from exc
+        _save_key(full)
         coins = list(broker.products)
         db.reset_sim(round(body.budget, 2), coins[0], coins)
         db.update_runtime_config(

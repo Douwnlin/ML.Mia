@@ -32,9 +32,10 @@
     </div>
     <form id="liveform" autocomplete="off">
       <fieldset><legend>Your Coinbase key</legend>
-        <p class="quiet">At Coinbase, create an API key (type ECDSA) with View and Trade permission. Leave Transfer off: MIA refuses keys that can move money out. The key is encrypted on this computer.</p>
+        <p class="quiet" id="lsaved" hidden>MIA uses the Coinbase key you saved in Settings.</p>
+        <div id="lkeys"><p class="quiet">At Coinbase, create an API key (type ECDSA) with View and Trade permission. Leave Transfer off: MIA refuses keys that can move money out. The key is encrypted on this computer.</p>
         <label>Key name<input id="lk" placeholder="organizations/…/apiKeys/…" autocomplete="off" spellcheck="false" required></label>
-        <label>Private key<textarea id="ls" rows="4" placeholder="-----BEGIN EC PRIVATE KEY-----" autocomplete="off" spellcheck="false" required></textarea></label>
+        <label>Private key<textarea id="ls" rows="4" placeholder="-----BEGIN EC PRIVATE KEY-----" autocomplete="off" spellcheck="false" required></textarea></label></div>
         <label>Currency<select id="lq"><option>EUR</option><option>USDC</option><option>USD</option><option>GBP</option></select></label>
         <div class="row"><button type="button" id="lcheck">Check key</button><span id="lresult" role="status"></span></div>
       </fieldset>
@@ -101,6 +102,16 @@
       </form>
       <button id="forget" class="plain" hidden>Remove keys</button>
     </fieldset>
+    <fieldset id="coinbox"><legend>Coinbase</legend>
+      <p id="coinstate"></p>
+      <form id="coinform" autocomplete="off">
+        <p class="quiet">At Coinbase, create an API key (type ECDSA) with View and Trade permission. Leave Transfer off: MIA refuses keys that can move money out. The key is encrypted on this computer.</p>
+        <label>Key name<input id="ck" placeholder="organizations/…/apiKeys/…" autocomplete="off" spellcheck="false" required></label>
+        <label>Private key<textarea id="cs" rows="4" placeholder="-----BEGIN EC PRIVATE KEY-----" autocomplete="off" spellcheck="false" required></textarea></label>
+      </form>
+      <label class="stack">Currency<select id="cq"><option>EUR</option><option>USDC</option><option>USD</option><option>GBP</option></select></label>
+      <div class="row"><button id="coinsave" form="coinform">Check and save key</button><button id="cointest" type="button">Check connection</button><button id="coinforget" type="button" class="plain">Remove key</button><span id="coinresult" role="status"></span></div>
+    </fieldset>
     <fieldset id="paperbox"><legend>Paper account</legend>
       <form id="resetform"><label>Starting balance in US dollars<input id="amount" type="number" min="100" max="10000000" step="100" value="10000"></label><button>Start over</button></form>
       <p class="quiet">Starting over deletes all paper trades and history.</p>
@@ -112,7 +123,8 @@
     </fieldset>
     <fieldset><legend>This program</legend>
       <label class="line" id="bootline"><input type="checkbox" id="boot"><span>Open MIA when I sign in to Windows</span></label>
-      <p class="quiet">MIA trades only while it is open and the computer is awake. Closing the window closes MIA. Positions are saved.</p>
+      <label class="line" id="keepline"><input type="checkbox" id="keep"><span>Keep MIA running when I close the window. It stays beside the clock.</span></label>
+      <p class="quiet" id="keepnote"></p>
       <button id="quit" class="plain">Quit MIA</button> <span class="quiet" id="version"></span>
     </fieldset>
   </section>

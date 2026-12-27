@@ -114,7 +114,8 @@ installer build. `python3 desktop/windows/build.py <work folder>` on Linux makes
 zstd, librsvg2-bin, Node.js). Data lives in `%LOCALAPPDATA%\MIA`.
 
 The window restarts the engine after a crash or an update. The engine ends when the window's pipe closes, so it never
-stays behind on its own. Window, shortcuts and taskbar pin share the ID `app.mia.desktop` and `mia.ico`.
+stays behind on its own. Closing the window only hides it and MIA goes on trading
+(setting "Keep MIA running", stored in `app.json`); the icon beside the clock opens or quits it. Window, shortcuts and taskbar pin share the ID `app.mia.desktop` and `mia.ico`.
 
 The switch in the header chooses the account. The two run as separate processes with separate databases:
 
@@ -123,6 +124,7 @@ The switch in the header chooses the account. The two run as separate processes 
 
 ## LIVE
 
+- The key is entered in Settings (SIM) or during the LIVE setup. Saving it trades nothing.
 - Keys with transfer permission are refused. Keys are encrypted for the Windows user.
 - MIA uses at most the chosen limit and ignores every other coin on the account.
 - Every order has a fixed ID that is saved before it is sent, so a lost answer is looked up, never sent twice.

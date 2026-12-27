@@ -226,3 +226,40 @@ def test_updates(folder, monkeypatch, case):
     assert "went back" in updater.Updater("1.0.0", folder).check()
     updater.Updater("9.0.0", folder).started_well()
     assert boot.pick(here, folder) == new
+
+
+def test_coinbase_box_keeps_a_key_ready_but_starts_nothing(coinbase, folder, monkeypatch):
+    sim = _client()
+    assert sim.get("/api/overview").json()["coinbase"] == {"saved": False, "used": False}
+    coinbase.can_transfer = True
+    assert sim.post("/api/coinbase", json=KEY).status_code == 400
+    assert not (folder / "live" / "coinbase.dat").exists()
+    coinbase.can_transfer = False
+    assert sim.post("/api/coinbase", json={"quote": "EUR"}).status_code == 400  # nothing saved yet
+    assert sim.post("/api/coinbase", json=KEY).json()["cash"] == 1000
+    assert sim.post("/api/coinbase", json={"quote": "EUR"}).json()["cash"] == 1000
+    o = sim.get("/api/overview")
+    assert o.json()["coinbase"] == {"saved": True, "used": False} and "BEGIN EC" not in o.text and KEY["key"] not in o.text
+    assert coinbase.sent == 0 and not (folder / "live" / "ready").exists()
+    # LIVE can be set up with it, without typing the key again
+    monkeypatch.chdir(folder / "live")
+    live = _client(live=True)
+    assert live.get("/api/overview").json()["live"]["saved_key"] is True
+    assert live.post("/api/start", json={"confirm": "LIVE"}).status_code == 400
+    assert live.post("/api/live/setup", json={"quote": "EUR", "budget": 100, "max_loss": 0.2}).status_code == 200
+    assert live.get("/api/overview").json()["running"] is False
+    monkeypatch.chdir(folder)
+    assert sim.get("/api/overview").json()["coinbase"]["used"] is True
+    assert sim.delete("/api/coinbase").status_code == 400 and sim.post("/api/coinbase", json=KEY).status_code == 400
+    assert live.post("/api/coinbase", json=KEY).status_code == 404
+
+
+def test_background_setting(folder, monkeypatch):
+    server.prepare_account()
+    c = _client()
+    monkeypatch.setenv("MIA_HOSTED", "1")
+    assert c.get("/api/overview").json()["background"] == {"on": True, "works": False, "reopen": True}
+    monkeypatch.setenv("MIA_TRAY", "1")
+    c.post("/api/settings", json={"background": False})
+    assert c.get("/api/overview").json()["background"] == {"on": False, "works": True, "reopen": False}
+    assert json.loads((folder / "app.json").read_text()) == {"background": False}
