@@ -19,3 +19,8 @@ runtime/*.db-wal
 .DS_Store
 .cursor/
 mia_scan_report.txt
+
+# what MIA learns and logs while running
+runtime/learning.json
+runtime/learning.part
+runtime/models/
