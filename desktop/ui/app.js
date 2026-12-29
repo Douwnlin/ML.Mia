@@ -201,7 +201,7 @@ function showLearning(l) {
     if (good) {
       const better = good.naive ? 1 - good.ml / good.naive : null;
       p.push(better == null ? "Risk forecast: not enough history yet, not used." : `Risk forecast: ${Math.abs(better * 100).toFixed(0)}% ${better >= 0 ? "more" : "less"} accurate than the simple method, ${good.size_with_ml ? "used for trade sizes" : "not used"}.`);
-      p.push(good.dip_skill == null ? "Dip picker: too few examples to judge." : `Dip picker: ranked winners above losers ${(good.dip_skill * 100).toFixed(0)}% of the time (50% is chance), ${good.use_dips ? "used" : "switched off"}.`);
+      p.push(k === "fund" ? "Dip picker: not used, stock and metal dips never looked good enough to buy." : good.dip_skill == null ? "Dip picker: too few examples to judge." : `Dip picker: ranked winners above losers ${(good.dip_skill * 100).toFixed(0)}% of the time (50% is chance, 55% is a pass), ${good.use_dips ? "used" : "switched off"}.`);
       if (good.rejected) p.push(`The new model was rejected (${good.rejected}). MIA kept the previous one.`);
     }
     if (e.error) p.push("The last attempt did not work. MIA tries again tomorrow.");

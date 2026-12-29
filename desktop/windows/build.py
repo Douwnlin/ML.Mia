@@ -11,6 +11,7 @@ because the saved models must be opened by the scikit-learn version that wrote t
 
 from __future__ import annotations
 
+import ast
 import hashlib
 import importlib.metadata as meta
 import json
@@ -58,8 +59,7 @@ WINDOWS = {
     "platform_python_implementation": "CPython",
     "extra": "",
 }
-CODE = ["core", "pipeline", "data", "execution", "desktop", "bot", "ml", "state", "strategies", "risk", "portfolio"]
-CODE += ["monitoring", "quant", "backend", "control", "analysis", "market_state"]
+OWN = ("core", "pipeline", "data", "execution", "desktop", "ml")
 
 
 def run(*cmd: object, **kw: object) -> None:
@@ -184,15 +184,42 @@ def electron(work: Path, out: Path, version: str) -> None:
     (out / "electron.exe").unlink()
 
 
+def needed_code() -> set[str]:
+    """Every Python file the app can import, followed from the desktop folder. The old short-term trader is not among them."""
+    todo = [p for p in (ROOT / "desktop").rglob("*.py") if "windows" not in p.parts and "release" not in p.parts]
+    found: set[str] = set()
+    while todo:
+        file = todo.pop()
+        name = file.relative_to(ROOT).as_posix()
+        if name in found:
+            continue
+        found.add(name)
+        todo += [d / "__init__.py" for d in file.parents if d != ROOT and ROOT in d.parents and (d / "__init__.py").exists()]
+        for node in ast.walk(ast.parse(file.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Import):
+                names = [a.name for a in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+                names = [node.module, *(f"{node.module}.{a.name}" for a in node.names)]
+            elif isinstance(node, ast.ImportFrom):
+                raise RuntimeError(f"{name}: relative imports are not followed")
+            else:
+                continue
+            for n in names:
+                path = ROOT / n.replace(".", "/")
+                todo += [f for f in (path.with_suffix(".py"), path / "__init__.py") if f.exists()]
+    return found
+
+
 def copy_app(app: Path, version: str) -> None:
     """MIA's own files: what the installer puts beside Python and what an update brings."""
     sys.path.insert(0, str(ROOT))
     from desktop.boot import NATIVE
 
-    tracked = subprocess.run(["git", "ls-files", "-co", "--exclude-standard", *CODE], cwd=ROOT, check=True, capture_output=True, text=True)
+    code = needed_code()
+    tracked = subprocess.run(["git", "ls-files", "-co", "--exclude-standard", *OWN], cwd=ROOT, check=True, capture_output=True, text=True)
     kinds = (".py", ".pkl", ".json", ".css", ".js", ".html", ".svg", ".woff2", ".txt")
     for name in tracked.stdout.split():
-        if name.endswith(kinds) and not name.startswith(("desktop/windows/", "desktop/release/")):
+        if name.endswith(kinds) and not name.startswith(("desktop/windows/", "desktop/release/")) and (name in code or not name.endswith(".py")):
             (app / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(ROOT / name, app / name)
     (app / "version.json").write_text(json.dumps({"version": version, "native": NATIVE}))

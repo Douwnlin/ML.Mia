@@ -39,6 +39,7 @@ FILL_COST = {"crypto": 0.0033, "fund": 0.001}
 ML_SIZING = {"crypto": True, "fund": False}
 TRAIN_COST = {"crypto": 0.0057, "fund": 0.001}
 HOLDOUT_DAYS = 365
+DIP_PASS = 0.55  # share of winner/loser pairs ranked correctly; 0.50 is chance, and near-chance is not a pass
 TRAINING_FUNDS = ("XLB", "XLE", "XLF", "XLI", "XLK", "XLP", "XLU", "XLV", "XLY")
 Panel = dict[str, pd.DataFrame]
 
@@ -175,13 +176,15 @@ def exam(study: Study, until: pd.Timestamp, days: int = HOLDOUT_DAYS) -> dict[st
     Would each learned part have helped in the year before `until`, trained only on what came before that year?
 
     Risk forecast: at least 5% more accurate than plain 30-day volatility. Dip picker: ranks winners above
-    losers. A part that fails is switched off until a later exam; the trend rules never depend on it.
+    losers in at least 55% of pairs; for coins only. A part that fails is switched off until a later exam; the trend rules never depend on it.
     """
     until = pd.Timestamp(until)
     start = until - pd.Timedelta(days=days)
     out: dict[str, Any] = {"from": str(start.date()), "until": str(until.date()), "ml": None, "naive": None}
     out |= {"size_with_ml": False, "dips": 0, "dip_skill": None, "use_dips": True}
     x, y = study.vol_rows(start)
+    if study.kind is FUND:
+        out["use_dips"] = False  # in 2018-2026 no stock or metal dip ever looked good enough to buy
     if len(x) < 1000:  # too little history for an exam: plain sizes, no dips
         return {**out, "use_dips": False}
     model, losses = fit_vol_model(x, y), []
@@ -195,7 +198,7 @@ def exam(study: Study, until: pd.Timestamp, days: int = HOLDOUT_DAYS) -> dict[st
     if losses:
         out["ml"], out["naive"] = (float(np.mean(v)) for v in zip(*losses))
         out["size_with_ml"] = ml_sizing_earned(out)
-    old = study.bundle(start)
+    old = study.bundle(start) if out["use_dips"] else {}
     if "dip" in old:
         chance, won = [], []
         for s, k in study.inputs.items():
@@ -209,7 +212,7 @@ def exam(study: Study, until: pd.Timestamp, days: int = HOLDOUT_DAYS) -> dict[st
         out["dips"] = len(won)
         if len(won) >= 20 and 0 < sum(won) < len(won):
             out["dip_skill"] = float(roc_auc_score(won, chance))
-            out["use_dips"] = out["dip_skill"] >= 0.5
+            out["use_dips"] = out["dip_skill"] >= DIP_PASS
     return out
 
 

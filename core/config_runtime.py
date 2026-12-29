@@ -235,8 +235,6 @@ def default_runtime_config() -> dict:
         "swing_limit_orders": True,
         "swing_limit_wait_hours": 6.0,
         "exec_maker_fee_rate": 0.0025,
-        # shadow: ML confidence is only recorded (see swing_confidence_check); veto: it can block entries
-        "swing_edge_gate": "shadow",
         # Stop buying once this share of the starting money (LIVE: of the spending limit) is lost, until the user
         # starts MIA again. `loss_base`: what the paper account was worth at such a restart
         "live_max_loss": 0.20,
@@ -607,5 +605,5 @@ def clamp_runtime_config(config: dict) -> dict:
     out["swing_limit_orders"] = bool(out.get("swing_limit_orders", True))
     out["swing_limit_wait_hours"] = float(min(max(float(out.get("swing_limit_wait_hours", 6.0)), 0.25), 20.0))
     out["exec_maker_fee_rate"] = float(min(max(float(out.get("exec_maker_fee_rate", 0.0025)), 0.0), 0.02))
-    out["swing_edge_gate"] = "veto" if str(out.get("swing_edge_gate", "shadow")).lower() == "veto" else "shadow"
+    out.pop("swing_edge_gate", None)  # the ML confidence score showed no skill and can no longer block trades
     return out

@@ -311,12 +311,6 @@ def decide_swing(sig: Signals, runtime_config: dict[str, Any], held_weight: floa
         d.action, d.reason = "BLOCK", "No volatility estimate"
     elif not sig.covered:
         d.action, d.reason = "BLOCK", "Coin not covered by the validated model"
-    elif (
-        str(runtime_config.get("swing_edge_gate", "shadow")) == "veto"
-        and d.edge_prob is not None
-        and d.edge_prob < float(d.edge_base or 0.0)
-    ):
-        d.action, d.reason = "BLOCK", f"ML edge {d.edge_prob:.2f} below base rate {d.edge_base:.2f}"
     else:
         d.action = "BUY"
         d.reason = f"Uptrend ({trend_txt}), forecast vol {sig.vol:.0%} → {d.target_weight:.1%} of portfolio"

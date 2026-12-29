@@ -30,6 +30,7 @@ ROOT = Path(__file__).resolve().parents[1]
 FOLDER = Path("runtime") / "models"
 LOG = Path("runtime") / "learning.json"
 EVERY_DAYS, RETRY_HOURS, KEEP = 30, 24, 60
+RULES = 2  # raise when the exam changes: MIA then learns again soon after the update
 _child: subprocess.Popen | None = None
 _first_call: float | None = None
 
@@ -66,7 +67,7 @@ def history() -> list[dict[str, Any]]:
 def _record(entry: dict[str, Any]) -> None:
     LOG.parent.mkdir(parents=True, exist_ok=True)
     part = LOG.with_suffix(".part")
-    part.write_text(json.dumps([*history(), {"at": time.time(), **entry}][-KEEP:]), encoding="utf-8")
+    part.write_text(json.dumps([*history(), {"at": time.time(), "rules": RULES, **entry}][-KEEP:]), encoding="utf-8")
     for left in range(40, -1, -1):  # Windows refuses while another program reads the file
         try:
             part.replace(LOG)
@@ -144,8 +145,8 @@ def due(now: float | None = None) -> bool:
     now = time.time() if now is None else now
     for kind in ("crypto", "fund") if os.getenv("ALPACA_API_KEY") else ("crypto",):
         mine = [e for e in history() if e.get("market") == kind]
-        good = max((e["at"] for e in mine if not e.get("error")), default=0.0)
-        tried = max((e["at"] for e in mine), default=0.0)
+        good = max((e["at"] for e in mine if not e.get("error") and e.get("rules") == RULES), default=0.0)
+        tried = max((e["at"] for e in mine if e.get("error") or e.get("rules") == RULES), default=0.0)
         if now - good >= EVERY_DAYS * 86400 and now - tried >= RETRY_HOURS * 3600:
             return True
     return False

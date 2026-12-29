@@ -15,7 +15,7 @@
 - **Confidence record:** each trade stores the ML win chance against the model's average. `swing_confidence_check`
   in `runtime_config` compares confident with less confident trades. It needs 40 finished trend trades (about
   9 months at the tested pace) and says `proven` only if chance explains the gap less than 5% of the time. It
-  never changes trades by itself; `swing_edge_gate: "veto"` does.
+  never changes trades. (The old `veto` switch was removed in 1.9.0: the score showed no skill.)
 
 Backtest after costs, January 2019 to February 2026 (end of the free metal price history):
 
@@ -28,8 +28,8 @@ Backtest after costs, January 2019 to February 2026 (end of the free metal price
 - Fund costs assumed: 0.1% per side. Gold and silver used one price a day. The coins were picked with hindsight.
 - US funds like these are generally not sold to private investors in the EU; real money would need EU equivalents.
 
-Default engine in SIM mode. LIVE and SANDBOX do not use it. Set `swing_enabled: false` in the
-runtime config to go back to the short-term scalper.
+The only engine in the desktop app. The old short-term trader (`pipeline/sim_runner.py`) stays in the repository for the
+web version, but is not shipped with the app and cannot be switched on there.
 
 ## Profiles
 
@@ -157,7 +157,7 @@ Tested with a simulated Coinbase (`tests/test_live.py`). It has not yet placed a
 Part of the engine, not of the app; the app only shows `runtime/learning.json`. Five minutes after the start and then
 every 30 days the trading loop starts a separate process that fits the models again and examines each learned part on the
 last year, unseen by the exam model. Risk forecast: must beat plain 30-day volatility by 5%. Dip picker: must rank winners
-above losers. Failed parts are off until the next exam. A model with far fewer prices or an odd forecast is rejected.
+above losers in 55% of pairs, coins only. Failed parts are off until the next exam. A model with far fewer prices or an odd forecast is rejected.
 `python -m core.learning` learns at once. Replays apply the same exam at every refit.
 
 ## Five decades (index and metal history joined to fund prices, after 0.1% per side, no dividends before 2016)
@@ -197,3 +197,10 @@ more often than "trend" but earned less in every era.
 **Tested and left out:** selling at once in a crash (3 to 8 normal daily moves below the last close). Less return in all 20
 runs, and no smaller worst drop at the wider settings: crashes often bounce before the day ends. So MIA still decides at the daily close,
 and a fall of more than 50% in a day is only believed after the close.
+
+## A cleaner brain (1.9.0)
+
+- `pipeline/paper_runner.py` is the SIM loop. `desktop/windows/build.py` follows the imports and ships only code the app uses.
+- Dip picker: stock and metal dips never reached the needed 75% win chance in 2018-2026, so that part is off. For coins it has
+  to rank 55% of pairs correctly. Ten markets, steady, 2023-2026: +13.7% a year with coin dips, +13.2% without.
+- When the exam rules change (`RULES` in `core/learning.py`), MIA learns again soon after the update.

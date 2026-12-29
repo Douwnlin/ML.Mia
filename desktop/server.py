@@ -33,7 +33,7 @@ from desktop import live_account, secrets_store, startup
 from pipeline import swing_runner
 
 UI = Path(__file__).with_name("ui")
-VERSION = "1.8.0"
+VERSION = "1.9.0"
 NAMES = {
     "BTC-USD": "Bitcoin",
     "ETH-USD": "Ethereum",
@@ -91,7 +91,7 @@ def prepare_account() -> None:
         db.save_sim_state(running=True, updated_at=_iso())
     db.save_sim_state(execution_mode="SIM", system_status="RUNNING", shutdown_reason="")
     db.update_runtime_config(
-        lambda rc: clamp_runtime_config({**rc, "swing_enabled": True, "live_session_running": False})
+        lambda rc: clamp_runtime_config({**rc, "live_session_running": False})
     )
 
 
@@ -108,9 +108,9 @@ def keep_running(loop, pause: float = 15.0) -> None:
 
 
 def start_engine() -> threading.Thread:
-    from pipeline.sim_runner import run_sim_loop
+    from pipeline.paper_runner import run_paper_loop
 
-    thread = threading.Thread(target=keep_running, args=(run_sim_loop,), name="mia-engine", daemon=True)
+    thread = threading.Thread(target=keep_running, args=(run_paper_loop,), name="mia-engine", daemon=True)
     thread.start()
     return thread
 
