@@ -292,6 +292,23 @@ def validate_vol(
     return {"per_symbol": per, **avg, "ml_better": avg["ml"] < avg["naive"]}
 
 
+def luck_range(curve: pd.Series, block: int = 40, runs: int = 3000) -> dict[str, float] | None:
+    """
+    How different one year can turn out with the same rules: years put together from random 40-day pieces of
+    this replay. Needs two years. The future can still be worse than anything in the past.
+    """
+    r = curve.pct_change().dropna().to_numpy()
+    span = (curve.index[-1] - curve.index[0]).days / 365.25
+    if span < 2:
+        return None
+    year = int(round(len(r) / span))
+    first = np.random.default_rng(1).integers(0, len(r) - block, (runs, year // block + 1))
+    days = r[(first[:, :, None] + np.arange(block)).reshape(runs, -1)[:, :year]]
+    end = np.prod(1.0 + days, axis=1) - 1.0
+    bad, mid, good = np.quantile(end, [0.05, 0.5, 0.95])
+    return {"bad": float(bad), "middle": float(mid), "good": float(good), "losing": float(np.mean(end < 0))}
+
+
 def backtest(
     panel: Panel,
     start: str,
@@ -326,7 +343,7 @@ def backtest(
     last = {s: panel[s]["close"].reindex(panel[s].index.union(days)).ffill().to_dict() for s in traded}
     ready: dict[tuple[str, pd.Timestamp], Any] = {}
     next_fit = days[0]
-    cash, curve, trades = 1.0, [], []
+    cash, curve, trades, shares = 1.0, [], [], []
     pos: dict[tuple[str, str], dict[str, Any]] = {}
     pending: dict[tuple[str, str], dict[str, Any]] = {}
 
@@ -384,6 +401,7 @@ def backtest(
                 sell(key, p["q"] * part, px, maker[kind_of[key[0]].name], day, False)
         if n:
             curve.append((day, cash + worth(day)))
+            shares.append(worth(day) / curve[-1][1])
         prev = day
         if n == len(days) - 1:
             break
@@ -445,6 +463,9 @@ def backtest(
         "curve": c,
         "hold": hold,
         "open": len(pos),
+        "open_positions": [(s, kind, p["day"]) for (s, kind), p in pos.items()],
+        "invested": float(np.mean(shares)) if shares else 0.0,
+        "luck": luck_range(c),
         "trades": trades,
         "total_return": float(c.iloc[-1] - 1.0),
         "annual_return": float(c.iloc[-1] ** (1.0 / years) - 1.0),

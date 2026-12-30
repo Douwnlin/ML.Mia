@@ -118,11 +118,15 @@ def learn(kind: MarketType, panel: dict[str, Any]) -> dict[str, Any]:
     return entry
 
 
-def main() -> int:
+def low_priority() -> None:
     if sys.platform == "win32":
         import ctypes
 
         ctypes.windll.kernel32.SetPriorityClass(ctypes.c_void_p(-1), 0x4000)  # below normal: trading goes first
+
+
+def main() -> int:
+    low_priority()
     from core.swing_training import fetch_fund_panel, fetch_panel
 
     jobs = [(CRYPTO, fetch_panel)]
@@ -156,16 +160,20 @@ def running() -> bool:
     return _child is not None and _child.poll() is None
 
 
+def spawn(module: str) -> subprocess.Popen:
+    """`main` of a module in a process of its own, so trading never waits for it."""
+    code = f"import sys; sys.path.insert(0, {str(ROOT)!r}); from {module} import main; sys.exit(main())"
+    env = {**os.environ, "OMP_NUM_THREADS": "1"}
+    return subprocess.Popen(
+        [sys.executable, "-s", "-E", "-c", code], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env
+    )
+
+
 def start() -> bool:
-    """Learns in a process of its own, so trading never waits for it."""
     global _child
     if running():
         return False
-    code = f"import sys; sys.path.insert(0, {str(ROOT)!r}); from core.learning import main; sys.exit(main())"
-    env = {**os.environ, "OMP_NUM_THREADS": "1"}
-    _child = subprocess.Popen(
-        [sys.executable, "-s", "-E", "-c", code], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env
-    )
+    _child = spawn("core.learning")
     return True
 
 

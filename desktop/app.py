@@ -209,13 +209,29 @@ def run_live_account(base: Path) -> int:
     return QUIT_ALL if asked else 0
 
 
+_asked = 0.0
+
+
+def keep_awake(settings) -> None:
+    """If the user wants it: tells Windows every 30 seconds that the computer is in use. The screen may still turn off."""
+    global _asked
+    if sys.platform != "win32" or time.time() - _asked < 30:
+        return
+    _asked = time.time()
+    if settings().get("stay_awake"):
+        import ctypes
+
+        ctypes.windll.kernel32.SetThreadExecutionState(0x00000001)
+
+
 def _finish(engine: threading.Thread) -> None:
     """Lets the trading loop finish the round it is in, so it does not stop between two steps of a trade."""
-    from core import learning, wake
+    from core import learning, self_check, wake
 
     wake.stop()
     engine.join(10)
     learning.stop()
+    self_check.stop()
 
 
 def main() -> int:
@@ -284,6 +300,7 @@ def main() -> int:
         if live.ready() or old.get("live"):
             live.url()  # real positions need care from the first minute, whichever account is on screen
         while not done.wait(1.0):
+            keep_awake(server.app_settings)
             if updater.ready.is_set():
                 restart = True
                 break

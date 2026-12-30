@@ -10,12 +10,14 @@ from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
 from core import persistence as db
+from core import trial
 from core.config_runtime import clamp_runtime_config
 from core.markets import CRYPTO_MIX
 from desktop import secrets_store
 from execution.coinbase_live import CoinbaseLive, Rejected, Unclear, clean_secret
 
 READY = Path("ready")  # tells the main program to open the LIVE account at start
+FIRST_LIMIT = 200.0  # until the SIM trial is passed; below this, some coins are too small to trade
 _broker: CoinbaseLive | None = None
 
 
@@ -44,6 +46,17 @@ class LimitBody(BaseModel):
 
 def _iso() -> str:
     return pd.Timestamp.now(tz="UTC").isoformat()
+
+
+def highest_limit() -> float | None:
+    """Real money grows in steps: a small first limit, and more only after the SIM trial (one folder above) is passed."""
+    return None if trial.passed(Path("..")) else FIRST_LIMIT
+
+
+def _allow(budget: float) -> None:
+    top = highest_limit()
+    if top and budget > top:
+        raise HTTPException(400, f"Until MIA has passed the SIM trial, the limit is at most {top:.0f}. See the trial in the SIM settings.")
 
 
 def prepare() -> None:
@@ -78,6 +91,7 @@ def overview(state: dict, rc: dict, book: dict) -> dict[str, Any]:
         "saved_key": secrets_store.COINBASE.exists(),
         "quote": rc.get("live_quote", "EUR"),
         "limit": state.get("starting_capital") or 0.0,
+        "highest_limit": highest_limit(),
         "max_loss": rc.get("live_max_loss", 0.2),
         "loss_stop": bool(rc.get("live_loss_stop")),
         "selling": bool(rc.get("live_sell_all")),
@@ -179,6 +193,7 @@ def add_routes(app: FastAPI) -> None:
         book = db.load_swing_book()
         if READY.exists() or book["positions"] or book["orders"]:
             raise HTTPException(400, "The LIVE account is already set up.")
+        _allow(body.budget)
         full = _with_key(body)
         broker, found = _check(full)
         if body.budget > found["cash"]:
@@ -214,6 +229,7 @@ def add_routes(app: FastAPI) -> None:
         if change < 0 and free + change < 0:
             raise HTTPException(400, "That is less than MIA has invested. Sell first, or choose a higher limit.")
         if change > 0:
+            _allow(body.budget)
             try:
                 quote = (s.get("runtime_config") or {}).get("live_quote", "EUR")
                 cash = connect().balances().get(quote, {}).get("available", 0.0)

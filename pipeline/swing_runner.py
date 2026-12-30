@@ -29,7 +29,7 @@ from core.persistence import (
     save_sim_state,
     update_runtime_config,
 )
-from core import backup, learning
+from core import backup, learning, phone, self_check, trial as trials
 from core.confidence_check import check_confidence, confidence_gap
 from core.markets import CRYPTO, FUND, MAX_SYMBOLS, is_fund, market_open, market_type
 from core.position_management import excursion_metrics_at_close, new_position_id, update_price_excursion
@@ -781,6 +781,7 @@ def swing_backoff(ok: bool, alerts: Any, error: str = "") -> float:
     _failures["count"] += 1
     if _failures["count"] == 5:
         alerts.alert("CRITICAL", f"Swing engine failed 5 times in a row: {error}")
+        phone.tell("failing", "MIA cannot check the markets. She keeps trying. Look at MIA if this lasts.")
     return float(min(300, 10 * 2 ** min(_failures["count"], 5)))
 
 
@@ -910,6 +911,7 @@ def run_swing_cycle(
         mismatch = _live_mismatch(book, desk, balances)
         if mismatch:
             save_sim_state(risk_warning=mismatch, updated_at=_now())
+            phone.tell("mismatch", "MIA paused: Coinbase holds less than she recorded. Open MIA to see what is missing.")
             return {"ok": False, "reason": mismatch}
     base, worth = float(state.get("starting_capital") or 0.0), nav0 - withdrawn
     if broker is None:
@@ -918,11 +920,13 @@ def run_swing_cycle(
         if not rc.get("live_loss_stop"):
             update_runtime_config(lambda c: {**c, "live_loss_stop": True})
             alerts.alert("CRITICAL", f"{'SIM' if broker is None else 'LIVE'} loss limit reached: no new purchases")
+            phone.tell("loss", "The loss limit was reached. MIA buys nothing new until you press START.")
         rc["trading_enabled"] = False
         warnings.append("Loss limit reached. MIA buys nothing new and only manages what it holds.")
     normal = reality_check(position_returns(_history(book.epoch)["trades"]), rc["swing_profile"], not any(map(is_fund, symbols)))
     rc["_below_normal"] = normal["status"] == "below"
     if rc["_below_normal"]:
+        phone.tell("below", "The latest trades did worse than normal bad luck. New purchases are half size for now.")
         warnings.append("The latest trades did worse than normal bad luck. New purchases are half size until a later check is better.")
     _work_targets(book, desk)
 
@@ -1011,6 +1015,14 @@ def run_swing_cycle(
             warnings.append(f"No {kind} model: sizing uses recent volatility, no dip trades")
         elif (now - pd.Timestamp(model.get("data_end") or now)).days > MODEL_STALE_DAYS:
             warnings.append(f"The {kind} model is out of date: learning has not worked for months")
+    if broker is None:
+        trial = trials.follow(rc.get("trial"), rc["swing_profile"], list(state.get("symbols") or symbols), nav + withdrawn, time.time())
+        if rc.get("live_loss_stop") or worth < base * (1.0 - float(rc.get("live_max_loss", 0.2))):
+            trials.note(trial, "Loss limit reached")
+        if rc["_below_normal"]:
+            trials.note(trial, "Trades worse than normal bad luck")
+        result = trials.verdict(trial, _history(book.epoch)["trades"], self_check.latest(), time.time())
+        trials.save(result)
     patch = {
         "swing_snapshot": {s: d.to_dict() for s, d in decisions.items()},
         "swing_model": {
@@ -1021,6 +1033,7 @@ def run_swing_cycle(
         "swing_stats": _history(book.epoch)["stats"],
         "swing_confidence_check": _history(book.epoch)["confidence"],
         "swing_reality_check": normal,
+        **({"trial": trial, "trial_result": result} if broker is None else {}),
         "sim_open_positions_snapshot": _open_rows(book),
         "capital_snapshot": {k: round6(v) for k, v in snap.items()},
         "capital_safe_mode": False,
@@ -1055,4 +1068,7 @@ def run_swing_cycle(
     record_heartbeat("swing_cycle")
     learning.tick()
     backup.tick()
+    phone.offline_soon()
+    if broker is None:
+        self_check.tick(trial)
     return {"ok": True, "nav": nav, "decisions": decisions}

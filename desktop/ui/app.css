@@ -108,3 +108,5 @@ textarea{font-family:Consolas,monospace;font-size:13px;resize:vertical}select{wi
 .swatch{display:inline-block;width:22px;height:0;border-top:2px solid var(--ink);vertical-align:middle;margin-right:7px}.swatch.dash{border-top:2px dashed var(--soft);margin-left:16px}
 @media(max-width:760px){header{flex-wrap:wrap}nav{order:5;width:100%;overflow-x:auto}#power{white-space:nowrap}#modes{flex:none}#rline b,#cprice{font-size:34px}}
 .exam{margin-top:10px}.exam b{display:block}
+
+#trialchecks{list-style:none;padding:0;margin:10px 0 0}#trialchecks li{display:flex;gap:10px;padding:3px 0}#trialchecks span{width:1em;flex:none;text-align:center;color:var(--soft)}#trialchecks .yes span{color:var(--up)}#trialchecks .no span{color:var(--down)}

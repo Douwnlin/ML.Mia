@@ -44,7 +44,7 @@
       <fieldset id="lmoney" hidden><legend>Your limits</legend>
         <label>MIA may use at most<input id="lb" type="number" min="20" step="1" required></label>
         <label>Stop buying after losing<select id="ll"><option value="0.1">10% of it</option><option value="0.2" selected>20% of it</option><option value="0.3">30% of it</option></select></label>
-        <p class="quiet">With less than about 100, some trades fall below Coinbase's smallest order and are skipped.</p>
+        <p class="quiet">With less than about 200, some trades fall below Coinbase's smallest order and are skipped.</p>
         <div class="row"><button class="main">Save LIVE account</button></div>
         <p class="quiet" style="margin-top:10px">Saving does not start trading. You start it yourself on the next screen.</p>
       </fieldset>
@@ -98,11 +98,12 @@
     <form id="replayform">
       <label>Period<select id="rperiod"><option value="mar">March 2026 until now</option><option value="year">Last 12 months</option><option value="two">2025 until now</option><option value="long">2019 until now</option><option value="own">Own dates</option></select></label>
       <label class="own" hidden>From<input id="rfrom" type="date" min="2018-01-01"></label><label class="own" hidden>To<input id="rto" type="date"></label>
+      <label>Markets<select id="rmix"><option value="all">All ten</option><option value="coins">Coins only, like LIVE</option></select></label>
       <label>Trading style<select id="rstyle"><option value="steady">Steady</option><option value="trend">Trend</option></select></label>
       <button class="main" id="rrun">Run replay</button><button type="button" id="rstop" hidden>Cancel</button><span id="rstage" role="status"></span>
     </form>
     <div id="rresult" hidden>
-      <p id="rline"></p><p id="rfacts"></p>
+      <p id="rline"></p><p id="rfacts"></p><p id="rluck" hidden></p>
       <figure><svg id="rcurve" role="img"></svg></figure>
       <p class="key"><span class="swatch ink"></span>MIA <span class="swatch dash"></span>Bought everything on day one and held it</p>
       <h2>By market</h2><div class="scroll"><table id="rmarkets"></table></div>
@@ -146,6 +147,15 @@
       <form id="resetform"><label>Starting balance in US dollars<input id="amount" type="number" min="100" max="10000000" step="100" value="10000"></label><button>Start over</button></form>
       <p class="quiet">Starting over deletes all paper trades and history.</p>
     </fieldset>
+    <fieldset id="trialbox" hidden><legend>SIM trial</legend>
+      <p class="quiet">MIA trades with frozen rules and has to meet every point below. It shows that she works as designed. It is too short to prove that she makes money. Changing the style, the markets or the account starts the trial again.</p>
+      <p id="trialstate"></p><ul id="trialchecks"></ul>
+    </fieldset>
+    <fieldset id="phonebox"><legend>Messages to your phone</legend>
+      <p id="phonestate"></p>
+      <label class="line"><input type="checkbox" id="phoneon"><span>Tell my phone when a loss limit is reached, MIA pauses, or MIA has been offline for a day</span></label>
+      <div class="row"><button id="phonetest" hidden>Send a test message</button><span id="phoneresult" role="status"></span></div>
+    </fieldset>
     <fieldset id="learnbox"><legend>What MIA has learned</legend>
       <p class="quiet">Once a month MIA learns from the newest prices. Each learned part then takes an exam on the last year, which it had not seen. A part that fails is switched off until the next exam.</p>
       <div id="learned"></div>
@@ -160,6 +170,7 @@
     <fieldset><legend>This program</legend>
       <label class="line" id="bootline"><input type="checkbox" id="boot"><span>Open MIA when I sign in to Windows</span></label>
       <label class="line" id="keepline"><input type="checkbox" id="keep"><span>Keep MIA running when I close the window. It stays beside the clock.</span></label>
+      <label class="line" id="awakeline"><input type="checkbox" id="awake"><span>Keep the computer awake while MIA runs. The screen can still turn off. This uses more power, and closing a laptop still puts it to sleep.</span></label>
       <p class="quiet" id="keepnote"></p>
       <button id="quit" class="plain">Quit MIA</button> <span class="quiet" id="version"></span>
     </fieldset>

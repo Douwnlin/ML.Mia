@@ -204,3 +204,42 @@ and a fall of more than 50% in a day is only believed after the close.
 - Dip picker: stock and metal dips never reached the needed 75% win chance in 2018-2026, so that part is off. For coins it has
   to rank 55% of pairs correctly. Ten markets, steady, 2023-2026: +13.7% a year with coin dips, +13.2% without.
 - When the exam rules change (`RULES` in `core/learning.py`), MIA learns again soon after the update.
+
+## Trustworthy tests (1.10.0)
+
+- **Loop and replay agree.** The real loop (`run_swing_cycle`) was driven day by day over July 2024 to December 2026 with equal
+  fees and models: 158 trades in both, +27.5% against +27.9%, same worst drop (-6.8%), daily correlation 0.999.
+- **Weekly self-check** (`core/self_check.py`): replays the time since the SIM trial began and compares every purchase.
+- **Coins only**: the Replay page can leave out stocks and metals, as LIVE does.
+- **Luck range** (`luck_range`): 3,000 years put together from random 40-day pieces of a replay.
+
+| June 2018 to December 2026, after costs | per year | worst drop | one year, 5% to 95% | years that lose |
+|---|---|---|---|---|
+| Ten markets, steady | +12.1% | -14.7% | -5% to +33% | 13% |
+| Ten markets, trend | +14.3% | -17.5% | -7% to +41% | 14% |
+| Coins only, steady | +10.8% | -12.1% | -6% to +32% | 17% |
+| Coins only, trend | +14.5% | -8.9% | -5% to +42% | 13% |
+
+Checking only once a day, at the end of the day, gave about the same result (ten markets steady +12.5%). A computer that
+is on every day for a while is enough for the daily decisions; one that stays off for days is not.
+
+## Ideas for more earnings, tested and left out (December 2026)
+
+Chosen on data up to 2022, checked on January 2023 to June 2025. July 2025 onwards was reserved for one last look at ideas that pass;
+none did, so it was not used.
+
+- **Funding rates** (Binance, all five coins): skipping or halving purchases while leveraged buyers pay 15 to 60% a year did not help
+  before 2023 and changed nothing after. Skipping purchases at negative rates: lower return in both periods.
+- **Interest rates** (US 10-year, stocks and metals since 1973): nine filters, none better in all four eras.
+- **More markets**: nine US sector funds lowered the return in both periods; Dogecoin and Avalanche raised it before 2023 and lowered it after.
+- **Holding part of the money in the S&P 500**: more return and larger drops in 1985-1999 and since 2015, less return and larger drops in
+  1973-1984 and 2000-2014. A matter of taste, not an improvement.
+
+## SIM trial and first steps to LIVE (1.10.0)
+
+- `core/trial.py`: rules frozen by date (`RULES`). Pass: 90 days and 30 finished trades (about half a year at the usual pace), awake on 95% of
+  days, no loss limit and no failed 10-trade check, fees as expected, 90% of trades as in the replay and results at most 3 points apart.
+  **Raise `RULES` with every change of a trading rule**; the trial then starts again.
+- LIVE may use at most 200 until the trial is passed (`FIRST_LIMIT`).
+- `core/phone.py`: optional messages through ntfy.sh. The offline message is scheduled 26 hours ahead and moved every hour.
+- "Keep the computer awake" is a switch in Settings, off by default.

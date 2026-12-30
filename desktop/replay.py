@@ -67,14 +67,14 @@ def _prices(with_funds: bool) -> dict:
     return {**saved["crypto"], **(saved.get("funds") or {} if with_funds else {})}
 
 
-def work(start: str, end: str, profile: str) -> dict:
+def work(start: str, end: str, profile: str, markets: str = "all") -> dict:
     import pandas as pd
 
     from core.config_runtime import default_runtime_config
     from core.markets import FUNDS
     from core.swing_training import TRAINING_FUNDS, backtest
 
-    panel = _prices(bool(os.getenv("ALPACA_API_KEY") and os.getenv("ALPACA_API_SECRET")))
+    panel = _prices(markets == "all" and bool(os.getenv("ALPACA_API_KEY") and os.getenv("ALPACA_API_SECRET")))
     _write(STATUS, {"stage": "Trading through the past"})
     traded = [s for s in panel if s not in TRAINING_FUNDS]
     end = min(pd.Timestamp(end), max(panel[s].index[-1] for s in traded)).strftime("%Y-%m-%d")
@@ -91,6 +91,9 @@ def work(start: str, end: str, profile: str) -> dict:
         "start": str(curve.index[0].date()),
         "end": str(curve.index[-1].date()),
         "profile": profile,
+        "markets_wanted": markets,
+        "luck": r["luck"],
+        "invested": r["invested"],
         "funds": any(s in FUNDS for s in traded),
         "money": START_MONEY,
         "result": r["total_return"],
@@ -120,7 +123,7 @@ def main(args: list[str]) -> int:
 
         ctypes.windll.kernel32.SetPriorityClass(ctypes.c_void_p(-1), 0x4000)  # below normal: trading goes first
     try:
-        _write(RESULT, work(*args[:3]))
+        _write(RESULT, work(*args[:4]))
         _patiently(lambda: STATUS.unlink(missing_ok=True))
         return 0
     except Exception as exc:
@@ -140,13 +143,13 @@ class Replay:
     def running(self) -> bool:
         return self.process is not None and self.process.poll() is None
 
-    def start(self, start: str, end: str, profile: str) -> bool:
+    def start(self, start: str, end: str, profile: str, markets: str = "all") -> bool:
         with self.lock:
             if self.running():
                 return False
             _write(STATUS, {"stage": "Starting"})
             with open("mia.log", "ab") as out:
-                self.process = subprocess.Popen([*self.command, "--replay", start, end, profile], stdin=subprocess.DEVNULL, stdout=out, stderr=out)
+                self.process = subprocess.Popen([*self.command, "--replay", start, end, profile, markets], stdin=subprocess.DEVNULL, stdout=out, stderr=out)
             return True
 
     def stop(self) -> None:

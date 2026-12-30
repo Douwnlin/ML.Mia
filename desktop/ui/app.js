@@ -79,6 +79,7 @@ function showMode(s) {
   $("feedbox").hidden = $("paperbox").hidden = $("fundkey").hidden = live; $("livebox").hidden = !live;
   if (live) {
     $("livestate").textContent = `Limit ${usd(s.live.limit, 0)}. MIA stops buying after losing ${Math.round(s.live.max_loss * 100)}% of it. Holding ${s.live.holding} ${s.live.holding === 1 ? "position" : "positions"}, ${s.live.waiting} ${s.live.waiting === 1 ? "order" : "orders"} waiting. Waiting orders stay on Coinbase for up to 6 hours, even when MIA is closed.`;
+    if (s.live.highest_limit) $("livestate").textContent += ` You can raise the limit to at most ${usd(s.live.highest_limit, 0)} until MIA has passed the trial in the SIM account.`;
     $("sellall").disabled = s.live.selling || !(s.live.holding || s.live.waiting); $("forgetlive").disabled = !!(s.live.holding || s.live.waiting);
   }
 }
@@ -210,6 +211,13 @@ function showLearning(l) {
   $("learned").replaceChildren(...(rows.length ? rows : [el("p", {}, "MIA takes its first exam about five minutes after it starts.")]));
   $("learnnow").disabled = l.running; $("learnstate").textContent = l.running ? "Learning. This takes a minute or two and does not interrupt trading." : "";
 }
+function showTrial(t, mode) {
+  $("trialbox").hidden = !t || mode === "live"; if (!t) return;
+  const key = JSON.stringify(t); if ($("trialchecks").dataset.key === key) return; $("trialchecks").dataset.key = key;
+  $("trialstate").textContent = `Started ${new Date(t.started * 1000).toLocaleDateString("en-GB", {day: "numeric", month: "long", year: "numeric"})}. ` + {running: "Still running.", passed: "Passed.", failed: "Not passed. Look at the points marked with a cross."}[t.status]
+    + (t.longest_gap >= 24 ? ` Longest time offline: ${Math.round(t.longest_gap)} hours.` : "");
+  $("trialchecks").replaceChildren(...t.checks.map(c => el("li", {class: c.ok === true ? "yes" : c.ok === false ? "no" : ""}, el("span", {"aria-hidden": "true"}, c.ok === true ? "✓" : c.ok === false ? "✕" : "·"), c.text)));
+}
 function showSettings(s) {
   const f = s.settings;
   const list = f.all_markets.map(m => m.symbol).join();
@@ -228,7 +236,11 @@ function showSettings(s) {
   $("keyform").hidden = f.keys; $("forget").hidden = !f.keys;
   $("bootline").hidden = !f.can_start_with_windows; $("boot").checked = f.start_with_windows;
   $("version").textContent = "Version " + s.version;
-  showLearning(s.learning);
+  showLearning(s.learning); showTrial(s.trial, s.mode);
+  $("phonebox").hidden = s.mode === "live"; $("phoneon").checked = s.phone.on; $("phonetest").hidden = !s.phone.on;
+  $("phonestate").textContent = s.phone.on ? `Install the free app ntfy on your phone and subscribe to the topic ${s.phone.channel}. Anyone who knows this name can read the messages, so keep it to yourself. They contain no amounts, coins or keys.`
+    : "Off. MIA uses the free app ntfy for this. You need no account.";
+  $("awakeline").hidden = s.mode === "live" || !f.can_start_with_windows; $("awake").checked = f.stay_awake;
   const k = s.check, p1 = x => (x * 100).toFixed(1).replace("-", "−") + "%";
   $("tradecheck").textContent = !k || k.status === "collecting" ? `Trade check: ${k?.trades || 0} of the first 10 trades finished. Then MIA compares her real results with the replay.`
     : k.status === "below" ? `Trade check after ${k.checked} trades: worse than normal bad luck (${p1(k.average)} per trade, normal is above ${p1(k.limit)}). New purchases are half size.`
@@ -376,7 +388,9 @@ function showReplay(r) {
   $("rline").replaceChildren(el("b", {class: r.result < 0 ? "down" : "up"}, pct(r.result)), ` ${usd(r.money, 0, "USD")} became ${usd(end, 0, "USD")}`);
   $("rfacts").textContent = `${dayText(r.start)} to ${dayText(r.end)}, ${r.profile === "trend" ? "Trend" : "Steady"} style. ` + (r.yearly != null ? `That is ${pct(r.yearly)} a year. ` : "")
     + `Biggest drop on the way: ${pct(r.drop)}. ` + (r.count ? `Won ${r.won} of ${r.count} finished trades (${Math.round(r.won / r.count * 100)}%). ` : "No finished trades. ") + `${r.months_up} of ${r.months} months ended higher. `
-    + `Buying everything and holding it: ${pct(r.hold)}, biggest drop ${pct(r.hold_drop)}.` + (r.funds ? "" : " Coins only, because no Alpaca key was saved.");
+    + `Buying everything and holding it: ${pct(r.hold)}, biggest drop ${pct(r.hold_drop)}.` + (r.funds ? "" : r.markets_wanted === "coins" ? " Coins only, like LIVE." : " Coins only, because no Alpaca key was saved.");
+  $("rluck").hidden = !r.luck;
+  if (r.luck) $("rluck").textContent = `One year with the same rules, depending on luck: 9 of 10 years between ${pct(r.luck.bad)} and ${pct(r.luck.good)}, typically ${pct(r.luck.middle)}. About ${Math.round(r.luck.losing * 100)} of 100 years lose money. The future can be worse than this past.`;
   drawReplay();
   const head = (...x) => el("tr", {}, ...x.map((t, i) => el("th", i ? {class: "n"} : {}, t))), cell = (t, c = "n") => el("td", {class: c}, t);
   $("rmarkets").replaceChildren(head("Market", "Trades", "Won", "Average result"), ...r.markets.map(m => el("tr", {}, el("td", {}, m.name), cell(m.trades), cell(m.trades ? m.won : "–"), cell(m.average == null ? "–" : pct(m.average), "n " + (m.average == null ? "" : m.average < 0 ? "down" : "up")))));
@@ -402,7 +416,7 @@ $("replayform").onsubmit = async e => {
   const iso = d => d.toISOString().slice(0, 10), now = new Date(), year = new Date(now - 365 * 864e5), kind = $("rperiod").value;
   const start = {mar: "2026-03-01", year: iso(year), two: "2025-01-01", long: "2019-01-01"}[kind] ?? $("rfrom").value, end = kind === "own" ? $("rto").value : iso(now);
   if (!start || !end) { $("rstage").textContent = "Choose both dates."; return; }
-  try { $("rrun").disabled = true; await api("replay", "POST", {start, end, profile: $("rstyle").value}); watchReplay(); } catch (x) { $("rrun").disabled = false; $("rstage").textContent = x.message; }
+  try { $("rrun").disabled = true; await api("replay", "POST", {start, end, profile: $("rstyle").value, markets: $("rmix").value}); watchReplay(); } catch (x) { $("rrun").disabled = false; $("rstage").textContent = x.message; }
 };
 $("rstop").onclick = act(() => api("replay", "DELETE"));
 
@@ -558,7 +572,7 @@ $("lcheck").onclick = async () => {
   try {
     const r = await api("live/check", "POST", liveKey());
     $("lresult").textContent = `Key works. ${usd(r.cash, 2, $("lq").value)} available. Coins: ${r.coins.join(", ")}.` + (r.warning ? " " + r.warning : "");
-    $("lb").max = Math.floor(r.cash); $("lb").value = Math.min(100, Math.floor(r.cash)); $("lmoney").hidden = false;
+    const top = Math.min(Math.floor(r.cash), state.live.highest_limit ?? 1e5); $("lb").max = top; $("lb").value = Math.min(200, top); $("lmoney").hidden = false;
   } catch (x) { $("lresult").textContent = x.message; }
   $("lcheck").disabled = false;
 };
@@ -566,6 +580,9 @@ $("liveform").onsubmit = act(async () => { await api("live/setup", "POST", {...l
 $("limitform").onsubmit = act(async () => { const v = +$("newlimit").value; if (await ask(`Let MIA use up to ${usd(v, 0)} of your real money?`, "Change limit")) { await api("live/limit", "POST", {budget: v}); $("newlimit").value = ""; } });
 $("sellall").onclick = act(async () => { if (await ask("Sell every coin MIA holds right now, at up to 1% below the current price, and stop? Your other coins are not touched.", "Sell everything")) await api("live/sell-all", "POST"); });
 $("forgetlive").onclick = act(async () => { if (await ask("Remove the Coinbase key from this computer? You should also delete it at Coinbase.", "Remove key")) await api("live/forget", "POST"); });
+$("awake").onchange = act(e => api("settings", "POST", {stay_awake: e.target.checked}));
+$("phoneon").onchange = act(e => api("phone", "POST", {on: e.target.checked}));
+$("phonetest").onclick = async () => { $("phoneresult").textContent = "Sending"; try { await api("phone/test", "POST"); $("phoneresult").textContent = "Sent. Look at your phone."; } catch (x) { $("phoneresult").textContent = x.message; } };
 $("keep").onchange = act(e => api("settings", "POST", {background: e.target.checked}));
 const coinKey = () => api("coinbase", "POST", {quote: $("cq").value, ...($("coinform").hidden ? {} : {key: $("ck").value.trim(), secret: $("cs").value.trim()})});
 async function askCoinbase() {

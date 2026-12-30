@@ -25,7 +25,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from core import persistence as db
-from core import learning, wake
+from core import learning, phone, wake
 from core.config_runtime import clamp_runtime_config
 from core.markets import CRYPTO_MIX, FIXED_MIX, FUNDS, in_trading_hours, is_fund
 from core.swing_engine import TREND_WINDOWS
@@ -33,7 +33,7 @@ from desktop import live_account, secrets_store, startup
 from pipeline import swing_runner
 
 UI = Path(__file__).with_name("ui")
-VERSION = "1.9.0"
+VERSION = "1.10.0"
 NAMES = {
     "BTC-USD": "Bitcoin",
     "ETH-USD": "Ethereum",
@@ -45,7 +45,7 @@ NAMES = {
 APP_FILE = Path("app.json")
 EVENTS = ("BUY", "EXIT", "BLOCK")
 PRICE_FEED = "wss://advanced-trade-ws.coinbase.com"  # Coinbase's public feed; the window listens to it directly
-QUIET = ("/api/quit", "/api/switch", "/api/live/check", "/api/update", "/api/coinbase", "/api/replay", "/api/learn")  # nothing for the trading loop to do
+QUIET = ("/api/quit", "/api/switch", "/api/live/check", "/api/update", "/api/coinbase", "/api/replay", "/api/learn", "/api/phone")  # nothing for the trading loop to do
 
 
 class ResetBody(BaseModel):
@@ -57,6 +57,7 @@ class SettingsBody(BaseModel):
     profile: str | None = Field(default=None, pattern="^(steady|trend)$")
     start_with_windows: bool | None = None
     background: bool | None = None
+    stay_awake: bool | None = None
 
 
 class KeysBody(BaseModel):
@@ -76,6 +77,11 @@ class ReplayBody(BaseModel):
     start: str = Field(pattern=r"^20\d\d-\d\d-\d\d$")
     end: str = Field(pattern=r"^20\d\d-\d\d-\d\d$")
     profile: str = Field(default="steady", pattern="^(steady|trend)$")
+    markets: str = Field(default="all", pattern="^(all|coins)$")
+
+
+class PhoneBody(BaseModel):
+    on: bool
 
 
 class StartBody(BaseModel):
@@ -115,12 +121,16 @@ def start_engine() -> threading.Thread:
     return thread
 
 
+def app_settings() -> dict:
+    try:
+        return json.loads(APP_FILE.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
 def _background() -> dict:
     """`works`: this window can stay beside the clock. `reopen`: an update brought that, but an older window still runs."""
-    try:
-        on = json.loads(APP_FILE.read_text()).get("background", True)
-    except (OSError, ValueError):
-        on = True
+    on = app_settings().get("background", True)
     works = bool(os.getenv("MIA_TRAY"))
     return {"on": bool(on), "works": works, "reopen": bool(os.getenv("MIA_HOSTED")) and "MIA_TRAY" not in os.environ}
 
@@ -204,6 +214,8 @@ def _overview(engine: threading.Thread | None, live: bool, updater=None) -> dict
         "update": updater.state() if updater else None,
         "learning": {"running": learning.running(), "every_days": learning.EVERY_DAYS, "log": learning.history()[-12:]},
         "check": rc.get("swing_reality_check"),
+        "trial": rc.get("trial_result"),
+        "phone": phone.state(),
         "background": None if live else _background(),
         "coinbase": None if live else live_account.key_state(),
         "stats": rc.get("swing_stats"),
@@ -221,6 +233,7 @@ def _overview(engine: threading.Thread | None, live: bool, updater=None) -> dict
             "can_save_keys": secrets_store.available(),
             "start_with_windows": startup.enabled(),
             "can_start_with_windows": startup.available(),
+            "stay_awake": bool(app_settings().get("stay_awake")),
         },
     }
 
@@ -390,7 +403,7 @@ def create_app(
             raise HTTPException(400, "Enter two valid dates.") from exc
         if first < pd.Timestamp("2018-01-01") or (last - first).days < 60 or first > pd.Timestamp.now() - pd.Timedelta(days=60):
             raise HTTPException(400, "Choose at least two months, starting in 2018 or later.")
-        if not replay.start(body.start, body.end, body.profile):
+        if not replay.start(body.start, body.end, body.profile, body.markets):
             raise HTTPException(409, "A replay is already running.")
         return {"ok": True}
 
@@ -443,6 +456,23 @@ def create_app(
     def stop() -> dict:
         db.update_runtime_config(lambda rc: {**rc, "user_stop_requested": True})
         db.save_sim_state(running=False)
+        phone.offline_soon(cancel=True)
+        return {"ok": True}
+
+    @app.post("/api/phone")
+    def phone_switch(body: PhoneBody) -> dict:
+        if live:
+            raise HTTPException(400, "Switch phone messages on in the SIM account. They then cover LIVE too.")
+        return phone.switch(body.on)
+
+    @app.post("/api/phone/test")
+    def phone_test() -> dict:
+        if not phone.channel():
+            raise HTTPException(400, "Switch phone messages on first.")
+        try:
+            phone.send("MIA", "Test message. MIA can reach your phone.")
+        except Exception as exc:
+            raise HTTPException(503, "The message could not be sent. Try again in a minute.") from exc
         return {"ok": True}
 
     @app.post("/api/reset")
@@ -472,7 +502,9 @@ def create_app(
         if body.start_with_windows is not None:
             startup.set_enabled(body.start_with_windows)
         if body.background is not None:
-            APP_FILE.write_text(json.dumps({"background": body.background}))  # the window reads it when it is closed
+            APP_FILE.write_text(json.dumps({**app_settings(), "background": body.background}))  # the window reads it when it is closed
+        if body.stay_awake is not None:
+            APP_FILE.write_text(json.dumps({**app_settings(), "stay_awake": body.stay_awake}))
         return {"ok": True}
 
     @app.post("/api/keys")

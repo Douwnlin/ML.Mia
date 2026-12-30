@@ -93,8 +93,9 @@ def test_live_never_starts_by_accident(coinbase, folder):
 def test_live_limit_and_key_removal(coinbase, folder):
     c = _client(live=True)
     c.post("/api/live/setup", json={**KEY, "budget": 100, "max_loss": 0.2})
-    assert c.post("/api/live/limit", json={"budget": 300}).status_code == 200
-    assert c.get("/api/overview").json()["live"]["limit"] == 300
+    assert c.post("/api/live/limit", json={"budget": 200}).status_code == 200
+    assert c.get("/api/overview").json()["live"]["limit"] == 200
+    assert "SIM trial" in c.post("/api/live/limit", json={"budget": 300}).json()["detail"]
     assert c.post("/api/live/limit", json={"budget": 9000}).status_code == 400
     epoch = p.load_swing_book()["epoch"]
     p.commit_swing_book(epoch, {"BTC-USD": {"symbol": "BTC-USD", "quantity": 1}}, {})
