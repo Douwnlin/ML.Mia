@@ -31,6 +31,7 @@ from core.persistence import (
 )
 from core import backup, learning, phone, self_check, trial as trials
 from core.confidence_check import check_confidence, confidence_gap
+from core.core_holding import decide_core, wanted_share
 from core.markets import CRYPTO, FUND, MAX_SYMBOLS, is_fund, market_open, market_type
 from core.position_management import excursion_metrics_at_close, new_position_id, update_price_excursion
 from core.reality_check import reality_check
@@ -53,6 +54,8 @@ from data.candles import load_ohlcv
 STRATEGY = "SWING"
 DIP_STRATEGY = "SWING_DIP"
 DIP = "#DIP"
+CORE_STRATEGY = "SWING_CORE"  # money that stays invested; never counted as a trade
+CORE = "#CORE"
 THROUGH = 0.0005  # a resting order fills only when price trades this far beyond it
 CHECK_LOG_SEC = 900.0
 MODEL_STALE_DAYS = 180
@@ -156,7 +159,7 @@ def _note(symbol: str, price: float, d: SwingDecision, action: str) -> None:
             "symbol": _symbol(symbol),
             "price": price,
             "scenario": "TREND" if d.trend_on else "NO_TREND",
-            "strategy": DIP_STRATEGY if symbol.endswith(DIP) else STRATEGY,
+            "strategy": _strategy(symbol),
             "confidence": d.trend_score,
             "action": "CHECK" if prev is not None and prev[0] == key else action,
             "reason": d.reason,
@@ -168,11 +171,16 @@ def _symbol(key: str) -> str:
     return key.split("#")[0]
 
 
+def _strategy(key: str) -> str:
+    return DIP_STRATEGY if key.endswith(DIP) else CORE_STRATEGY if key.endswith(CORE) else STRATEGY
+
+
 class _Book:
     """
     Cash-basis equity, open positions and resting orders; every fill is persisted before the next one.
 
-    Keys: "BTC-USD" is the trend position, "BTC-USD#DIP" the dip position in the same coin.
+    Keys: "BTC-USD" is the trend position, "BTC-USD#DIP" the dip position in the same coin,
+    "SPY#CORE" the part of a fund that stays invested.
     """
 
     def __init__(self, state: dict, stored: dict, prices: dict[str, pd.DataFrame]):
@@ -237,6 +245,12 @@ class _Desk:
         return self.router.execute(symbol, side, qty, fill, capital_context=ctx)
 
 
+def _in_trades(book: _Book) -> float:
+    """Money in trades and on its way into them. The core makes room for trades, so it does not count here."""
+    waiting = sum(float(o["size"]) for k, o in book.orders.items() if o["kind"] == "BUY" and not k.endswith(CORE))
+    return sum(book.value(k) for k in book.positions if not k.endswith(CORE)) + waiting
+
+
 def _crypto_risk(book: _Book, rc: dict, nav: float) -> float:
     """Share x volatility of all coins held or being bought, as if they were one position."""
     vols, total = rc.get("_vols") or {}, 0.0
@@ -252,7 +266,7 @@ def _crypto_risk(book: _Book, rc: dict, nav: float) -> float:
 def _buy_size(book: _Book, d: SwingDecision, rc: dict) -> tuple[float, str | None]:
     cap = book.snapshot()
     nav = cap["total_equity"]
-    held = sum(book.value(k) for k in book.positions) + book.pending_buys()
+    held = _in_trades(book)
     size, small = d.target_weight * nav, 1.0
     if float(rc.get("_drawdown", 0.0)) >= float(rc.get("drawdown_protection_threshold", 0.20)) or rc.get("_below_normal"):
         small = 0.5  # deep drawdown, or results worse than normal: keep trading, at half size
@@ -314,12 +328,18 @@ def _fill_buy(
         qty = float(res["size"])
         notional = qty * fill
         fee = desk.fee(symbol, notional, maker)
-    dip = key.endswith(DIP)
-    book.positions[key] = {
+    old = book.positions.get(key)
+    if old is not None:  # the core grows; trades never add to a position
+        total = float(old["quantity"]) + qty
+        old["entry"] = old["entry_price"] = (float(old["quantity"]) * float(old["entry"]) + notional) / total
+        old["quantity"] = total
+        for k, more in (("size_usd", notional), ("remaining_size_usd", notional), ("invested_amount", notional + fee), ("entry_fee_remaining", fee), ("cost_usd", notional + fee)):
+            old[k] = float(old[k]) + more
+    book.positions[key] = old or {
         "timestamp": _now(),
         "symbol": symbol,
         "scenario": "TREND",
-        "strategy": DIP_STRATEGY if dip else STRATEGY,
+        "strategy": _strategy(key),
         "side": "long",
         "entry": fill,
         "entry_price": fill,
@@ -340,7 +360,7 @@ def _fill_buy(
         "confidence_gap": order.get("confidence_gap"),
         "cost_usd": notional + fee,
         "dip_prob": order.get("dip_prob"),
-        "take_profit": None if dip else profit_target(fill, order.get("vol"), desk.rc, symbol),
+        "take_profit": None if key.endswith((DIP, CORE)) else profit_target(fill, order.get("vol"), desk.rc, symbol),
         "last_trim_bar": order["bar_date"],
     }
     book.orders.pop(key, None)
@@ -678,7 +698,7 @@ def _work_targets(book: _Book, desk: _Desk) -> None:
                 log_event(f"swing target {key}: {problem}", "WARNING")
 
 
-def _submit(book: _Book, key: str, d: SwingDecision, kind: str, tag: str, desk: _Desk, **qty: float) -> str | None:
+def _submit(book: _Book, key: str, d: SwingDecision, kind: str, tag: str, desk: _Desk, now: bool = False, **qty: float) -> str | None:
     order = {
         "kind": kind,
         "tag": tag,
@@ -696,11 +716,58 @@ def _submit(book: _Book, key: str, d: SwingDecision, kind: str, tag: str, desk: 
         urgent = tag == "sell_all"
         limit = book.price(key) * (1.0 - LIVE_SLIP if urgent else 1.0)
         return _live_submit(book, key, order, desk, limit, now_or_never=urgent)
-    if not bool(desk.rc.get("swing_limit_orders", True)):
+    if now or not bool(desk.rc.get("swing_limit_orders", True)):
         return _fill(book, key, order, desk, None)
     book.orders[key] = {**order, "limit": book.price(key), "placed_unix": time.time()}
     book.commit()
     return None
+
+
+def _work_core(book: _Book, sigs: dict[str, Signals], decisions: dict[str, SwingDecision], chosen: list[str], desk: _Desk) -> dict[str, str]:
+    """Paper only: look after the part that stays invested. Returns the month of the last look per fund."""
+    rc = desk.rc
+    reviewed = dict(rc.get("swing_core_month") or {})
+    funds = [s for s in chosen if is_fund(s)]
+    held = [_symbol(k) for k in book.positions if k.endswith(CORE)]
+    ready = all(s in sigs and not sigs[s].problem and book.is_open(s) for s in {*funds, *held})
+    if not (funds or held) or not ready or any(k.endswith(CORE) for k in book.orders):
+        return reviewed
+    nav = book.snapshot()["total_equity"]
+    share = {s: book.value(s + CORE) / nav for s in held}
+    paused = not bool(rc.get("trading_enabled", True))
+    buys = [
+        (d.symbol, d.target_weight, d.vol_forecast)
+        for k, d in decisions.items()
+        if d.action == "BUY" and not paused and not k.endswith(DIP) and k not in book.orders and book.is_open(k)
+    ]
+    look = dict(reviewed)
+    month = max(sigs[s].bar_date for s in {*funds, *held})[:7]
+    orders = decide_core(
+        rc, {s: sigs[s].vol for s in funds}, share, _in_trades(book) / nav, wanted_share(rc, buys, _crypto_risk(book, rc, nav)), look, month
+    )
+    for s in held:
+        if s not in funds:
+            orders = [o for o in orders if o.symbol != s]
+            d = SwingDecision(s, "EXIT", "You no longer trade this market", bar_date=sigs[s].bar_date, vol_forecast=sigs[s].vol)
+            _submit(book, s + CORE, d, "EXIT", "core", desk)
+    for o in orders:
+        key, sig = o.symbol + CORE, sigs[o.symbol]
+        d = SwingDecision(o.symbol, o.kind, o.reason, bar_date=sig.bar_date, vol_forecast=sig.vol)
+        if o.kind == "BUY":
+            if paused:
+                look.pop(o.symbol, None)  # looked at again as soon as MIA may buy
+                continue
+            spendable = book.snapshot()["available_balance"] - book.pending_buys() - float(rc.get("capital_min_buffer_usd", 0.0))
+            size = min(o.share * nav, spendable * 0.99)
+            if size < float(rc.get("sizing_min_trade_usd_sim", 10.0)):
+                continue
+            problem = _submit(book, key, d, "BUY", "core", desk, size=size)
+        else:
+            problem = _submit(book, key, d, o.kind, "core", desk, now=o.now, quantity=o.share * nav / book.price(key))
+        if problem:
+            look.pop(o.symbol, None)
+            log_event(f"core {o.kind} {o.symbol}: {problem}", "WARNING")
+    return look
 
 
 def dips_benched(trades: list[dict], now_unix: float) -> bool:
@@ -740,9 +807,11 @@ def confidence_pairs(trades: list[dict]) -> list[tuple[float, float]]:
 
 
 def position_returns(trades: list[dict]) -> list[float]:
-    """Result of every finished position, newest first."""
+    """Result of every finished trade, newest first. The core is not a trade."""
     out = []
     for t in trades:
+        if t.get("strategy") == CORE_STRATEGY:
+            continue
         try:
             f = json.loads(t.get("features_json") or "{}")
         except (TypeError, ValueError):
@@ -792,6 +861,8 @@ def closed_position_stats(trades: list[dict]) -> dict[str, Any]:
     """
     results = []
     for t in trades:
+        if t.get("strategy") == CORE_STRATEGY:
+            continue
         try:
             f = json.loads(t.get("features_json") or "{}")
         except (TypeError, ValueError):
@@ -950,6 +1021,10 @@ def run_swing_cycle(
         for key, d in decisions.items():
             d.action, d.reason = ("EXIT", "You chose to sell everything") if key in book.positions else ("WAIT", "Selling everything")
 
+    core_month = rc.get("swing_core_month") or {}
+    if broker is None and not sell_all:
+        core_month = _work_core(book, sigs, decisions, [norm_symbol(x) for x in (state.get("symbols") or [])], desk)
+
     # Sells first, so freed cash is available; then trends; then the best-scored dips.
     rank = {"EXIT": 0, "TRIM": 0}
     order = sorted(
@@ -1033,6 +1108,7 @@ def run_swing_cycle(
         "swing_stats": _history(book.epoch)["stats"],
         "swing_confidence_check": _history(book.epoch)["confidence"],
         "swing_reality_check": normal,
+        "swing_core_month": core_month,
         **({"trial": trial, "trial_result": result} if broker is None else {}),
         "sim_open_positions_snapshot": _open_rows(book),
         "capital_snapshot": {k: round6(v) for k, v in snap.items()},

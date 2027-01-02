@@ -33,7 +33,7 @@ from desktop import live_account, secrets_store, startup
 from pipeline import swing_runner
 
 UI = Path(__file__).with_name("ui")
-VERSION = "1.10.0"
+VERSION = "1.11.0"
 NAMES = {
     "BTC-USD": "Bitcoin",
     "ETH-USD": "Ethereum",
@@ -164,10 +164,11 @@ def _overview(engine: threading.Thread | None, live: bool, updater=None) -> dict
     rc = s.get("runtime_config") or {}
     snap = rc.get("swing_snapshot") or {}
     book = db.load_swing_book()
-    held = {p["symbol"] for p in book["positions"].values()}
+    core = {k.split("#")[0] for k in [*book["positions"], *book["orders"]] if k.endswith("#CORE")}
+    held = {p["symbol"] for k, p in book["positions"].items() if not k.endswith("#CORE")}
     symbols = list(s.get("symbols") or [])
-    shown = [*symbols, *sorted(held - set(symbols))]  # a deselected market stays visible until sold
-    resting = {k.split("#")[0]: o for k, o in book["orders"].items()}
+    shown = [*symbols, *sorted((held | core) - set(symbols))]  # a deselected market stays visible until sold
+    resting = {k.split("#")[0]: o for k, o in book["orders"].items() if not k.endswith("#CORE")}
     now = pd.Timestamp(time.time(), unit="s")
     markets = []
     for sym in shown:
@@ -180,6 +181,7 @@ def _overview(engine: threading.Thread | None, live: bool, updater=None) -> dict
                 "kind": "fund" if is_fund(sym) else "crypto",
                 "open": in_trading_hours(sym, now),
                 "held": sym in held,
+                "core": sym in core,
                 "order": (resting.get(sym) or {}).get("kind"),
                 "gap": d.get("trend_gap"),
                 "line": d.get("trend_line"),
@@ -209,7 +211,7 @@ def _overview(engine: threading.Thread | None, live: bool, updater=None) -> dict
         "drawdown": s.get("drawdown") or 0.0,
         "invested": s.get("current_exposure") or 0.0,
         "markets": markets,
-        "positions": rc.get("sim_open_positions_snapshot") or [] if held else [],
+        "positions": rc.get("sim_open_positions_snapshot") or [] if book["positions"] else [],
         "events": _events(),
         "update": updater.state() if updater else None,
         "learning": {"running": learning.running(), "every_days": learning.EVERY_DAYS, "log": learning.history()[-12:]},

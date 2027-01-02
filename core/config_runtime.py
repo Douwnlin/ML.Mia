@@ -225,6 +225,8 @@ def default_runtime_config() -> dict:
         "swing_trim_ratio": 1.25,
         # Coins fall together: the sum of (portfolio share x yearly volatility) over all coins stays below this
         "swing_crypto_risk": 0.12,
+        # SIM only: part of the account that stays invested in the funds (core/core_holding.py); 0 = none
+        "swing_core_share": 0.20,
         # steady: trend + ML-picked dips + partial profit target (higher win rate); trend: trend only
         "swing_profile": "steady",
         "swing_target_moves": 0.75,
@@ -591,6 +593,7 @@ def clamp_runtime_config(config: dict) -> dict:
     out["swing_slots"] = int(min(max(int(out.get("swing_slots", 0)), 0), 20))
     out["live_max_loss"] = float(min(max(float(out.get("live_max_loss", 0.20)), 0.02), 0.90))
     out["swing_crypto_risk"] = float(min(max(float(out.get("swing_crypto_risk", 0.12)), 0.0), 1.0))
+    out["swing_core_share"] = float(min(max(float(out.get("swing_core_share", 0.20)), 0.0), 0.5))
     out["loss_base"] = float(max(float(out.get("loss_base", 0.0)), 0.0))
     out["live_loss_stop"] = bool(out.get("live_loss_stop", False))
     out["fund_fee_rate"] = float(min(max(float(out.get("fund_fee_rate", 0.001)), 0.0), 0.02))

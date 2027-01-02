@@ -169,7 +169,7 @@ function showPositions(s) {
   positionsText = text;
   $("positions").replaceChildren(...(s.positions.length ? s.positions.map(p => {
     const name = s.settings.all_markets.find(m => m.symbol === p.symbol)?.name ?? p.symbol, ret = p.unrealized_pnl / p.invested_amount;
-    return el("div", {class: "pos"}, el("b", {}, name + (p.strategy === "SWING_DIP" ? ", dip trade" : "")), el("b", {class: tone(p.unrealized_pnl)}, `${signed(p.unrealized_pnl)} (${pct(ret)})`),
+    return el("div", {class: "pos"}, el("b", {}, name + (p.strategy === "SWING_DIP" ? ", dip trade" : p.strategy === "SWING_CORE" ? ", core" : "")), el("b", {class: tone(p.unrealized_pnl)}, `${signed(p.unrealized_pnl)} (${pct(ret)})`),
       el("span", {class: "quiet"}, `${usd(p.current_value_usd, 0)} bought at ${price(p.entry)}, now ${price(p.mark_price)}` + (p.take_profit ? `. Sells half at ${price(p.take_profit)}.` : ".")));
   }) : [el("p", {class: "empty"}, "Nothing held. MIA stays in cash until a market crosses its buy line.")]));
 }

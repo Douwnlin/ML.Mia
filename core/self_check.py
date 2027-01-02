@@ -54,7 +54,7 @@ def account_trades(trades: list[dict], positions: dict[str, dict], since: float)
     from core.trial import _unix, finished
 
     rows = [(t["symbol"], t["strategy"], t["timestamp"]) for t in finished(trades, since)]
-    rows += [(p["symbol"], p["strategy"], p["timestamp"]) for p in positions.values() if _unix(p["timestamp"]) >= since]
+    rows += [(p["symbol"], p["strategy"], p["timestamp"]) for p in positions.values() if p["strategy"] != "SWING_CORE" and _unix(p["timestamp"]) >= since]
     day = lambda x: pd.Timestamp(_unix(x), unit="s").normalize()  # noqa: E731
     return [(s, "dip" if "DIP" in k else "trend", day(at)) for s, k, at in rows]
 

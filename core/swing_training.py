@@ -14,6 +14,7 @@ from sklearn.metrics import roc_auc_score
 
 from core.ml.dip_model import build_dip_features, dip_exit, fit_dip_model, predict_dip
 from core.ml.edge_model import fit_edge_model
+from core.core_holding import decide_core, wanted_share
 from core.markets import CRYPTO, CRYPTO_MIX, FUND, FUNDS, MarketType, market_type
 from core.ml.risk_model import VOL_HORIZON, fit_vol_model, predict_annual_vol, vol_labels
 from core.confidence_check import confidence_gap
@@ -351,7 +352,9 @@ def backtest(
         nonlocal cash
         p, got = pos[key], q * px * (1.0 - rate)
         cash, p["q"], p["back"] = cash + got, p["q"] - q, p["back"] + got
-        if close_it:
+        if close_it and key[1] == "core":
+            pos.pop(key)
+        elif close_it:
             trades.append(
                 {
                     "symbol": key[0],
@@ -371,6 +374,11 @@ def backtest(
         coins = [(p["q"] * float(last[s][day]), p["vol"] or 0.0) for (s, _), p in pos.items() if kind_of[s] is CRYPTO]
         return sum(v * vol for v, vol in coins) / (cash + worth(day))
 
+    def in_core(day: pd.Timestamp) -> float:
+        return sum(p["q"] * float(last[s][day]) for (s, kind), p in pos.items() if kind == "core")
+
+    reviewed: dict[str, str] = {}
+    fund_vol: dict[str, float | None] = {}
     prev = days[0]
     for n, day in enumerate(days):
         # 1. Orders decided earlier fill at this market's open: sales first, then trends, then dips.
@@ -379,7 +387,14 @@ def backtest(
             if o["kind"] != "BUY":
                 sell(key, pos[key]["q"] if o["kind"] == "EXIT" else o["q"], px, fee[key[0]], day, o["kind"] == "EXIT")
                 continue
-            spend = min(o["spend"], float(rc.get("swing_max_exposure", 0.95)) * o["nav"] - worth(prev), cash * 0.99)
+            if key[1] == "core":
+                spend = min(o["spend"], cash * 0.99)
+                if spend > 0:
+                    p = pos.setdefault(key, {"q": 0.0, "cost": 0.0, "back": 0.0, "day": day, "vol": o["vol"], "confidence": None, "target": None})
+                    cash, p["cost"], p["q"] = cash - spend, p["cost"] + spend, p["q"] + spend * (1.0 - fee[key[0]]) / px
+                continue
+            busy = worth(prev) - in_core(prev)
+            spend = min(o["spend"], float(rc.get("swing_max_exposure", 0.95)) * o["nav"] - busy, cash * 0.99)
             if kind_of[key[0]] is CRYPTO and o["vol"]:
                 spend = min(spend, crypto_room(rc, crypto_risk(prev), o["vol"]) * o["nav"])
             if spend < 0.02 * o["nav"]:
@@ -443,6 +458,21 @@ def backtest(
                 pending[(s, "dip")] = {"kind": "EXIT", "rank": (0, 0.0)}
             elif j.action == "BUY":
                 dips.append((j, base))
+        for s in traded:
+            g = ready.get((s, day))
+            if g is not None and kind_of[s] is FUND:
+                fund_vol[s] = g.vol
+        if fund_vol and not any(k[1] == "core" for k in pending):
+            buys = [(k[0], o["spend"] / nav, o["vol"]) for k, o in pending.items() if o["kind"] == "BUY"]
+            core = {s: p["q"] * float(last[s][day]) / nav for (s, kind), p in pos.items() if kind == "core"}
+            busy = (worth(day) - in_core(day)) / nav
+            for c in decide_core(rc, fund_vol, core, busy, wanted_share(rc, buys, crypto_risk(day)), reviewed, str(day)[:7]):
+                o = {"kind": c.kind, "rank": (3, 0.0) if c.kind == "BUY" else (0, 0.0)}
+                if c.kind == "BUY":
+                    o.update(spend=c.share * nav, nav=nav, vol=fund_vol[c.symbol])
+                elif c.kind == "TRIM":
+                    o["q"] = c.share * nav / float(last[c.symbol][day])
+                pending[(c.symbol, "core")] = o
         open_dips = sum(k[1] == "dip" and pending.get(k, {}).get("kind") != "EXIT" for k in pos)
         open_dips += sum(k[1] == "dip" and o["kind"] == "BUY" for k, o in pending.items())
         for j, base in sorted(dips, key=lambda x: -(x[0].dip_prob or 0.0)):
@@ -462,8 +492,8 @@ def backtest(
     return {
         "curve": c,
         "hold": hold,
-        "open": len(pos),
-        "open_positions": [(s, kind, p["day"]) for (s, kind), p in pos.items()],
+        "open": sum(k[1] != "core" for k in pos),
+        "open_positions": [(s, kind, p["day"]) for (s, kind), p in pos.items() if kind != "core"],
         "invested": float(np.mean(shares)) if shares else 0.0,
         "luck": luck_range(c),
         "trades": trades,

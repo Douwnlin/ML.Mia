@@ -243,3 +243,25 @@ none did, so it was not used.
 - LIVE may use at most 200 until the trial is passed (`FIRST_LIMIT`).
 - `core/phone.py`: optional messages through ntfy.sh. The offline message is scheduled 26 hours ahead and moved every hour.
 - "Keep the computer awake" is a switch in Settings, off by default.
+
+## The core (1.11.0)
+
+`core/core_holding.py`: 20% of the SIM account (`swing_core_share`) stays invested in the chosen funds, spread by risk (1 / volatility).
+Looked at once a month with a 25% band; money goes back at once when trades need it, so trades keep their size. Key `SPY#CORE`,
+strategy `SWING_CORE`; left out of win rate, 10-trade check, trial count and self-check. Coins only, and LIVE, have no core.
+
+Ten markets, real replay engine, after costs, no interest on cash, without / with the core:
+
+| | Steady, per year | drop | Trend, per year | drop |
+|---|---|---|---|---|
+| June 2018 - 2022 | +10.8% / +12.7% | -14.7% / -18.1% | +12.7% / +15.2% | -17.5% / -19.7% |
+| 2023 - June 2025 | +15.0% / +20.0% | -6.7% / -7.6% | +16.4% / +20.6% | -8.5% / -8.9% |
+| July 2025 - 2026 (reserved for one last look) | +11.8% / +14.8% | -6.4% / -9.1% | +15.6% / +17.6% | -6.5% / -8.7% |
+
+An outline of the idea on stocks and metals since 1973 (20% core next to the trend rules): 11.2 to 12.9, 7.5 to 8.7, 4.1 to 4.7 and 3.9 to 5.3%
+a year in four eras, with a worst drop up to 8 points larger. 30% earned still more and dropped more; 20% was fixed before the last look.
+Real loop against replay, July 2024 - December 2026: the same 158 trades, +40.3% against +40.2%.
+
+Also tested in the same round and left out: a third more risk and untrimmed coin winners (both worse in the reserved period), short positions
+(worse in every era since 1985, and for coins since 2023), funding income with hedged futures (26% in 2021, 0% in 2026). Five coins were picked
+knowing they had done well: with Bitcoin and Ethereum only, July 2019 - 2026 gave +7.0% a year without and +10.4% with the core (steady).

@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-RULES = "2026-12-30"  # change this date with every change of a trading rule: the trial then starts again
+RULES = "2027-01-02"  # change this date with every change of a trading rule: the trial then starts again
 DAYS, TRADES, AWAKE, AGREE, APART = 90, 30, 0.95, 0.90, 0.03
 FEES = {"crypto": 0.0035, "fund": 0.00105}  # share of each purchase and sale that may go to fees
 FILE = Path("runtime") / "trial.json"  # the LIVE account reads the verdict here
@@ -36,9 +36,11 @@ def note(trial: dict[str, Any], problem: str) -> None:
 
 
 def finished(trades: list[dict], since: float) -> list[dict]:
-    """Positions opened and completely sold during the trial."""
+    """Trades opened and completely sold during the trial. The core holding is not a trade."""
     out = []
     for t in trades:
+        if t.get("strategy") == "SWING_CORE":
+            continue
         try:
             f = json.loads(t.get("features_json") or "{}")
         except (TypeError, ValueError):
