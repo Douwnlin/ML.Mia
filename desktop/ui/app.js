@@ -89,6 +89,8 @@ function showBalance(s) {
   $("nav").textContent = usd(s.nav);
   if (s.mode === "live" && !s.base) return;
   $("navline").replaceChildren(el("b", {class: tone(Math.round(gain * 100))}, signed(gain)), ` (${pct(s.base ? gain / s.base : 0)}) ${s.mode === "live" ? "on the" : "since you started with"} ${usd(s.base, 0)}${s.mode === "live" ? " MIA may use" : ""}`);
+  document.querySelectorAll("#styles button").forEach(b => b.setAttribute("aria-pressed", b.dataset.style === s.settings.profile));
+  $("stylenote").textContent = s.settings.profile === "trend" ? "Lets profits run. Fewer wins, larger ones." : "Takes half the profit early. Wins more often.";
   $("navmore").textContent = `${usd(s.invested, 0)} invested. ` + (s.drawdown > 0.0005 ? `${pct(s.drawdown).slice(1)} below its best level.` : "At its best level.");
 }
 
@@ -211,6 +213,13 @@ function showLearning(l) {
   $("learned").replaceChildren(...(rows.length ? rows : [el("p", {}, "MIA takes its first exam about five minutes after it starts.")]));
   $("learnnow").disabled = l.running; $("learnstate").textContent = l.running ? "Learning. This takes a minute or two and does not interrupt trading." : "";
 }
+async function changeStyle(style) {
+  if (style === state.settings.profile) return;
+  const t = state.mode === "sim" && state.trial, days = t ? Math.floor(Date.now() / 86400000 - t.started / 86400) : 0;
+  const name = style === "trend" ? "Trend" : "Steady";
+  if (days >= 1 && !await ask(`Switch to ${name}? The SIM trial has run for ${days} ${days === 1 ? "day" : "days"} and starts again from zero. Open trades carry on.`, `Switch to ${name}`)) return;
+  await api("settings", "POST", {profile: style});
+}
 function showTrial(t, mode) {
   $("trialbox").hidden = !t || mode === "live"; if (!t) return;
   const key = JSON.stringify(t); if ($("trialchecks").dataset.key === key) return; $("trialchecks").dataset.key = key;
@@ -228,7 +237,7 @@ function showSettings(s) {
       if (!on.length) { e.target.checked = true; throw new Error("Keep at least one market selected."); }
       try { await api("settings", "POST", {markets: on}); } catch (x) { e.target.checked = !e.target.checked; throw x; }
     })}), el("span", {}, m.name))));
-    document.querySelectorAll("[name=profile]").forEach(r => r.onchange = act(() => api("settings", "POST", {profile: r.value})));
+    document.querySelectorAll("[name=profile]").forEach(r => r.onchange = act(() => changeStyle(r.value)));
   }
   $("picks").querySelectorAll("input").forEach(i => i.checked = f.markets.includes(i.value));
   document.querySelectorAll("[name=profile]").forEach(r => r.checked = r.value === f.profile);
@@ -560,6 +569,7 @@ $("power").onclick = act(async () => {
     if (await ask("Stop LIVE trading? Waiting orders are cancelled. Coins MIA holds stay on Coinbase and are no longer watched.", "Stop MIA")) await api("stop", "POST");
   } else if (await ask(`MIA will buy and sell on Coinbase by itself, using up to ${usd(state.live.limit, 0)} of your real money. You can lose it.`, "Start LIVE trading", "LIVE")) { await api("start", "POST", {confirm: "LIVE"}); notice(""); }
 });
+document.querySelectorAll("#styles button").forEach(b => b.onclick = act(() => changeStyle(b.dataset.style)));
 document.querySelectorAll("#modes button").forEach(b => b.onclick = async () => {
   if (!state || b.dataset.mode === state.mode) return;
   say(`Opening ${b.textContent}`);
